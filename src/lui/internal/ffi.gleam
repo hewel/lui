@@ -545,6 +545,204 @@ pub fn call_ka_sweep(env: a, owner: b) -> Nil
 @external(javascript, "../../lui_ffi.mjs", "call_ka_evict")
 pub fn call_ka_evict(env: a, batch: Vec(b)) -> Nil
 
+// --- Tree-Shakeable Child, Headless, Head Tree & Slot Outlet Engine Registries ---
+
+@external(javascript, "../../lui_ffi.mjs", "cached_ops")
+pub fn cached_ops(id: Int, init: fn() -> a) -> a
+
+@external(javascript, "../../lui_ffi.mjs", "register_child_normal_engine")
+pub fn register_child_normal_engine(mount_fn: Erased, patch_fn: Erased) -> Nil
+
+@external(javascript, "../../lui_ffi.mjs", "register_child_feature_engine")
+pub fn register_child_feature_engine(mount_fn: Erased, patch_fn: Erased) -> Nil
+
+@external(javascript, "../../lui_ffi.mjs", "register_child_lazy_engine")
+pub fn register_child_lazy_engine(
+  mount_fn: Erased,
+  patch_fn: Erased,
+  status_fn: Erased,
+  subscribe_fn: Erased,
+) -> Nil
+
+@external(javascript, "../../lui_ffi.mjs", "call_child_mount")
+pub fn call_child_mount(
+  ops: ops,
+  tree: tree,
+  scope: scope,
+  spec: spec,
+  parent_dom: h,
+  anchor: Option(h),
+  cursor: Option(cursor),
+) -> mnode
+
+@external(javascript, "../../lui_ffi.mjs", "call_child_patch")
+pub fn call_child_patch(
+  ops: ops,
+  tree: tree,
+  scope: scope,
+  old_mounted: mnode,
+  inst: inst,
+  spec: spec,
+  parent_dom: h,
+  anchor: Option(h),
+) -> mnode
+
+@external(javascript, "../../lui_ffi.mjs", "call_child_feature_mount")
+pub fn call_child_feature_mount(
+  ops: ops,
+  tree: tree,
+  scope: scope,
+  spec: spec,
+  parent_dom: h,
+  anchor: Option(h),
+  cursor: Option(cursor),
+) -> mnode
+
+@external(javascript, "../../lui_ffi.mjs", "call_child_feature_patch")
+pub fn call_child_feature_patch(
+  ops: ops,
+  tree: tree,
+  scope: scope,
+  old_mounted: mnode,
+  inst: inst,
+  spec: spec,
+  parent_dom: h,
+  anchor: Option(h),
+) -> mnode
+
+@external(javascript, "../../lui_ffi.mjs", "call_child_lazy_mount")
+pub fn call_child_lazy_mount(
+  ops: ops,
+  tree: tree,
+  scope: scope,
+  spec: spec,
+  parent_dom: h,
+  anchor: Option(h),
+  cursor: Option(cursor),
+) -> mnode
+
+@external(javascript, "../../lui_ffi.mjs", "call_child_lazy_patch")
+pub fn call_child_lazy_patch(
+  ops: ops,
+  tree: tree,
+  scope: scope,
+  old_mounted: mnode,
+  inst: inst,
+  spec: spec,
+  parent_dom: h,
+  anchor: Option(h),
+) -> mnode
+
+@external(javascript, "../../lui_ffi.mjs", "call_lazy_status")
+pub fn call_lazy_status(lazy_comp: Erased) -> a
+
+@external(javascript, "../../lui_ffi.mjs", "call_lazy_subscribe")
+pub fn call_lazy_subscribe(lazy_comp: Erased, cb: fn() -> Nil) -> fn() -> Nil
+
+@external(javascript, "../../lui_ffi.mjs", "register_headless_engine")
+pub fn register_headless_engine(
+  mount_fn: Erased,
+  patch_fn: Erased,
+  rerender_fn: Erased,
+  logic_data_fn: Erased,
+  def_id_fn: Erased,
+  parts_fn: Erased,
+  make_part_ctx_fn: Erased,
+) -> Nil
+
+@external(javascript, "../../lui_ffi.mjs", "call_headless_mount")
+pub fn call_headless_mount(
+  ops: ops,
+  tree: tree,
+  scope: scope,
+  spec: spec,
+  parent_dom: h,
+  anchor: Option(h),
+  cursor: Option(cursor),
+) -> mnode
+
+@external(javascript, "../../lui_ffi.mjs", "call_headless_patch")
+pub fn call_headless_patch(
+  ops: ops,
+  tree: tree,
+  scope: scope,
+  old_mounted: mnode,
+  inst: inst,
+  spec: spec,
+  parent_dom: h,
+  anchor: Option(h),
+) -> mnode
+
+@external(javascript, "../../lui_ffi.mjs", "call_headless_rerender")
+pub fn call_headless_rerender(ops: ops, tree: tree, inst: inst) -> Nil
+
+@external(javascript, "../../lui_ffi.mjs", "call_headless_logic_data")
+pub fn call_headless_logic_data(comp: Erased) -> a
+
+@external(javascript, "../../lui_ffi.mjs", "call_headless_def_id")
+pub fn call_headless_def_id(comp: Erased) -> Int
+
+@external(javascript, "../../lui_ffi.mjs", "call_headless_parts_fn")
+pub fn call_headless_parts_fn(
+  comp: Erased,
+) -> fn(Erased, Erased, Erased) -> Erased
+
+@external(javascript, "../../lui_ffi.mjs", "call_headless_make_part_ctx")
+pub fn call_headless_make_part_ctx(ctx: ContextInstance) -> Erased
+
+@external(javascript, "../../lui_ffi.mjs", "register_head_tree_engine")
+pub fn register_head_tree_engine(sync_fn: Erased, compute_fn: Erased) -> Nil
+
+@external(javascript, "../../lui_ffi.mjs", "call_head_tree_sync")
+pub fn call_head_tree_sync(env: env) -> Nil
+
+@external(javascript, "../../lui_ffi.mjs", "call_head_tree_compute")
+pub fn call_head_tree_compute(env: env, fallback: a) -> a
+
+@external(javascript, "../../lui_ffi.mjs", "register_slot_engine")
+pub fn register_slot_engine(
+  mount_fn: Erased,
+  finish_fn: Erased,
+  refresh_fn: Erased,
+  refresh_all_fn: Erased,
+) -> Nil
+
+@external(javascript, "../../lui_ffi.mjs", "call_slot_mount")
+pub fn call_slot_mount(
+  ops: ops,
+  tree: tree,
+  scope: scope,
+  name: String,
+  parent_dom: h,
+  anchor: Option(h),
+) -> mnode
+
+@external(javascript, "../../lui_ffi.mjs", "call_slot_finish")
+pub fn call_slot_finish(
+  ops: ops,
+  tree: tree,
+  scope: scope,
+  name: String,
+  owner: inst,
+  tree_parent: inst,
+  prefix: String,
+  slot_vnode: vnode,
+  inner: mnode,
+  parent_dom: h,
+) -> mnode
+
+@external(javascript, "../../lui_ffi.mjs", "call_slot_refresh")
+pub fn call_slot_refresh(
+  ops: ops,
+  tree: tree,
+  owner: inst,
+  outlet: outlet,
+  new_vnode: vnode,
+) -> Nil
+
+@external(javascript, "../../lui_ffi.mjs", "call_slot_refresh_all")
+pub fn call_slot_refresh_all(ops: ops, tree: tree, inst: inst) -> Nil
+
 @external(javascript, "../../lui_ffi.mjs", "try_encode_uri_component")
 pub fn try_encode_uri_component(s: String) -> Result(String, String)
 

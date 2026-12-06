@@ -5,6 +5,7 @@ import gleam/string
 import lui/internal/ffi.{type Erased}
 import lui/internal/keep_alive_engine
 import lui/internal/mount_engine
+import lui/internal/slot_engine
 import lui/mount.{type Mount}
 import lui/step.{type ReadKey}
 
@@ -346,6 +347,7 @@ pub fn path(ctx: ViewContext(msg)) -> String {
 
 /// Render a named slot insertion point (`SlotOutlet`).
 pub fn slot(name: String) -> Node(msg) {
+  slot_engine.register()
   SlotOutlet(name: name)
 }
 

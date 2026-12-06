@@ -3,7 +3,7 @@ import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import lui/codec.{type Codec}
-import lui/component.{type Component, type HeadlessComponent, type LazyComponent}
+import lui/component.{type Component}
 import lui/head.{type ResolvedHead}
 import lui/internal/attribute.{type Namespace, Html, Svg}
 import lui/internal/ffi.{
@@ -17,6 +17,7 @@ import lui/internal/keep_alive_engine.{
 import lui/internal/mount_engine.{type MountEnv, MountEnv}
 import lui/internal/path_ns
 import lui/internal/policy
+import lui/internal/slot_engine.{type SlotOps}
 import lui/renderer.{
   type EventDispatchResult, type Host, type HostEventRecord, type LogEntry,
   type LogKind, type MountOptions, type SnapshotNode, EventDispatchResult,
@@ -37,12 +38,6 @@ import lui/view.{
 
 pub type ErasedComponent =
   Component(Erased, Erased, Erased, Erased)
-
-pub type ErasedHeadless =
-  HeadlessComponent(Erased, Erased, Erased, Erased, Erased)
-
-pub type ErasedLazy =
-  LazyComponent(Erased, Erased, Erased, Erased)
 
 // --- Runtime Hook Callbacks (breaks kernel <-> runtime dependency cleanly) ---
 
@@ -285,22 +280,8 @@ pub type PendingOnChange(host_node) {
 pub type ActiveMount(host_node) =
   mount_engine.ActiveMount(host_node)
 
-pub type SlotOutletState(host_node) {
-  SlotOutletState(
-    id: Int,
-    name: String,
-    owner: Instance(host_node),
-    tree_parent: Instance(host_node),
-    path_prefix: String,
-    namespace: Namespace,
-    inner: Ref(MountedNode(host_node)),
-    last_vnode: Ref(Node(Erased)),
-    parent_dom: Ref(host_node),
-    parent_children: Ref(Option(Vec(MountedNode(host_node)))),
-    parent_anchor_up: Ref(Option(fn() -> Option(host_node))),
-    disposed: Ref(Bool),
-  )
-}
+pub type SlotOutletState(host_node) =
+  slot_engine.SlotOutletState(host_node, MountedNode(host_node), Node(Erased))
 
 pub type KeptEntry(host_node) =
   keep_alive_engine.KeptEntry(host_node, MountedNode(host_node))
@@ -439,10 +420,6 @@ pub type MountedNode(host_node) {
 }
 
 // --- Key & Normalization Helpers ---
-
-pub fn child_spec_token(spec: ChildSpec(Erased)) -> Int {
-  view.child_kind_token(spec)
-}
 
 fn string_list_contains(items: List(String), target: String) -> Bool {
   case items {
@@ -2995,6 +2972,72 @@ pub fn mount_children_list(
   }
 }
 
+fn scope_dispatch(s: RenderScope(host_node)) -> Instance(host_node) {
+  s.dispatch_scope
+}
+
+fn scope_tree_parent(s: RenderScope(host_node)) -> Instance(host_node) {
+  s.tree_parent
+}
+
+fn scope_namespace(s: RenderScope(host_node)) -> Namespace {
+  s.namespace
+}
+
+fn make_slot_scope(
+  tree: Tree(host_node),
+  dispatch: Instance(host_node),
+  parent: Instance(host_node),
+  prefix: String,
+  ns: Namespace,
+) -> RenderScope(host_node) {
+  RenderScope(
+    tree: tree,
+    dispatch_scope: dispatch,
+    tree_parent: parent,
+    path_prefix: Some(prefix),
+    namespace: ns,
+  )
+}
+
+fn wrap_slot_outlet(
+  outlet: SlotOutletState(host_node),
+) -> MountedNode(host_node) {
+  MountedSlotOutlet(outlet: outlet)
+}
+
+fn init_kernel_slot_ops() -> SlotOps(
+  Tree(host_node),
+  host_node,
+  MountedNode(host_node),
+  Node(Erased),
+  RenderScope(host_node),
+) {
+  #(
+    view.empty,
+    scope_dispatch,
+    scope_tree_parent,
+    scope_namespace,
+    scope_path_prefix,
+    make_slot_scope,
+    wrap_slot_outlet,
+    mount_node,
+    patch_node,
+    resolve_anchor_after_outlet,
+    bind_outlet_wrapper_anchor,
+  )
+}
+
+fn kernel_slot_ops() -> SlotOps(
+  Tree(host_node),
+  host_node,
+  MountedNode(host_node),
+  Node(Erased),
+  RenderScope(host_node),
+) {
+  ffi.cached_ops(0, init_kernel_slot_ops)
+}
+
 pub fn finish_slot_outlet(
   scope: RenderScope(host_node),
   name: String,
@@ -3005,47 +3048,9 @@ pub fn finish_slot_outlet(
   inner: MountedNode(host_node),
   parent_dom: host_node,
 ) -> MountedNode(host_node) {
-  let outlet =
-    SlotOutletState(
-      id: ffi.next_uid(),
-      name: name,
-      owner: owner,
-      tree_parent: slot_tree_parent,
-      path_prefix: slot_prefix,
-      namespace: scope.namespace,
-      inner: ffi.new_ref(inner),
-      last_vnode: ffi.new_ref(slot_vnode),
-      parent_dom: ffi.new_ref(parent_dom),
-      parent_children: ffi.new_ref(None),
-      parent_anchor_up: ffi.new_ref(None),
-      disposed: ffi.new_ref(False),
-    )
-  bind_outlet_wrapper_anchor(scope.tree, outlet, inner)
-  ffi.set_add(instance.slot_outlets_set(owner), outlet)
-  MountedSlotOutlet(outlet: outlet)
-}
-
-fn mount_slot_outlet(
-  scope: RenderScope(host_node),
-  name: String,
-  parent_dom: host_node,
-  anchor: Option(host_node),
-) -> MountedNode(host_node) {
-  let owner = scope.dispatch_scope
-  let slot_vnode = instance.get_slot(owner, name, view.empty())
-  let slot_dispatch = option.unwrap(instance.declarer(owner), owner)
-  let slot_tree_parent = scope.tree_parent
-  let slot_prefix = path_ns.slot_path_prefix(scope_path_prefix(scope), name)
-  let slot_scope =
-    RenderScope(
-      tree: scope.tree,
-      dispatch_scope: slot_dispatch,
-      tree_parent: slot_tree_parent,
-      path_prefix: Some(slot_prefix),
-      namespace: scope.namespace,
-    )
-  let inner = mount_node(slot_scope, slot_vnode, parent_dom, anchor)
-  finish_slot_outlet(
+  ffi.call_slot_finish(
+    kernel_slot_ops(),
+    scope.tree,
     scope,
     name,
     owner,
@@ -3054,6 +3059,22 @@ fn mount_slot_outlet(
     slot_vnode,
     inner,
     parent_dom,
+  )
+}
+
+fn mount_slot_outlet(
+  scope: RenderScope(host_node),
+  name: String,
+  parent_dom: host_node,
+  anchor: Option(host_node),
+) -> MountedNode(host_node) {
+  ffi.call_slot_mount(
+    kernel_slot_ops(),
+    scope.tree,
+    scope,
+    name,
+    parent_dom,
+    anchor,
   )
 }
 
@@ -3129,34 +3150,14 @@ pub fn refresh_slot_outlet(
   outlet: SlotOutletState(host_node),
   new_vnode: Node(Erased),
 ) -> Nil {
-  case ffi.get_ref(outlet.disposed) {
-    True -> Nil
-    False -> {
-      let old_vnode = ffi.get_ref(outlet.last_vnode)
-      case ffi.identical(old_vnode, new_vnode) {
-        True -> Nil
-        False -> {
-          ffi.set_ref(outlet.last_vnode, new_vnode)
-          let slot_dispatch = option.unwrap(instance.declarer(owner), owner)
-          let slot_scope =
-            RenderScope(
-              tree: tree,
-              dispatch_scope: slot_dispatch,
-              tree_parent: outlet.tree_parent,
-              path_prefix: Some(outlet.path_prefix),
-              namespace: outlet.namespace,
-            )
-          let parent_dom = ffi.get_ref(outlet.parent_dom)
-          let anchor = resolve_anchor_after_outlet(tree, outlet)
-          let old_inner = ffi.get_ref(outlet.inner)
-          let next_inner =
-            patch_node(slot_scope, old_inner, new_vnode, parent_dom, anchor)
-          ffi.set_ref(outlet.inner, next_inner)
-          bind_outlet_wrapper_anchor(tree, outlet, next_inner)
-        }
-      }
-    }
-  }
+  ffi.call_slot_refresh(kernel_slot_ops(), tree, owner, outlet, new_vnode)
+}
+
+pub fn refresh_all_slot_outlets(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+) -> Nil {
+  ffi.call_slot_refresh_all(kernel_slot_ops(), tree, inst)
 }
 
 pub fn restore_or_mount_keep_alive(

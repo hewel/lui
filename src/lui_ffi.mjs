@@ -2347,3 +2347,352 @@ export function call_ka_evict(env, batch) {
   if (regKaEvict !== null) regKaEvict(env, batch);
   return undefined;
 }
+
+// --- Tree-Shakeable Child, Headless, Head Tree & Slot Outlet Engine Registries ---
+
+function requireReg(fn, name) {
+  if (fn === null) throw new Error("lui: " + name + " not registered");
+  return fn;
+}
+
+const opsCache = [null, null, null];
+export function cached_ops(id, init) {
+  return opsCache[id] ?? (opsCache[id] = init());
+}
+
+let regChildMount = null;
+let regChildPatch = null;
+let regChildFeatureMount = null;
+let regChildFeaturePatch = null;
+let regChildLazyMount = null;
+let regChildLazyPatch = null;
+let regLazyStatus = null;
+let regLazySubscribe = null;
+
+export function register_child_normal_engine(mountFn, patchFn) {
+  if (regChildMount !== null) return undefined;
+  regChildMount = mountFn;
+  regChildPatch = patchFn;
+  return undefined;
+}
+export function register_child_feature_engine(mountFn, patchFn) {
+  if (regChildFeatureMount !== null) return undefined;
+  regChildFeatureMount = mountFn;
+  regChildFeaturePatch = patchFn;
+  return undefined;
+}
+export function register_child_lazy_engine(
+  mountFn,
+  patchFn,
+  statusFn,
+  subscribeFn,
+) {
+  if (regChildLazyMount !== null) return undefined;
+  regChildLazyMount = mountFn;
+  regChildLazyPatch = patchFn;
+  regLazyStatus = statusFn;
+  regLazySubscribe = subscribeFn;
+  return undefined;
+}
+export function call_child_mount(
+  ops,
+  tree,
+  scope,
+  spec,
+  parentDom,
+  anchor,
+  cursor,
+) {
+  return requireReg(regChildMount, "child_engine.mount")(
+    ops,
+    tree,
+    scope,
+    spec,
+    parentDom,
+    anchor,
+    cursor,
+  );
+}
+export function call_child_patch(
+  ops,
+  tree,
+  scope,
+  oldMounted,
+  inst,
+  spec,
+  parentDom,
+  anchor,
+) {
+  return requireReg(regChildPatch, "child_engine.patch")(
+    ops,
+    tree,
+    scope,
+    oldMounted,
+    inst,
+    spec,
+    parentDom,
+    anchor,
+  );
+}
+export function call_child_feature_mount(
+  ops,
+  tree,
+  scope,
+  spec,
+  parentDom,
+  anchor,
+  cursor,
+) {
+  return requireReg(regChildFeatureMount, "child_engine.feature_mount")(
+    ops,
+    tree,
+    scope,
+    spec,
+    parentDom,
+    anchor,
+    cursor,
+  );
+}
+export function call_child_feature_patch(
+  ops,
+  tree,
+  scope,
+  oldMounted,
+  inst,
+  spec,
+  parentDom,
+  anchor,
+) {
+  return requireReg(regChildFeaturePatch, "child_engine.feature_patch")(
+    ops,
+    tree,
+    scope,
+    oldMounted,
+    inst,
+    spec,
+    parentDom,
+    anchor,
+  );
+}
+export function call_child_lazy_mount(
+  ops,
+  tree,
+  scope,
+  spec,
+  parentDom,
+  anchor,
+  cursor,
+) {
+  return requireReg(regChildLazyMount, "child_engine.lazy_mount")(
+    ops,
+    tree,
+    scope,
+    spec,
+    parentDom,
+    anchor,
+    cursor,
+  );
+}
+export function call_child_lazy_patch(
+  ops,
+  tree,
+  scope,
+  oldMounted,
+  inst,
+  spec,
+  parentDom,
+  anchor,
+) {
+  return requireReg(regChildLazyPatch, "child_engine.lazy_patch")(
+    ops,
+    tree,
+    scope,
+    oldMounted,
+    inst,
+    spec,
+    parentDom,
+    anchor,
+  );
+}
+export function call_lazy_status(lazyComp) {
+  return requireReg(regLazyStatus, "child_engine.lazy_status")(lazyComp);
+}
+export function call_lazy_subscribe(lazyComp, cb) {
+  return requireReg(regLazySubscribe, "child_engine.lazy_subscribe")(
+    lazyComp,
+    cb,
+  );
+}
+
+let regHeadlessMount = null;
+let regHeadlessPatch = null;
+let regHeadlessRerender = null;
+let regHeadlessLogicData = null;
+let regHeadlessDefId = null;
+let regHeadlessPartsFn = null;
+let regHeadlessMakePartCtx = null;
+
+export function register_headless_engine(
+  mountFn,
+  patchFn,
+  rerenderFn,
+  logicDataFn,
+  defIdFn,
+  partsFn,
+  makePartCtxFn,
+) {
+  if (regHeadlessMount !== null) return undefined;
+  regHeadlessMount = mountFn;
+  regHeadlessPatch = patchFn;
+  regHeadlessRerender = rerenderFn;
+  regHeadlessLogicData = logicDataFn;
+  regHeadlessDefId = defIdFn;
+  regHeadlessPartsFn = partsFn;
+  regHeadlessMakePartCtx = makePartCtxFn;
+  return undefined;
+}
+export function call_headless_mount(
+  ops,
+  tree,
+  scope,
+  spec,
+  parentDom,
+  anchor,
+  cursor,
+) {
+  return requireReg(regHeadlessMount, "headless_engine.mount")(
+    ops,
+    tree,
+    scope,
+    spec,
+    parentDom,
+    anchor,
+    cursor,
+  );
+}
+export function call_headless_patch(
+  ops,
+  tree,
+  scope,
+  oldMounted,
+  inst,
+  spec,
+  parentDom,
+  anchor,
+) {
+  return requireReg(regHeadlessPatch, "headless_engine.patch")(
+    ops,
+    tree,
+    scope,
+    oldMounted,
+    inst,
+    spec,
+    parentDom,
+    anchor,
+  );
+}
+export function call_headless_rerender(ops, tree, inst) {
+  return requireReg(regHeadlessRerender, "headless_engine.rerender")(
+    ops,
+    tree,
+    inst,
+  );
+}
+export function call_headless_logic_data(comp) {
+  return requireReg(regHeadlessLogicData, "headless_engine.logic_data")(comp);
+}
+export function call_headless_def_id(comp) {
+  return requireReg(regHeadlessDefId, "headless_engine.def_id")(comp);
+}
+export function call_headless_parts_fn(comp) {
+  return requireReg(regHeadlessPartsFn, "headless_engine.parts_fn")(comp);
+}
+export function call_headless_make_part_ctx(ctx) {
+  return requireReg(regHeadlessMakePartCtx, "headless_engine.make_part_ctx")(
+    ctx,
+  );
+}
+
+let regHeadTreeSync = null;
+let regHeadTreeCompute = null;
+
+export function register_head_tree_engine(syncFn, computeFn) {
+  if (regHeadTreeSync !== null) return undefined;
+  regHeadTreeSync = syncFn;
+  regHeadTreeCompute = computeFn;
+  return undefined;
+}
+export function call_head_tree_sync(env) {
+  return requireReg(regHeadTreeSync, "head_engine.sync")(env);
+}
+export function call_head_tree_compute(env, fallback) {
+  if (regHeadTreeCompute === null) return fallback;
+  return regHeadTreeCompute(env, fallback);
+}
+
+let regSlotMount = null;
+let regSlotFinish = null;
+let regSlotRefresh = null;
+let regSlotRefreshAll = null;
+
+export function register_slot_engine(
+  mountFn,
+  finishFn,
+  refreshFn,
+  refreshAllFn,
+) {
+  if (regSlotMount !== null) return undefined;
+  regSlotMount = mountFn;
+  regSlotFinish = finishFn;
+  regSlotRefresh = refreshFn;
+  regSlotRefreshAll = refreshAllFn;
+  return undefined;
+}
+export function call_slot_mount(ops, tree, scope, name, parentDom, anchor) {
+  return requireReg(regSlotMount, "slot_engine.mount")(
+    ops,
+    tree,
+    scope,
+    name,
+    parentDom,
+    anchor,
+  );
+}
+export function call_slot_finish(
+  ops,
+  tree,
+  scope,
+  name,
+  owner,
+  treeParent,
+  prefix,
+  slotVnode,
+  inner,
+  parentDom,
+) {
+  return requireReg(regSlotFinish, "slot_engine.finish")(
+    ops,
+    tree,
+    scope,
+    name,
+    owner,
+    treeParent,
+    prefix,
+    slotVnode,
+    inner,
+    parentDom,
+  );
+}
+export function call_slot_refresh(ops, tree, owner, outlet, newVnode) {
+  return requireReg(regSlotRefresh, "slot_engine.refresh")(
+    ops,
+    tree,
+    owner,
+    outlet,
+    newVnode,
+  );
+}
+export function call_slot_refresh_all(ops, tree, inst) {
+  if (regSlotRefreshAll !== null) regSlotRefreshAll(ops, tree, inst);
+  return undefined;
+}

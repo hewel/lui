@@ -2465,3 +2465,54 @@ pub fn astra_p1_inst_extra_opt_exact_option_nil_semantics_test() {
   instance.has_last_parts(inst) |> should.be_false
   instance.last_parts(inst) |> should.equal(None)
 }
+
+pub fn lazy_loading_fallback_sync_dispose_does_not_leak_subscription_test() {
+  let resolve_ref = ffi.new_ref(None)
+  let root_ref = ffi.new_ref(None)
+  let loaded_comp =
+    component.simple(
+      name: "LateLoaded",
+      init: fn() { step.stay(Nil) },
+      update: fn(m, _msg: Nil) { step.stay(m) },
+      view: fn(_, _) { html.text("loaded") },
+    )
+  let lazy =
+    component.lazy_load("DisposedDuringLoading", fn(ok, _fail) {
+      ffi.set_ref(resolve_ref, Some(ok))
+    })
+  let app =
+    component.simple(
+      name: "DisposeInFallbackRoot",
+      init: fn() { step.stay(False) },
+      update: fn(_, show) { step.stay(show) },
+      view: fn(_, show) {
+        case show {
+          False -> html.text("idle")
+          True ->
+            component.lazy_child_with(
+              lazy,
+              Nil,
+              component.child_options("lazy")
+                |> component.with_loading(fn() {
+                  case ffi.get_ref(root_ref) {
+                    Some(p) -> play.dispose(p)
+                    None -> Nil
+                  }
+                  html.text("loading")
+                }),
+            )
+        }
+      },
+    )
+  let p = play.mount(app, Nil)
+  ffi.set_ref(root_ref, Some(p))
+  play.text(p) |> should.equal("idle")
+  play.send(p, True)
+  // Root was synchronously disposed inside `with_loading` — loader must NOT have been subscribed/started!
+  ffi.get_ref(resolve_ref) |> should.equal(None)
+  case ffi.get_ref(resolve_ref) {
+    Some(ok) -> ok(loaded_comp)
+    None -> Nil
+  }
+  play.text(p) |> should.equal("")
+}

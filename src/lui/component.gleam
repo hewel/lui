@@ -2,7 +2,10 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import lui/codec.{type Codec}
 import lui/head.{type HeadEntry, type ResolvedHead}
+import lui/internal/child_engine
 import lui/internal/ffi.{type Erased, type Ref}
+import lui/internal/head_engine
+import lui/internal/headless_engine
 import lui/internal/share_engine
 import lui/internal/sub_engine
 import lui/mount.{type Mount}
@@ -268,6 +271,7 @@ pub fn with_head(
   head_fn: fn(model, props) -> List(HeadEntry),
 ) -> Logic(props, model, msg, event) {
   head.register_engine()
+  head_engine.register()
   Logic(data: LogicData(..l.data, head: Some(head_fn)))
 }
 
@@ -277,6 +281,7 @@ pub fn with_head_reducer(
   reducer: fn(model, props, ResolvedHead) -> ResolvedHead,
 ) -> Logic(props, model, msg, event) {
   head.register_engine()
+  head_engine.register()
   Logic(data: LogicData(..l.data, head_reducer: Some(reducer)))
 }
 
@@ -717,6 +722,15 @@ pub fn with_headless_on_failure(
 
 // --- Child, Headless & Type-Safe KeepAlive Placement ---
 
+fn register_headless_engine() -> Nil {
+  headless_engine.register(
+    ffi.unsafe_coerce(headless_logic_data),
+    ffi.unsafe_coerce(headless_def_id),
+    ffi.unsafe_coerce(headless_parts_fn),
+    ffi.unsafe_coerce(make_live_part_context),
+  )
+}
+
 /// Mount a child `Component` with `key`, `props`, and `on_emit` event handler.
 pub fn child(
   comp: Component(props, model, msg, event),
@@ -724,6 +738,7 @@ pub fn child(
   props: props,
   on_emit: fn(event) -> Option(parent_msg),
 ) -> Node(parent_msg) {
+  child_engine.register_normal()
   view.normal_child_node(
     ffi.unsafe_coerce(comp),
     comp.def_id,
@@ -743,6 +758,7 @@ pub fn child_plain(
   key: String,
   props: props,
 ) -> Node(parent_msg) {
+  child_engine.register_normal()
   view.normal_child_node(
     ffi.unsafe_coerce(comp),
     comp.def_id,
@@ -762,6 +778,7 @@ pub fn child_with(
   props: props,
   opts: ChildOptions(parent_msg, event),
 ) -> Node(parent_msg) {
+  child_engine.register_normal()
   let erased_emit = case opts.on_emit {
     None -> None
     Some(f) -> Some(ffi.unsafe_coerce(f))
@@ -787,6 +804,7 @@ pub fn headless_child(
   on_emit: fn(event) -> Option(parent_msg),
   render: fn(parts) -> Node(parent_msg),
 ) -> Node(parent_msg) {
+  register_headless_engine()
   view.headless_node(
     ffi.unsafe_coerce(comp),
     comp.def_id,
@@ -807,6 +825,7 @@ pub fn headless_child_plain(
   props: props,
   render: fn(parts) -> Node(parent_msg),
 ) -> Node(parent_msg) {
+  register_headless_engine()
   view.headless_node(
     ffi.unsafe_coerce(comp),
     comp.def_id,
@@ -827,6 +846,7 @@ pub fn headless_child_with(
   opts: HeadlessOptions(parent_msg, event),
   render: fn(parts) -> Node(parent_msg),
 ) -> Node(parent_msg) {
+  register_headless_engine()
   let erased_emit = case opts.on_emit {
     None -> None
     Some(f) -> Some(ffi.unsafe_coerce(f))
@@ -1035,6 +1055,22 @@ fn do_lazy_subscribe(
   }
 }
 
+fn decode_lazy_status(raw: Erased) -> child_engine.LazyStatus {
+  case lazy_state(ffi.unsafe_coerce(raw)) {
+    LazyIdle -> child_engine.LazyStatusIdle
+    LazyLoading(_) -> child_engine.LazyStatusLoading
+    LazyLoaded(comp) -> child_engine.LazyStatusLoaded(ffi.unsafe_coerce(comp))
+    LazyFailed(err) -> child_engine.LazyStatusFailed(err)
+  }
+}
+
+fn register_lazy_child_engine() -> Nil {
+  child_engine.register_lazy(
+    decode_lazy_status,
+    ffi.unsafe_coerce(lazy_subscribe),
+  )
+}
+
 /// Mount an async `LazyComponent` with explicit loading and error fallbacks.
 pub fn lazy_child(
   lazy_comp: LazyComponent(props, model, msg, event),
@@ -1044,6 +1080,7 @@ pub fn lazy_child(
   loading: fn() -> Node(parent_msg),
   fallback: fn(String) -> Node(parent_msg),
 ) -> Node(parent_msg) {
+  register_lazy_child_engine()
   view.lazy_child_node(
     ffi.unsafe_coerce(lazy_comp),
     lazy_comp.def_id,
@@ -1066,6 +1103,7 @@ pub fn lazy_child_plain(
   loading: fn() -> Node(parent_msg),
   fallback: fn(String) -> Node(parent_msg),
 ) -> Node(parent_msg) {
+  register_lazy_child_engine()
   view.lazy_child_node(
     ffi.unsafe_coerce(lazy_comp),
     lazy_comp.def_id,
@@ -1086,6 +1124,7 @@ pub fn lazy_child_with(
   props: props,
   opts: ChildOptions(parent_msg, event),
 ) -> Node(parent_msg) {
+  register_lazy_child_engine()
   let erased_emit = case opts.on_emit {
     None -> None
     Some(f) -> Some(fn(raw) { f(ffi.unsafe_coerce(raw)) })
@@ -1116,6 +1155,7 @@ pub fn provided_child(
   props: props,
   opts: ChildOptions(parent_msg, event),
 ) -> Node(parent_msg) {
+  child_engine.register_normal()
   let erased_emit = case opts.on_emit {
     None -> None
     Some(f) -> Some(ffi.unsafe_coerce(f))
@@ -1142,6 +1182,7 @@ pub fn provided_lazy_child(
   props: props,
   opts: ChildOptions(parent_msg, event),
 ) -> Node(parent_msg) {
+  register_lazy_child_engine()
   let erased_emit = case opts.on_emit {
     None -> None
     Some(f) -> Some(ffi.unsafe_coerce(f))
@@ -1168,6 +1209,7 @@ pub fn feature_child(
   props: props,
   opts: ChildOptions(parent_msg, event),
 ) -> Node(parent_msg) {
+  child_engine.register_feature()
   let erased_emit = case opts.on_emit {
     None -> None
     Some(f) -> Some(ffi.unsafe_coerce(f))
