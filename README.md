@@ -369,15 +369,16 @@ pnpm run build:bundle
 
 ## Official Gleam Conventions & Externals Alignment
 
-`lui` is audited directly against Gleam's official documentation distilled in [`docs/gleam-reference.md`](docs/gleam-reference.md) and tracked in [`docs/optimization-audit.md`](docs/optimization-audit.md):
+`lui` is audited directly against Gleam's official documentation distilled in [`docs/gleam-reference.md`](docs/gleam-reference.md), tracked in [`docs/optimization-audit.md`](docs/optimization-audit.md), and independently signed off (`PASS`) by GPT Astra at `b549f24`:
 
-- **Gleam v1.13+ official JS interop (`docs/gleam-reference.md` Part 2 §7.4)**: Hand-authored JavaScript in `src/lui_ffi.mjs` and `src/lui_dom_ffi.mjs` uses exclusively the documented functional interop API (`List$*`, `Result$*`, `Option$*`, `TypeName$*`) and documented primitive/tuple mappings — with zero pre-v1.13 internal class layouts, no `CustomType` field mutation, no counterfeit JS context/event classes, and presence-checked generic optionals (`Map.has` / `Object.prototype.hasOwnProperty`) so `Some(Nil)` is never confused with `None`.
+- **Gleam v1.13+ official JS interop (`docs/gleam-reference.md` Part 2 §7.4)**: Hand-authored JavaScript in `src/lui_ffi.mjs` and `src/lui_dom_ffi.mjs` — as well as the JS benchmark adapters (`benchmark/rows/entry.mjs`, `benchmark/headless-rows/entry.mjs`) — uses exclusively documented functional interop APIs (`List$*`, `Result$*`, `Option$*`, `TypeName$*`) and documented primitive/tuple mappings, with zero pre-v1.13 internal class layouts, no `CustomType` field mutation, no counterfeit JS context/event classes, no unconstrained `Erased` object-key reflection, and explicit presence tracking (`ABSENT` / flags / `Map.has`) so `Some(Nil)` is never confused with `None`.
 - **Library safety & conventions (`docs/gleam-reference.md` Part 1)**:
   - **0 `panic`**, **0 `let assert`**, **0 `Dynamic` FFI types**, **0 unqualified function/constant imports**, and **0 unannotated module functions** across production library modules (`src/lui/` excluding `src/lui/bench/`).
   - Fallible routing and wire-decoding operations return typed `Result`s (`route.try_print_url` / `try_print_path`, `router.push` / `replace` / `go` / `link_href` / `browser` / `make`, validated v2 `query.hydrate` snapshots, and runtime-type-checked `query.string_codec` / `int_codec` / `float_codec` / `bool_codec`).
   - `lui/virtualizer` remains 100% pure Gleam with zero JS FFI imports, including immutable `PreparedLayout` caching for $O(\log N)$ per-scroll planning.
-- **Tracked post-`0.1.0` hygiene items** (documented in [`docs/optimization-audit.md`](docs/optimization-audit.md#L524-L527)):
-  - Relocating benchmark/demo apps (`src/lui/bench/*.gleam`, where the remaining 3 `panic` calls live) to `dev/lui/bench/` and removing `ffi.throw_error` from `src/lui/internal/ffi.gleam`.
+- **Documented exceptions & tracked post-`0.1.0` hygiene items** (distinct from full Part 1 conformance; tracked in [`docs/optimization-audit.md`](docs/optimization-audit.md#L524-L527)):
+  - Benchmark/demo apps still live under `src/lui/bench/*.gleam` (where the remaining 3 `panic` calls live) rather than `dev/lui/bench/`, and `src/lui/internal/ffi.gleam` still exports `throw_error` for tests/benchmarks.
+  - Rolldown bundle configuration lives in `rolldown.config.mjs` (outside `gleam.toml`).
   - Sealing publicly reachable `Erased` representations (`view.Node`, `StateCodec` / `QueryCodec` → JSON string or typed JSON AST), splitting typed in-process `SharedKey`/`FeatureKey` tokens from serializable path names, renaming `as_dom_node`/`as_test_node` to `to_*`, and retiring legacy lossy `route.print_url`/`print_path`.
 
 ---
@@ -393,12 +394,12 @@ gleam test
 pnpm run build
 ```
 
-The test suite runs **108 tests** under `gleeunit` (Node.js JS runtime) across five modules:
+The test suite runs **117 tests** under `gleeunit` (Node.js JS runtime) across five modules:
 - `test/lui_test.gleam` — SSR + hydration over a Node DOM shim (normal, headless, shares/features, slots, lazy deferred adoption, keep-alive, head, error boundaries, router stack)
 - `test/headless_ssr_test.gleam` — headless `parts` isolation/composition, `shares`/`reads`/`step.send`, SSR escaping, `TestHost` hydration, `Story`/`Scene`/`Play`
 - `test/kernel_runtime_test.gleam` — keyed LIS diffing, `lazy`/`lazy2`, props equality, `on_emit`, slots, `KeepAlive`, `head`, error boundaries, `Command`/`Subscription`/`Mount` engines
 - `test/subsystems_test.gleam` — `query`, `feature`, `route`, `router`, `validation`, `virtualizer`
-- `test/review_regressions_test.gleam` — P1/P2 correctness and lifecycle regressions (attribute/URL/head validation, feature swaps, cold `render_stack` keep-alive, hydration stale-attr/custom-element/dirty-input/`<select>`/`<foreignObject>`/SVG adoption, query cancellation/reentrancy/redaction/throwing callbacks, native browser history lineage & immediate blocker retry, `PreparedLayout`, nested `KeepAlive` & root-isolated events)
+- `test/review_regressions_test.gleam` — P1/P2 correctness, v3 fast-path, and final Astra audit regressions (attribute/URL/head validation & reflected URL property clearing/replacement, feature swaps, cold `render_stack` keep-alive, structural fragment `KeepAlive` teardown, hydration stale-attr/custom-element root & foreign-comment preservation/dirty-input/`<select>`/`<foreignObject>`/SVG adoption, monotonic query redaction & throwing-callback containment, native browser history lineage, blocked-pop reentrant traversal & throwing-blocker/subscriber containment, `LuiExtra` exact `Option(Nil)` semantics, `PreparedLayout`, nested `KeepAlive` & root-isolated events)
 
 ### Benchmarks
 
@@ -420,151 +421,165 @@ pnpm run bench:headless
 pnpm run bench:bundle
 ```
 
-The `pnpm run bench:*` scripts write to `benchmark/results/v2_rows.json`, `benchmark/results/v2_headless.json`, and `benchmark/results/v2_bundle_size.json` without overwriting the historical v1 baseline artifacts (`final_*.json`). To override the Chromium binary path, pass `CHROMIUM=<path>` (supported by both Playwright suites; `--chromium <path>` is also accepted by `compare_rows.mjs`).
+The `pnpm run bench:*` scripts write to fresh git-ignored paths under `benchmark/out/` (`rows.json`, `headless.json`, `bundle_size.json`) so local reproduction never overwrites the committed `final_*.json`, `v2_*.json`, or `v3_*.json` benchmark artifacts. To override the Chromium binary path, pass `CHROMIUM=<path>` (supported by both Playwright suites; `--chromium <path>` is also accepted by `compare_rows.mjs`).
 
 ---
 
-## Benchmark Results & Analysis (v2 Fair Production Run)
+## Benchmark Results & Analysis (v3 Fair Production Run)
 
-All current numbers below are taken directly from the **v2** audited JSON artifacts in `benchmark/results/`, compared against the historical **v1** baseline (`final_*.json`):
-- **v2 artifacts**: `benchmark/results/v2_rows.json`, `benchmark/results/v2_headless.json`, `benchmark/results/v2_bundle_size.json` (recorded at `lui@e86456a` vs `@effect/ui@9a74c82`; subsequent review fixes in `src/` are verified by unit/DOM-shim regressions rather than re-measured in Chromium).
+All current numbers below are taken directly from the **v3** audited JSON artifacts in `benchmark/results/`, shown alongside the historical **v1** and **v2** baselines:
+- **v3 artifacts (current)**:
+  - `benchmark/results/v3_rows.json` and `benchmark/results/v3_headless.json` — recorded at `lui@28a30d7` vs `@effect/ui@9a74c82`.
+  - `benchmark/results/v3_bundle_size.json` — recorded at `lui@b549f24` vs `@effect/ui@9a74c82` (`b549f24` adds post-commit `router.listen` subscriber isolation and a `try/catch` guard inside `formatError`; `lui/router` is not imported by `rows` or `headless-rows`).
+- **Historical v2 artifacts**: `benchmark/results/v2_rows.json`, `benchmark/results/v2_headless.json`, `benchmark/results/v2_bundle_size.json` (`lui@e86456a`, immediately after Gleam v1.13+ interop migration and P1 correctness hardening, before v3 hot-path optimizations).
 - **Historical v1 artifacts**: `benchmark/results/final_rows.json`, `benchmark/results/final_headless.json`, `benchmark/results/final_bundle_size.json` (prior to Gleam v1.13+ interop migration, P1 correctness/validation hardening, and `headless-rows` production-condition alignment).
 
-**Measured environment**: Linux x64, Chromium `151.0.7922.34`, Node `v26.13.0`, Gleam `1.19.2`, Effect `4.1.6`, React / ReactDOM `19.3.1`, Vite `8.3.8`, Rolldown `1.4.0`, `target: "es2023"`, `conditions: ["production"]`, gzip level 9. All Playwright timing/memory numbers are **5-round medians** in rotating variant order enforcing `hops === 0` (commit on the first microtask, excluding browser layout/paint) plus DOM correctness assertions, and every consumer bundle-size build executes DOM assertions in `happy-dom`.
+**Measured environment**: Linux x64, Chromium `151.0.7922.34`, Node `v26.13.0`, Gleam `1.19.2`, Effect `4.1.6`, React / ReactDOM `19.3.1`, Vite `8.3.8`, Rolldown `1.4.0`, `target: "es2023"`, `conditions: ["production"]`, `NODE_ENV="production"`, gzip level 9 (`v3_headless.json` uses gzip level 9 in its driver but omits `gzipLevel` from its JSON metadata). All Playwright timing/memory numbers are **5-round medians** in rotating variant order measuring DOM-observable completion (excluding browser layout/paint; 5 rounds do not establish statistical significance for narrow margins).
 
 ### 1. `rows` Benchmark (vs `@effect/ui` & React 19)
 
 **Harness bundle sizes** (`esbuild` production IIFE, `minify: true`, `conditions: ["production"]`, gzip level 9):
 
-| Framework | v1 Raw / Gzip | v2 Raw / Gzip | v1 → v2 Raw Delta | Relative to `@effect/ui` (v2 gzip) |
-| --- | ---: | ---: | ---: | ---: |
-| **`lui`** | `153,395 B` / `43,523 B` | `174,633 B` / **`49,467 B`** | `+21,238 B` (`+13.8%`) | **0.276× (-72.4%)** |
-| React 19 (`19.3.1`) | `227,820 B` / `70,977 B` | `227,820 B` / `70,834 B` | `0 B` | 0.395× (-60.5%) |
-| `@effect/ui` | `526,490 B` / `179,433 B` | `526,490 B` / `179,239 B` | `0 B` | 1.000× |
-
-*(v2 switched `compare_rows.mjs` from default zlib compression to explicit gzip level 9, explaining the minor gzip change on identical raw React/`@effect/ui` bundles; raw bytes are the cleanest cross-run size comparison.)*
-
-#### Timing (v2 ms median across 5 rounds, with v1 → v2 geomean delta; lower is better)
-
-| Variant | create1k | replace1k | update10th | select | swap | remove | create10k | append1k | clear1k | v2 Geomean | v1 → v2 Geomean |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `@effect/ui` `plain` | 6.2 | 8.1 | 2.4 | 2.3 | 2.2 | 2.3 | 65.3 | 7.5 | 1.8 | 4.75 | 4.77 → 4.75 |
-| `@effect/ui` `lazy` | 6.3 | 8.6 | 0.8 | 0.6 | 0.6 | 0.6 | 67.9 | 6.0 | 2.0 | 2.70 | 2.71 → 2.70 |
-| `@effect/ui` `component` | 6.4 | 8.5 | 0.7 | 0.4 | 0.5 | 0.4 | **64.1** | 6.7 | 2.1 | **2.41** | 2.36 → 2.41 |
-| `@effect/ui` `titled` | 6.6 | 8.8 | 0.7 | 0.4 | 0.4 | 0.5 | 64.2 | 6.2 | 2.1 | **2.41** | 2.37 → 2.41 |
-| **`lui-plain`** | 9.3 | 11.6 | 3.5 | 3.2 | 3.6 | 3.9 | 107.3 | 12.4 | 2.2 | 7.16 | 5.11 → 7.16 |
-| **`lui-lazy`** | 9.4 | 11.8 | 1.0 | 0.3 | 0.3 | 0.4 | 87.0 | 9.7 | 2.0 | 2.66 | 1.79 → 2.66 |
-| **`lui-component`** | 10.8 | 13.6 | 1.6 | 0.9 | 0.9 | 1.1 | 103.5 | 11.6 | 2.4 | 4.39 | 2.72 → 4.39 |
-| **`lui-titled`** | 11.2 | 13.4 | 1.6 | 1.0 | 1.0 | 1.0 | 103.2 | 11.4 | 2.5 | 4.47 | 2.72 → 4.47 |
-| React 19 `react-plain` | 6.9 | 12.2 | 2.6 | 2.5 | 7.2 | 2.5 | 143.1 | 8.7 | 1.9 | 6.59 | 6.64 → 6.59 |
-| React 19 `react-component` | 7.1 | 13.0 | 3.2 | 3.0 | 7.7 | 3.0 | 152.3 | 9.0 | 3.6 | 7.75 | 7.17 → 7.75 |
-| React 19 `react-memo` | 7.2 | 13.3 | 0.9 | 0.5 | 4.3 | 0.6 | 148.2 | 7.5 | 2.0 | 3.97 | 4.31 → 3.97 |
-
-#### V8 Heap Memory (v2 MiB median after 3× GC; lower is better)
-
-| Variant | `ready` | `1k` | `replace` (5×1k) | `cycle` (5×1k + clear) | v2 `10k` | v1 → v2 `10k` | Inferred Component Overhead @ 10k |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `@effect/ui` `plain` | 2.57 | 4.31 | 4.41 | 2.81 | **18.74** | 18.74 → 18.74 | — |
-| `@effect/ui` `lazy` | 2.57 | 4.38 | 4.53 | 2.83 | 19.56 | 19.56 → 19.56 | — |
-| `@effect/ui` `component` | 2.57 | 4.61 | 4.70 | 2.88 | 21.05 | 21.05 → 21.05 | `242 B/row` |
-| `@effect/ui` `titled` | 2.60 | 4.64 | 4.77 | 2.98 | 21.14 | 21.14 → 21.14 | — |
-| **`lui-plain`** | **1.53** | **3.56** | **3.73** | **1.99** | 19.45 | 14.84 → 19.45 | — |
-| **`lui-lazy`** | **1.53** | **3.62** | **3.77** | **1.99** | 19.90 | 15.29 → 19.90 | — |
-| **`lui-component`** | **1.53** | 3.93 | 4.13 | 2.12 | 22.27 | 15.45 → 22.27 | `295 B/row` (v1: `64 B/row`) |
-| **`lui-titled`** | 1.55 | 3.95 | 4.15 | 2.16 | 22.30 | 15.48 → 22.30 | — |
-| React 19 `react-plain` | 1.61 | 3.67 | 4.75 | 2.96 | 19.38 | 19.38 → 19.38 | — |
-| React 19 `react-component` | 1.61 | 3.81 | 4.38 | 2.45 | 20.73 | 20.73 → 20.73 | **`141 B/row`** |
-| React 19 `react-memo` | 1.61 | 3.81 | 4.39 | 2.45 | 20.74 | 20.74 → 20.74 | `142 B/row` |
-
-*(Inferred component overhead is `(median 10k component V8 heap − median 10k plain V8 heap) / 10,000`; it measures V8 JS heap delta only, not individual instance size, DOM memory, or total process memory.)*
-
-#### SSR & Hydration (1,000 rows, v2 ms median with v1 → v2 delta; lower is better)
-
-| Variant | `render` (warm) | v1 → v2 `render` | `firstHydrate` (cold) | `hydrate` (warm) | v1 → v2 `hydrate` |
+| Framework | v1 Raw / Gzip | v2 Raw / Gzip | v3 Raw / Gzip | v2 → v3 Raw Delta | Relative to `@effect/ui` (v3 gzip) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `@effect/ui` `plain` | 3.8 | 4.0 → 3.8 | 17.2 | **6.2** | 6.3 → 6.2 |
-| `@effect/ui` `lazy` | 4.1 | 4.2 → 4.1 | **17.0** | **6.5** | 6.5 → 6.5 |
-| `@effect/ui` `component` | 5.0 | 5.4 → 5.0 | 25.1 | 10.3 | 10.6 → 10.3 |
-| `@effect/ui` `titled` | 5.8 | 5.4 → 5.8 | 25.9 | 11.0 | 10.7 → 11.0 |
-| **`lui-plain`** | **3.4** | 3.8 → 3.4 | 29.3 | 14.4 | 6.4 → 14.4 |
-| **`lui-lazy`** | **3.3** | 3.6 → 3.3 | 27.3 | 13.3 | 6.8 → 13.3 |
-| **`lui-component`** | **4.1** | 4.3 → 4.1 | 30.6 | 14.6 | 7.9 → 14.6 |
-| **`lui-titled`** | **4.1** | 4.2 → 4.1 | 33.3 | 15.3 | 8.0 → 15.3 |
+| **`lui`** | `153,395 B` / `43,523 B` | `174,633 B` / `49,467 B` | `187,345 B` / **`53,580 B`** | `+12,712 B` (`+7.3%`) | **0.299× (-70.1%)** |
+| React 19 (`19.3.1`) | `227,820 B` / `70,977 B` | `227,820 B` / `70,834 B` | `227,820 B` / `70,834 B` | `0 B` | 0.395× (-60.5%) |
+| `@effect/ui` | `526,490 B` / `179,433 B` | `526,490 B` / `179,239 B` | `526,490 B` / `179,239 B` | `0 B` | 1.000× |
+
+*(v2 switched `compare_rows.mjs` from default zlib compression to explicit gzip level 9, explaining the minor v1 → v2 gzip change on identical raw React/`@effect/ui` bundles; raw bytes are the cleanest cross-run size comparison.)*
+
+#### Timing (v3 ms median across 5 rounds, with v1 → v2 → v3 geomean trajectory; lower is better)
+
+| Variant | create1k | replace1k | update10th | select | swap | remove | create10k | append1k | clear1k | v3 Geomean | v1 → v2 → v3 Geomean |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `@effect/ui` `plain` | **6.2** | **8.1** | 2.4 | 2.3 | 2.3 | 2.4 | 65.3 | 7.8 | 1.8 | 4.82 | 4.77 → 4.75 → 4.82 |
+| `@effect/ui` `lazy` | **6.2** | 8.4 | 0.9 | 0.6 | 0.6 | 0.6 | 67.8 | 6.0 | **0.4** | 2.28 | 2.71 → 2.70 → 2.28 |
+| `@effect/ui` `component` | 6.5 | 9.0 | **0.7** | 0.4 | 0.4 | 0.4 | 64.8 | 6.0 | 2.2 | 2.36 | 2.36 → 2.41 → 2.36 |
+| `@effect/ui` `titled` | 6.4 | 8.8 | 0.8 | 0.5 | 0.5 | 0.5 | 64.3 | 6.6 | 2.0 | 2.56 | 2.37 → 2.41 → 2.56 |
+| **`lui-plain`** | 6.4 | **8.1** | 3.0 | 2.7 | 2.8 | 3.0 | 77.2 | 8.8 | **0.4** | 4.62 | 5.11 → 7.16 → **4.62** |
+| **`lui-lazy`** | 6.4 | **8.0** | 0.8 | **0.3** | **0.3** | **0.4** | **62.3** | **5.8** | 2.0 | **2.17** | 1.79 → 2.66 → **2.17** |
+| **`lui-component`** | 7.4 | 9.1 | 1.7 | 1.1 | 0.9 | 1.0 | 74.9 | 7.8 | 2.3 | 3.77 | 2.72 → 4.39 → **3.77** |
+| **`lui-titled`** | 7.5 | 9.7 | 1.5 | 0.9 | 0.7 | 1.0 | 77.1 | 8.5 | 2.3 | 3.61 | 2.72 → 4.47 → **3.61** |
+| React 19 `react-plain` | 6.9 | 11.8 | 2.6 | 2.6 | 7.2 | 2.6 | 144.8 | 9.0 | 1.9 | 6.65 | 6.64 → 6.59 → 6.65 |
+| React 19 `react-component` | 7.1 | 14.1 | 3.2 | 3.1 | 7.7 | 3.1 | 149.9 | 9.6 | 2.8 | 7.70 | 7.17 → 7.75 → 7.70 |
+| React 19 `react-memo` | 7.2 | 11.9 | 1.0 | 0.6 | 4.3 | 0.6 | 150.2 | 7.5 | 3.2 | 4.28 | 4.31 → 3.97 → 4.28 |
+
+*(Note: `clear1k` varies between `0.4 ms` and `2.0–2.3 ms` across runs depending on Chromium GC/DOM teardown timing, which noticeably moves the 9-operation geometric mean on `plain` and `lazy`. Look at individual operations alongside the geomean.)*
+
+#### V8 Heap Memory (v3 MiB median after 3× GC; lower is better)
+
+| Variant | `ready` | `1k` | `replace` (5×1k) | `cycle` (5×1k + clear) | v3 `10k` | v1 → v2 → v3 `10k` | Inferred Component Overhead @ 10k |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `@effect/ui` `plain` | 2.57 | 4.31 | 4.41 | 2.81 | 18.74 | 18.74 → 18.74 → 18.74 | — |
+| `@effect/ui` `lazy` | 2.57 | 4.38 | 4.53 | 2.83 | 19.57 | 19.56 → 19.56 → 19.57 | — |
+| `@effect/ui` `component` | 2.57 | 4.61 | 4.70 | 2.88 | 21.05 | 21.05 → 21.05 → 21.05 | `242 B/row` |
+| `@effect/ui` `titled` | 2.60 | 4.64 | 4.77 | 2.98 | 21.14 | 21.14 → 21.14 → 21.14 | — |
+| **`lui-plain`** | **1.54** | **3.07** | **3.24** | **1.98** | **14.34** | 14.84 → 19.45 → **14.34** | — |
+| **`lui-lazy`** | **1.54** | **3.12** | **3.28** | **1.98** | **14.80** | 15.29 → 19.90 → **14.80** | — |
+| **`lui-component`** | **1.54** | **3.28** | **3.48** | **2.09** | **15.70** | 15.45 → 22.27 → **15.70** | **`142 B/row`** (v1: `64`, v2: `295`) |
+| **`lui-titled`** | 1.56 | **3.30** | **3.49** | **2.13** | **15.74** | 15.48 → 22.30 → **15.74** | — |
+| React 19 `react-plain` | 1.61 | 3.67 | 4.75 | 2.96 | 19.38 | 19.38 → 19.38 → 19.38 | — |
+| React 19 `react-component` | 1.61 | 3.81 | 4.38 | 2.45 | 20.73 | 20.73 → 20.73 → 20.73 | **`141 B/row`** |
+| React 19 `react-memo` | 1.61 | 3.81 | 4.39 | 2.45 | 20.74 | 20.74 → 20.74 → 20.74 | `142 B/row` |
+
+*(Inferred component overhead is `(median 10k component V8 heap − median 10k plain V8 heap) / 10,000`; it is a workload-level V8 JS heap difference, not an isolated object size, DOM memory, or total process RSS measurement.)*
+
+#### SSR & Hydration (1,000 rows, v3 ms median with v1 → v2 → v3 trajectory; lower is better)
+
+| Variant | `render` (warm) | v1 → v2 → v3 `render` | `firstHydrate` (cold) | `hydrate` (warm) | v1 → v2 → v3 `hydrate` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `@effect/ui` `plain` | 3.9 | 4.0 → 3.8 → 3.9 | 17.8 | **6.5** | 6.3 → 6.2 → 6.5 |
+| `@effect/ui` `lazy` | 4.1 | 4.2 → 4.1 → 4.1 | **17.7** | **6.5** | 6.5 → 6.5 → 6.5 |
+| `@effect/ui` `component` | 5.0 | 5.4 → 5.0 → 5.0 | 24.9 | 10.2 | 10.6 → 10.3 → 10.2 |
+| `@effect/ui` `titled` | 5.3 | 5.4 → 5.8 → 5.3 | 25.7 | 10.1 | 10.7 → 11.0 → 10.1 |
+| **`lui-plain`** | **2.6** | 3.8 → 3.4 → **2.6** | 24.0 | 8.3 | 6.4 → 14.4 → **8.3** |
+| **`lui-lazy`** | **3.3** | 3.6 → 3.3 → **3.3** | 21.0 | 7.9 | 6.8 → 13.3 → **7.9** |
+| **`lui-component`** | **3.7** | 4.3 → 4.1 → **3.7** | **23.6** | **9.7** | 7.9 → 14.6 → **9.7** |
+| **`lui-titled`** | **3.6** | 4.2 → 4.1 → **3.6** | **25.2** | **10.0** | 8.0 → 15.3 → **10.0** |
 
 ### 2. `headless-rows` Benchmark (1,000 Rows, 8 Variants, Aligned `conditions: ["production"]`)
 
-In v2, `compare_headless.mjs` passes the **same** `esbuild` production configuration (`conditions: ["production"]`, `NODE_ENV="production"`, `target: "es2023"`) to both `@effect/ui` and `lui`:
+`compare_headless.mjs` passes the **same** `esbuild` production configuration (`conditions: ["production"]`, `NODE_ENV="production"`, `target: "es2023"`) to both `@effect/ui` and `lui`:
 
 - **Harness bundle sizes (`esbuild` IIFE)**:
-  - `lui`: **`184,253 B`** raw / **`52,014 B`** gzip (v1: `158,228 B` / `44,825 B`)
-  - `@effect/ui`: `526,459 B` raw / `178,810 B` gzip (v1 without `"production"` condition: `539,280 B` / `183,406 B`, `-4,596 B` gzip once aligned)
-  - Relative (`lui` vs `@effect/ui`): **`0.291×` (-70.9% gzip)**
+  - `lui`: **`197,592 B`** raw / **`56,299 B`** gzip (v1: `158,228 B` / `44,825 B`; v2: `184,253 B` / `52,014 B`)
+  - `@effect/ui`: `526,459 B` raw / `178,810 B` gzip (v1 without `"production"` condition: `539,280 B` / `183,406 B`)
+  - Relative (`lui` vs `@effect/ui`): **`0.315×` (-68.5% gzip)**
 
-All 16 variants passed with `maxMountHops = 0` and `maxUpdateHops = 0`. Values are 5-round medians in **ms** (`lui` / `@effect/ui`); **mount and hydrate run once per measured pass**, while the update operations (`toggle`, `reverse`, `click`, `touch`, `open`) run **21 measured repeats** per round:
+All 16 variants recorded `maxMountHops = 0` and passed the `maxUpdateHops === 0` assertion. Values are 5-round medians in **ms** (`lui` / `@effect/ui`); **mount and hydrate run once per measured pass**, while the update operations (`toggle`, `reverse`, `click`, `touch`, `open`) run **21 measured repeats** per round:
 
 | Variant | `mount` (lui / eui) | `hydrate` (lui / eui) | `toggle` (lui / eui) | `reverse` (lui / eui) | `click` (lui / eui) | `touch` (lui / eui) | `open` (lui / eui) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `plain` | 12.1 / **4.7** | 15.9 / **4.6** | **1.1** / 1.6 | 1.9 / **1.6** | 1.1 / 1.1 | — | — |
-| `normal` | 13.1 / **8.2** | 15.3 / **9.6** | 0.3 / **0.2** | 1.0 / **0.7** | 0.0 / 0.0 | — | — |
-| `headless` | 12.1 / **7.3** | 14.6 / **10.8** | **1.7** / 3.1 | **2.3** / 3.4 | 0.0 / 0.0 | — | — |
-| `wrapped` | 12.7 / **9.0** | 19.4 / **17.9** | 0.3 / **0.1** | 1.2 / **0.7** | 0.0 / 0.0 | — | — |
-| `owner-headless` | 12.4 / **9.3** | 14.4 / **11.3** | **1.7** / 3.9 | **2.3** / 3.3 | 0.0 / 0.0 | **1.4** / 2.7 | **1.4** / 2.7 |
-| `owner-wrapped` | 13.2 / **9.2** | 16.3 / **16.0** | 0.3 / **0.2** | 1.2 / **0.7** | 0.0 / 0.0 | 0.2 / **0.1** | 0.2 / **0.1** |
-| `owner-boundary` | 12.7 / **9.8** | 14.8 / **9.3** | **1.8** / 3.8 | **2.5** / 3.6 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 |
-| `owner-readers` | 14.0 / **12.8** | 16.7 / **14.7** | 0.3 / **0.1** | 1.1 / **0.7** | 0.0 / 0.0 | 0.3 / **0.1** | **2.8** / 4.0 |
+| `plain` | **4.4** / 4.9 | 7.7 / **5.1** | **1.4** / 1.7 | 1.9 / **1.7** | **1.0** / 1.1 | — | — |
+| `normal` | **7.0** / 7.7 | **9.0** / 11.0 | 0.2 / 0.2 | 0.9 / **0.7** | 0.0 / 0.0 | — | — |
+| `headless` | 8.2 / **7.7** | **9.1** / 11.8 | **1.2** / 3.4 | **2.0** / 3.7 | 0.0 / 0.0 | — | — |
+| `wrapped` | 10.0 / **8.8** | **11.2** / 19.4 | 0.2 / **0.1** | 1.0 / **0.7** | 0.0 / 0.0 | — | — |
+| `owner-headless` | **7.1** / 9.0 | **9.1** / 10.6 | **1.2** / 4.0 | **2.0** / 3.8 | 0.0 / 0.0 | **1.1** / 3.1 | **1.0** / 3.1 |
+| `owner-wrapped` | 10.0 / **9.2** | **11.1** / 17.7 | 0.2 / 0.2 | 1.0 / **0.8** | 0.0 / 0.0 | 0.1 / 0.1 | 0.1 / 0.1 |
+| `owner-boundary` | **6.7** / 9.2 | **8.6** / 9.2 | **1.4** / 4.4 | **2.2** / 3.9 | 0.0 / 0.0 | 0.0 / 0.0 | 0.0 / 0.0 |
+| `owner-readers` | **9.1** / 13.8 | **11.5** / 14.5 | 0.2 / 0.2 | 1.0 / **0.8** | 0.0 / 0.0 | 0.1 / 0.1 | **2.4** / 3.9 |
 
-**Selected v1 → v2 deltas (`lui` / `@effect/ui`)**:
-- `plain` mount: `4.1 → 12.1 ms` / `5.8 → 4.7 ms`; hydrate: `4.4 → 15.9 ms` / `4.7 → 4.6 ms`
-- `headless` mount: `6.0 → 12.1 ms` / `8.9 → 7.3 ms`; hydrate: `6.7 → 14.6 ms` / `9.2 → 10.8 ms`; toggle: `1.0 → 1.7 ms` / `3.3 → 3.1 ms`
-- `wrapped` mount: `8.9 → 12.7 ms` / `9.3 → 9.0 ms`; hydrate: `7.3 → 19.4 ms` / `17.4 → 17.9 ms`
-- `owner-readers` mount: `9.0 → 14.0 ms` / `14.0 → 12.8 ms`; open: `1.9 → 2.8 ms` / `4.2 → 4.0 ms`
+**Selected v1 → v2 → v3 `lui` trajectory (`mount` / `hydrate`)**:
+- `lui-plain`: mount `4.1 → 12.1 → 4.4 ms`; hydrate `4.4 → 15.9 → 7.7 ms` (toggle regressed slightly `0.9 → 1.1 → 1.4 ms`)
+- `lui-normal`: mount `6.3 → 13.1 → 7.0 ms`; hydrate `6.0 → 15.3 → 9.0 ms`
+- `lui-headless`: mount `6.0 → 12.1 → 8.2 ms`; hydrate `6.7 → 14.6 → 9.1 ms`; toggle `1.0 → 1.7 → 1.2 ms`
+- `lui-wrapped`: mount `8.9 → 12.7 → 10.0 ms`; hydrate `7.3 → 19.4 → 11.2 ms`
+- `lui-owner-headless`: mount `7.4 → 12.4 → 7.1 ms`; hydrate `6.7 → 14.4 → 9.1 ms`; open `0.9 → 1.4 → 1.0 ms`
+- `lui-owner-boundary`: mount `8.0 → 12.7 → 6.7 ms`; hydrate `6.1 → 14.8 → 8.6 ms`
+- `lui-owner-readers`: mount `9.0 → 14.0 → 9.1 ms`; hydrate `8.5 → 16.7 → 11.5 ms`; open `1.9 → 2.8 → 2.4 ms`
 
 > **`0.0` ms entries**: On `click` (all non-`plain` variants) and `owner-boundary`'s `touch`/`open`, updates complete below Chromium's `0.1 ms` `performance.now()` timer resolution for both frameworks; this does not mean zero elapsed cost or include browser paint.
 
 ### 3. `bundle-size` Benchmark & Rolldown `dist/` Outputs (Gzip Level 9)
 
-All 9 consumer app builds (3 `lui` Vite 8 + 3 `lui` direct Rolldown + 3 `@effect/ui` Vite 8) passed `happy-dom` DOM execution verification (`verified: true`). Note that Vite 8 already uses Rolldown under the hood (`rolldownOptions`), so `lui` direct Rolldown vs `lui` Vite 8 compares bundling configurations rather than independent engines, and `@effect/ui` was measured via Vite 8 only. `@effect/ui`'s Effect-only baseline (`26,780 B` gzip for `effect@4.1.6`) and "Added Gzip" use a different denominator from total app gzip.
+All 6 `lui` builds (3 Vite 8 + 3 direct Rolldown) executed local `happy-dom` DOM verification assertions; the 3 `@effect/ui` Vite 8 measurements come from the sibling `../ui` benchmark runner (which runs its own checks, while the local aggregator stamps `verified: true` without inspecting a per-app flag). Note that Vite 8 already uses Rolldown under the hood (`rolldownOptions`), so `lui` direct Rolldown vs `lui` Vite 8 compares bundling configurations rather than independent engines, and `@effect/ui` was measured via Vite 8 only. `@effect/ui`'s Effect-only baseline (`26,780 B` gzip for `effect@4.1.6`) and "Added Gzip" use a different denominator from total app gzip.
 
-| App | `lui` Vite (v1 → v2 Gzip) | `lui` Direct Rolldown (v2 Raw / Gzip) | `@effect/ui` Vite (v2 Raw / Gzip) | `@effect/ui` Added Gzip (over Effect) | Rolldown vs Vite | Rolldown vs `@effect/ui` (Gzip) |
+| App | `lui` Vite (v1 → v2 → v3 Gzip) | `lui` Direct Rolldown (v3 Raw / Gzip) | `@effect/ui` Vite (v3 Raw / Gzip) | `@effect/ui` Added Gzip (over Effect) | Rolldown vs Vite | Rolldown vs `@effect/ui` (Total Gzip) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `counter` | `27,674` → `32,276 B` | `112,877 B` / **`31,883 B`** | `180,751 B` / `61,782 B` | `35,002 B` | `-393 B` (-1.2%) | **-48.4%** (`0.516×`) |
-| `features` | `31,284` → `35,821 B` | `125,091 B` / **`35,539 B`** | `190,168 B` / `65,196 B` | `38,416 B` | `-282 B` (-0.8%) | **-45.5%** (`0.545×`) |
-| `routing` | `45,701` → `51,225 B` | `180,781 B` / **`50,937 B`** | `363,560 B` / `124,759 B` (2 chunks) | `97,979 B` | `-288 B` (-0.6%) | **-59.2%** (`0.408×`) |
+| `counter` | `27,674` → `32,276` → `33,448 B` | `116,509 B` / **`33,070 B`** | `180,751 B` / `61,782 B` | `35,002 B` | `-378 B` (-1.1%) | **-46.5%** (`0.535×`) |
+| `features` | `31,284` → `35,821` → `37,416 B` | `130,081 B` / **`37,055 B`** | `190,168 B` / `65,196 B` | `38,416 B` | `-361 B` (-1.0%) | **-43.2%** (`0.568×`) |
+| `routing` | `45,701` → `51,225` → `53,096 B` | `186,841 B` / **`52,791 B`** | `363,560 B` / `124,759 B` (2 chunks) | `97,979 B` | `-305 B` (-0.6%) | **-57.7%** (`0.423×`) |
 
-#### Library `dist/` Outputs (`v2_bundle_size.json`, Rolldown `1.4.0`, Gzip Level 9)
+#### Library `dist/` Outputs (`v3_bundle_size.json`, Rolldown `1.4.0`, Gzip Level 9)
 
 | Artifact / Entry Closure | Files | Raw Bytes | Gzip Bytes | Notes |
 | --- | :---: | ---: | ---: | --- |
-| `dist/lui.min.js` (standalone root facade) | 1 | `169,146 B` | **`46,861 B`** | Minified unsplit ESM root facade (includes DOM host; not a minimal app) |
-| `dist/server.js` transitive closure (`server` + `component`/`feature`/`kernel` chunks) | 4 | `392,934 B` | `77,100 B` | Unminified split ESM; **0 browser DOM / `lui_dom_ffi.mjs` references** |
-| `dist/testing.js` transitive closure (`testing` + `component`/`kernel`/`runtime` chunks) | 4 | `521,652 B` | `100,583 B` | Unminified split ESM (`play`, `scene`, `story`, `test_host`; DOM-free) |
-| Multi-entry `dist/` sum (5 entries + 5 shared chunks) | 10 | `658,001 B` | `130,027 B` | Sum of individually compressed unminified files (not a single download) |
-| Full `dist/` directory sum (multi-entry + `lui.min.js`) | 11 | `827,147 B` | `176,888 B` | Sum across both alternative build outputs |
+| `dist/lui.min.js` (standalone root facade) | 1 | `183,317 B` | **`51,133 B`** | Minified unsplit ESM root facade (includes DOM host; not a minimal app) |
+| `dist/server.js` transitive closure (`server` + `component`/`feature`/`kernel` chunks) | 4 | `420,632 B` | `81,135 B` | Unminified split ESM; **0 browser DOM / `lui_dom_ffi.mjs` references** (Astra-verified) |
+| `dist/testing.js` transitive closure (`testing` + `component`/`kernel`/`runtime` chunks) | 4 | `548,634 B` | `104,571 B` | Unminified split ESM (`play`, `scene`, `story`, `test_host`; DOM-free) |
+| Multi-entry `dist/` sum (5 entries + 5 shared chunks) | 10 | `695,493 B` | `136,598 B` | Sum of individually compressed unminified files (not a single download) |
+| Full `dist/` directory sum (multi-entry + `lui.min.js`) | 11 | `878,810 B` | `187,731 B` | Sum across both alternative build outputs |
 
-*(Consumer app builds verify execution in `happy-dom`; the `dist/` table records file sizes collected from `dist/` and is not an execution test of every split entry.)*
+*(The `dist/` table records static file byte sizes collected from `dist/` — with gzip values summed across individually compressed files — and is not an execution test of every split entry.)*
 
-### Honest Analysis of Tradeoffs, v1 → v2 Deltas & Methodological Caveats
+### Honest Analysis: v1 → v2 → v3 Trajectory, Tradeoffs & Methodological Caveats
 
-#### Defensible v2 headline
-- **Where `lui` clearly leads**: Standalone consumer bundles remain **45.5–59.2% smaller** gzipped than `@effect/ui` (and **-72.4%** vs `@effect/ui` / **-30.2%** vs React 19 in `rows`, **-70.9%** vs `@effect/ui` in `headless-rows`) because `lui` does not pull in the Effect v4 runtime (`26.8 KB` gzip baseline) or runtime `Schema` derivation. In `rows`, `lui` also posts faster warm SSR rendering (`3.3–4.1 ms` vs `3.8–5.8 ms` for `@effect/ui`), and leads `@effect/ui` on `headless` / `owner-headless` / `owner-boundary` update loops and `owner-readers` `open` (`2.8` vs `4.0 ms`).
-- **Where `@effect/ui` (or React 19) leads in v2**:
-  - **Runtime timing**: `@effect/ui` leads on `rows` `plain` (`4.75` vs `7.16 ms`), `component` (`2.41` vs `4.39 ms`), and `titled` (`2.41` vs `4.47 ms`), and beats `lui` on **mount and hydration in all 8 matched `headless-rows` variants** as well as wrapped-row `reverse` (`0.7` vs `1.0–1.2 ms`) and `toggle` (`0.1–0.2` vs `0.3 ms`). On `rows` `lazy`, `lui-lazy` (`2.66 ms`) vs `@effect/ui` `lazy` (`2.70 ms`) is a narrow observed margin rather than a durable lead.
-  - **Retained 10k heap & hydration**: In v2, `lui` no longer holds its v1 10k-row memory or component-hydration lead: at 10k rows, `lui-component` retains `22.27 MiB` (`295 B/row` inferred overhead) vs `21.05 MiB` (`242 B/row`) in `@effect/ui` and `20.73 MiB` (`141 B/row`) in React 19; warm `rows` hydration is `13.3–15.3 ms` vs `6.2–11.0 ms` in `@effect/ui`.
+#### The v1 → v2 → v3 trajectory
+- **v1 → v2**: Migrating all hand-authored JS FFI to Gleam v1.13+ documented interop (`List$*`/`Option$*`/`Result$*`/`TypeName$*`) and adding full attribute/URL/namespace/hydration/history hardening raised 10k-row V8 heap (`14.84–15.48 → 19.45–22.30 MiB`), warm `rows` hydration (`6.4–8.0 → 13.3–15.3 ms`), and `headless-rows` mount/hydrate (`4.1–9.0 → 12.1–14.0 ms`).
+- **v2 → v3**: Keeping 100% Gleam v1.13+ interop compliance and all Astra-verified P1 fixes intact, v3 eliminated boxing and GC churn on the hot paths (monomorphic `LuiExtra` with `ABSENT` sentinels, unboxed browser hydration cursors, single-pass adopted attribute/style reconciliation, direct live `LuiBrowserEvents` binding, `ElementKey` without `Some` backing arrays, zero-closure live context accessors, and fused JS ASCII/Unicode validators):
+  - **V8 10k-row heap** dropped below v1 on `lui-plain` (`14.34 MiB` vs v1 `14.84`, v2 `19.45`) and `lui-lazy` (`14.80 MiB` vs v1 `15.29`, v2 `19.90`), and fell from `22.27 → 15.70 MiB` on `lui-component` (cutting inferred component overhead `295 → 142 B/row`, matching React 19's `141–142 B/row` and staying **23.5–25.4% below `@effect/ui`** and **24.3–26.0% below React 19** at 10k rows).
+  - **Warm `rows` hydration** dropped **33–42%** vs v2 (`13.3–15.3 → 7.9–10.0 ms`), surpassing `@effect/ui` on `component` (`9.7` vs `10.2 ms`) and `titled` (`10.0` vs `10.1 ms`), while warm SSR `render` improved to `2.6–3.7 ms` (vs `3.9–5.3 ms` in `@effect/ui`).
+  - **`headless-rows`** recovered **5/8 mounts** and **7/8 hydrations** against `@effect/ui` (e.g., `plain` mount `12.1 → 4.4 ms`, `owner-readers` mount `14.0 → 9.1 ms`, `wrapped` hydrate `19.4 → 11.2 ms`), while preserving `lui`'s 1.6×–3.3× update leads on `headless`, `owner-headless`, `owner-boundary`, and `owner-readers` `open`.
+  - **Bundle-size tradeoff**: Specialized fast paths grew consumer apps by `+1.1–1.9 KB` gzip over v2 (`+4.3 KB` gzip on `dist/lui.min.js`, `+4.1 KB` gzip on `rows` harness). Direct Rolldown consumer apps remain **43.2–57.7% smaller** total gzip than `@effect/ui` Vite builds (and **-70.1%** in `rows` / **-68.5%** in `headless-rows`).
 
-#### Why v2 is larger and slower than v1
-Multiple changes landed together between v1 (`final_*`) and v2 (`v2_*`), so the benchmark artifacts do not isolate individual contributions, but hot-path inspection identifies two main drivers:
-1. **Official Gleam v1.13+ interop compliance**: Replacing pre-v1.13 JS shortcuts (`FastViewContext`, `FastPartContext`, `FastUpdateContext`, `FastEventRecord`, in-place `MountedNode` record mutation, and JS `CustomType`-reflecting `fast_equal`) with genuine Gleam records/closures, per-event `Ref` cells, immutable `MountedNode` updates, dictionary-mode `inst.extra` presence tracking, and Gleam native `==` increased per-component retained allocations and GC churn.
-2. **Correctness & security hardening**: Codepoint-level tag/attribute/style validation (`src/lui/internal/attribute.gleam` running across mount, patch, and adoption), HTML/SVG namespace tracking, hydration stale-attribute and dirty-control reconciliation, and `try_finally` lifecycle containment added fixed per-element cost on bulk mount and hydration paths.
+#### Where `@effect/ui` (or React 19) still leads in v3
+- **`rows` per-row component updates & `plain` updates**: `@effect/ui` leads on `rows` `component` (`2.36` vs `3.77 ms` geomean; `select`/`swap`/`remove` `0.4` vs `0.9–1.1 ms`), `titled` (`2.56` vs `3.61 ms` geomean), and `plain` per-row updates (`update10th`/`select`/`swap`/`remove` `2.3–2.4` vs `2.7–3.0 ms` and `create10k` `65.3` vs `77.2 ms`). `lui-lazy` (`2.17` vs `2.28 ms`) and `lui-plain` (`4.62` vs `4.82 ms`) hold modest geomean edges partly influenced by `clear1k` variance.
+- **Warm `plain`/`lazy` hydration & wrapped-row `headless-rows`**: `@effect/ui` leads `rows` warm hydration on `plain` (`6.5` vs `8.3 ms`) and `lazy` (`6.5` vs `7.9 ms`), `headless-rows` `plain` hydration (`5.1` vs `7.7 ms`), `headless`/`wrapped`/`owner-wrapped` mounts, and wrapped-row `reverse` (`0.7–0.8` vs `0.9–1.0 ms`).
 
 #### Remaining benchmark asymmetries & runtime caveats
-1. **SSR state codec asymmetries**:
-   - In `headless-rows`, none of `lui`'s 8 variants attach `with_state_codec` (re-running `init` during hydration), whereas `@effect/ui` attaches `Schema` codecs on `App`, `NormalRow`, `Disclosure`, and `Provider` (serializing/deserializing all 1,000 rows + 1,000 child booleans). Even with that lighter hydration payload, `lui` is slower on `headless-rows` hydration in v2.
+1. **Benchmark `hops === 0` scoping**: In `rows`, all three saved harnesses assert `hops === 0` for timed operations only (not every setup, heap checkpoint, or hydration). In `headless-rows`, `maxMountHops` is recorded as `0` and `maxUpdateHops === 0` is asserted before the post-hydration click verification.
+2. **SSR state codec asymmetries**:
+   - In `headless-rows`, none of `lui`'s 8 variants attach `with_state_codec` (re-running `init` during hydration), whereas `@effect/ui` attaches `Schema` codecs on `App`, `NormalRow`, `Disclosure`, and `Provider` (serializing/deserializing 1,000 rows + 1,000 child booleans). That lighter payload favors `lui` on `headless-rows` hydration.
    - In `rows`, both frameworks serialize all 1,000 rows losslessly, but `lui` uses a hand-written flat tuple-array codec while `@effect/ui` uses `Schema.Array(Row)`. Conversely, `lui` executes `JSON.parse` *inside* the timed `hydrateTable` window, whereas `@effect/ui` parses JSON *before* `performance.now()`.
-2. **`bundle-size` `routing` asymmetry**: `@effect/ui`'s `routing` app imports `@effect/ui-kit`'s `NavigationLinks` and code-splits `PeoplePage` via dynamic `import()` (`2` chunks), whereas `lui`'s `routing_app` renders plain HTML nav links and loads `people_page` inline inside `component.lazy_load` (`1` chunk).
-3. **`view.lazy` equality semantics**: `view.lazy` / `lazy2` / `lazy3` (and `html.lazy*`) compare arguments with `ffi.fast_equal_erased` (`Object.is` reference-equality fast path falling back to Gleam structural `==`). Freshly constructed structurally equal Gleam records *do* hit memoization, though preserving reference identity avoids structural traversal.
-4. **Runtime, verification & packaging tradeoffs of `lui`**:
+3. **`bundle-size` `routing` asymmetry**: `@effect/ui`'s `routing` app imports `@effect/ui-kit`'s `NavigationLinks` and code-splits `PeoplePage` via dynamic `import()` (`2` chunks), whereas `lui`'s `routing_app` renders plain HTML nav links and loads `people_page` inline inside `component.lazy_load` (`1` chunk).
+4. **HTML & SVG namespaces only**: `attribute.Namespace` tracks `Html` and `Svg` (including `<foreignObject>` HTML re-entry and nested `<svg>` re-entry); **MathML is not tracked**.
+5. **Head `data-*` attribute casing**: Use a single consistent spelling per `<html>` or `<body>` `data-*` head attribute. The browser head writer normalizes keys via ASCII lowercasing while `lui/html/server` emits keys verbatim, so emitting both `data-X` and `data-x` with different values resolves first-wins in HTML parsing vs last-wins on the client.
+6. **Router subscriber error containment**: `router.listen` isolates synchronous subscriber exceptions after a location commits (preventing browser/router history desync on accepted pops and allowing subsequent subscribers to run), without reporting those exceptions to the navigation caller.
+7. **Custom-element class & retained-node semantics**: Widget-owned classes on an SSR custom element survive hydration only when the application declares no `class` on that element (declaring a class asserts whole-class ownership). Delegated-only event handlers skip per-element teardown on bulk clear: unreachable detached subtrees are GC-collectible, but externally retaining a detached DOM node keeps its `LuiBrowserEvents` handler reference reachable until GC.
+8. **`view.lazy` equality semantics**: `view.lazy` / `lazy2` / `lazy3` (and `html.lazy*`) compare arguments with `ffi.fast_equal_erased` (`Object.is` reference-equality fast path falling back to Gleam structural `==`). Freshly constructed structurally equal Gleam records hit memoization, though preserving reference identity avoids structural traversal.
+9. **Runtime, verification & packaging tradeoffs of `lui`**:
    - **JS-only & internal type erasure**: `gleam.toml` targets JavaScript only, and heterogeneous component trees/shared state/codecs cross an internal `Erased` (`unsafe_coerce`) boundary guarded by public Gleam wrapper types.
    - **Explicit `StateCodec`**: SSR state persistence is opt-in per component (`with_state_codec`) rather than derived automatically via runtime schemas.
    - **Declarative events only**: `EventPayload` extracts plain structured fields and does not expose raw DOM `Event` objects or `stopPropagation` / `capture` / `passive` flags.
-   - **DOM-shim vs real-browser coverage**: The 108 `gleeunit` tests run against a Node DOM/history shim (`test/dom_shim_ffi.mjs`), while Chromium runs cover the benchmark workloads rather than an end-to-end real-browser regression matrix for edge cases (such as foreign history recovery, native `<select>` defaults, custom-element upgrades, or modal teardown).
+   - **DOM-shim vs real-browser coverage**: The 117 `gleeunit` tests run against a Node DOM/history shim (`test/dom_shim_ffi.mjs`), while Chromium runs cover the benchmark workloads rather than an end-to-end real-browser regression matrix for edge cases (such as foreign history recovery, throwing-subscriber native Back, native `<select>` defaults, custom-element upgrades, or modal teardown).
    - **Benchmarks in `src/lui/bench/`**: At `0.1.0`, the benchmark/demo apps still live under `src/lui/bench/` inside the main package source tree.
