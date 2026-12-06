@@ -97,6 +97,9 @@ fn history_state_stamp() -> String
 @external(javascript, "./dom_shim_ffi.mjs", "history_current_pathname")
 fn history_current_pathname() -> String
 
+@external(javascript, "./dom_shim_ffi.mjs", "throw_null_proto")
+fn throw_null_proto() -> Nil
+
 @external(javascript, "./dom_shim_ffi.mjs", "get_prop_selected")
 fn option_selected(node: DomNode) -> Bool
 
@@ -2228,6 +2231,29 @@ pub fn astra_p1_blocked_native_pop_reentrant_out_of_range_forward_keeps_sync_tes
   router.current(r3).route |> should.equal(Detail(1))
   rel3()
   router.dispose(r3)
+
+  // Case 4: Accepted native pop whose router.listen subscriber throws after commit
+  // must NOT trigger rejection compensation; both browser and router stay on /.
+  let _ = install_document("", "", "", "")
+  install_history()
+  let assert Ok(r4) = router.browser(routes(), Home)
+  router.replace(r4, Home) |> should.equal(Ok(router.Navigated))
+  router.push(r4, Detail(1)) |> should.equal(Ok(router.Navigated))
+  let second_sub_saw = ffi.new_ref(None)
+  let unsub_bad = router.listen(r4, fn(_) { throw_null_proto() })
+  let unsub_good =
+    router.listen(r4, fn(loc) { ffi.set_ref(second_sub_saw, Some(loc.route)) })
+
+  router.back(r4) |> should.equal(Ok(router.Requested))
+  history_turn() |> should.be_true
+  // No compensating history.go should be queued!
+  history_turn() |> should.be_false
+  history_current_pathname() |> should.equal("/")
+  router.current(r4).route |> should.equal(Home)
+  ffi.get_ref(second_sub_saw) |> should.equal(Some(Home))
+  unsub_bad()
+  unsub_good()
+  router.dispose(r4)
 }
 
 pub fn astra_p1_inst_extra_opt_exact_option_nil_semantics_test() {

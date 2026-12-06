@@ -1629,7 +1629,10 @@ fn accept_location(
           && current(router).seq == next.seq
           && ffi.map_has(router.subscribers, pair.0)
         {
-          True -> pair.1(next)
+          True -> {
+            let _ = ffi.try_call(fn() { pair.1(next) })
+            Nil
+          }
           False -> Nil
         }
       })

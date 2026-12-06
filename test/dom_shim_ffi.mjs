@@ -942,3 +942,7 @@ export function history_state_stamp() {
 export function history_current_pathname() {
   return window.location.pathname;
 }
+
+export function throw_null_proto() {
+  throw Object.create(null);
+}

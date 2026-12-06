@@ -23,10 +23,14 @@ const HAS_OWN = Object.prototype.hasOwnProperty;
 let uidCounter = 0;
 
 function formatError(err) {
-  if (err instanceof Error) {
-    return err.message || String(err);
+  try {
+    if (err instanceof Error) {
+      return err.message || String(err);
+    }
+    return String(err);
+  } catch (_) {
+    return "Unknown error";
   }
-  return String(err);
 }
 
 function arrayToList(arr) {
