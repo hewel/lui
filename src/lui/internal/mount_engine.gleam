@@ -37,6 +37,7 @@ pub type MountEnv(host_node) {
     is_owner_alive: fn(Int) -> Bool,
     dispatch_to_id: fn(Int, Erased) -> Nil,
     fail_owner: fn(Int, String, String) -> Nil,
+    to_host_node: fn(host_node) -> ffi.HostNode,
     unpack_hook: fn(Erased) -> #(Bool, Int, Int, Mount(Erased)),
   )
 }
@@ -174,7 +175,7 @@ fn schedule_mount_start(
               }
           }
         }
-        let host_node_opaque: ffi.HostNode = ffi.unsafe_coerce(entry.dom)
+        let host_node_opaque = env.to_host_node(entry.dom)
         let spec = ffi.get_ref(entry.mount_spec)
         mount.dispatch_runner(
           spec,
@@ -241,7 +242,7 @@ fn attach_mounts_impl(
   let len = ffi.vec_length(ranked)
   case env.runs_mounts {
     False -> {
-      run_inert_paints(ranked, 0, len, dom)
+      run_inert_paints(env, ranked, 0, len, dom)
       None
     }
     True -> {
@@ -253,6 +254,7 @@ fn attach_mounts_impl(
 }
 
 fn run_inert_paints(
+  env: MountEnv(host_node),
   ranked: Vec(RankedMount),
   idx: Int,
   len: Int,
@@ -264,13 +266,13 @@ fn run_inert_paints(
       let rm = ffi.vec_get(ranked, idx)
       case mount.mount_paint(rm.mount) {
         Some(paint_fn) -> {
-          let host_node_opaque: ffi.HostNode = ffi.unsafe_coerce(dom)
+          let host_node_opaque = env.to_host_node(dom)
           let _ = ffi.try_call(fn() { paint_fn(host_node_opaque) })
           Nil
         }
         None -> Nil
       }
-      run_inert_paints(ranked, idx + 1, len, dom)
+      run_inert_paints(env, ranked, idx + 1, len, dom)
     }
   }
 }
@@ -344,7 +346,7 @@ fn patch_mounts_impl(
       case env.runs_mounts {
         False -> {
           stop_all_active_mounts_impl(old_vec)
-          run_inert_paints(ranked, 0, new_len, dom)
+          run_inert_paints(env, ranked, 0, new_len, dom)
           None
         }
         True -> {

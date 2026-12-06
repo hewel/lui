@@ -225,52 +225,54 @@ pub fn build_host(
   set_event_record: Option(fn(DomNode, Option(HostEventRecord), Bool) -> Nil),
 ) -> Host(DomNode) {
   let head_enabled = ffi.new_ref(False)
-  Host(
-    create_element: ffi_create_element,
-    create_svg_element: ffi_create_svg_element,
-    create_text: ffi_create_text,
-    create_comment: ffi_create_comment,
-    create_container: ffi_create_container,
-    set_text: ffi_set_text,
-    set_class: ffi_set_class,
-    set_attr: ffi_set_attr,
-    remove_attr: ffi_remove_attr,
-    set_style: ffi_set_style,
-    remove_style: ffi_remove_style,
-    set_prop: fn(node, name, value) { ffi_set_prop(state, node, name, value) },
-    remove_prop: fn(node, name) { ffi_remove_prop(state, node, name) },
-    set_event: fn(node, event, opts, handler) {
-      ffi_set_event(state, node, event, opts, handler)
-    },
-    remove_event: fn(node, event) { ffi_remove_event(state, node, event) },
-    clear_events: fn(node) { ffi_clear_events(state, node) },
-    set_event_record: set_event_record,
-    insert_before: ffi_insert_before,
-    append_child: ffi_append_child,
-    remove_node: fn(parent, node) { ffi_remove_node(state, parent, node) },
-    clear_children: fn(parent) { ffi_clear_children(state, parent) },
-    first_child: ffi_first_child,
-    next_sibling: ffi_next_sibling,
-    parent_node: ffi_parent_node,
-    node_type: ffi_node_type,
-    tag_name: ffi_tag_name,
-    apply_head: fn(resolved) {
-      case ffi.get_ref(head_enabled) {
-        True -> Nil
-        False -> {
-          ffi.set_ref(head_enabled, True)
-          let _ = ffi_enable_dom_head()
-          Nil
+  ffi.mark_browser_host(
+    Host(
+      create_element: ffi_create_element,
+      create_svg_element: ffi_create_svg_element,
+      create_text: ffi_create_text,
+      create_comment: ffi_create_comment,
+      create_container: ffi_create_container,
+      set_text: ffi_set_text,
+      set_class: ffi_set_class,
+      set_attr: ffi_set_attr,
+      remove_attr: ffi_remove_attr,
+      set_style: ffi_set_style,
+      remove_style: ffi_remove_style,
+      set_prop: fn(node, name, value) { ffi_set_prop(state, node, name, value) },
+      remove_prop: fn(node, name) { ffi_remove_prop(state, node, name) },
+      set_event: fn(node, event, opts, handler) {
+        ffi_set_event(state, node, event, opts, handler)
+      },
+      remove_event: fn(node, event) { ffi_remove_event(state, node, event) },
+      clear_events: fn(node) { ffi_clear_events(state, node) },
+      set_event_record: set_event_record,
+      insert_before: ffi_insert_before,
+      append_child: ffi_append_child,
+      remove_node: fn(parent, node) { ffi_remove_node(state, parent, node) },
+      clear_children: fn(parent) { ffi_clear_children(state, parent) },
+      first_child: ffi_first_child,
+      next_sibling: ffi_next_sibling,
+      parent_node: ffi_parent_node,
+      node_type: ffi_node_type,
+      tag_name: ffi_tag_name,
+      apply_head: fn(resolved) {
+        case ffi.get_ref(head_enabled) {
+          True -> Nil
+          False -> {
+            ffi.set_ref(head_enabled, True)
+            let _ = ffi_enable_dom_head()
+            Nil
+          }
         }
-      }
-      ffi_apply_document_head_for_host(state, resolved)
-    },
-    commit: fn() { ffi_commit(state) },
-    runs_mounts: True,
-    tracks_controlled: True,
-    made: None,
-    schedule: None,
-    dispose_host: fn() { ffi_dispose(state) },
+        ffi_apply_document_head_for_host(state, resolved)
+      },
+      commit: fn() { ffi_commit(state) },
+      runs_mounts: True,
+      tracks_controlled: True,
+      made: None,
+      schedule: None,
+      dispose_host: fn() { ffi_dispose(state) },
+    ),
   )
 }
 

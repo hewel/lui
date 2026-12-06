@@ -2332,6 +2332,10 @@ fn make_mount_env(
         None -> Nil
       }
     },
+    to_host_node: case ffi.is_browser_host(tree.host) {
+      True -> ffi.register_browser_node
+      False -> ffi.unsafe_coerce
+    },
     unpack_hook: fn(raw_hook) {
       let hook: MountHook(Erased) = ffi.unsafe_coerce(raw_hook)
       let m = view.mount_hook_mount(hook)

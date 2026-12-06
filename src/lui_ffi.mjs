@@ -90,6 +90,8 @@ export function html_sub_popstate_key_once(make) {
 }
 
 const TEST_NODE_BRANDS = /*#__PURE__*/ new WeakSet();
+const BROWSER_HOST_BRANDS = /*#__PURE__*/ new WeakSet();
+const BROWSER_NODE_BRANDS = /*#__PURE__*/ new WeakSet();
 
 export function register_test_node(node) {
   if (node !== null && typeof node === "object") {
@@ -100,6 +102,28 @@ export function register_test_node(node) {
 
 export function is_test_node(node) {
   return node !== null && typeof node === "object" && TEST_NODE_BRANDS.has(node);
+}
+
+export function mark_browser_host(host) {
+  if (host !== null && typeof host === "object") {
+    BROWSER_HOST_BRANDS.add(host);
+  }
+  return host;
+}
+
+export function is_browser_host(host) {
+  return host !== null && typeof host === "object" && BROWSER_HOST_BRANDS.has(host);
+}
+
+export function register_browser_node(node) {
+  if (node !== null && typeof node === "object" && !TEST_NODE_BRANDS.has(node)) {
+    BROWSER_NODE_BRANDS.add(node);
+  }
+  return node;
+}
+
+export function is_browser_node(node) {
+  return node !== null && typeof node === "object" && BROWSER_NODE_BRANDS.has(node);
 }
 
 function formatError(err) {

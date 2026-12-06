@@ -2251,6 +2251,49 @@ pub fn host_downcasts_and_uninitialized_play_model_return_errors_safely_test() {
   test_host.to_test_node(test_host.to_host_node(tree.root)) |> should.be_ok
   browser_host.to_dom_node(browser_host.to_host_node(dom_root)) |> should.be_ok
 
+  // Live BrowserHost mount & hydrate callbacks deliver provenanced browser HostNodes.
+  let seen_mounted = ffi.new_ref(False)
+  let mounted_dom_app =
+    static_view("BrowserMountProbe", fn(_: Nil) {
+      html.div([])
+      |> html.id("probe-el")
+      |> html.on_mount(
+        mount.make("probe", "1", fn(node, _dispatch) {
+          let is_ok = result.is_ok(browser_host.to_dom_node(node))
+          ffi.set_ref(seen_mounted, is_ok)
+          fn() { Nil }
+        }),
+      )
+    })
+  let m_root = browser_host.mount(mounted_dom_app, Nil, dom_root)
+  ffi.get_ref(seen_mounted) |> should.be_true
+  renderer.dispose(m_root)
+
+  let seen_hydrated = ffi.new_ref(False)
+  let hyd_container =
+    install_document("", "", "", "<div id=\"hyd-probe\"></div>")
+  let hydrated_dom_app =
+    static_view("BrowserHydrateProbe", fn(_: Nil) {
+      html.div([])
+      |> html.id("hyd-probe")
+      |> html.on_mount(
+        mount.make("probe", "2", fn(node, _dispatch) {
+          let is_ok = result.is_ok(browser_host.to_dom_node(node))
+          ffi.set_ref(seen_hydrated, is_ok)
+          fn() { Nil }
+        }),
+      )
+    })
+  let h_root =
+    hydrate.hydrate_with(
+      hydrated_dom_app,
+      Nil,
+      hyd_container,
+      hydrate.default_options(),
+    )
+  ffi.get_ref(seen_hydrated) |> should.be_true
+  renderer.dispose(h_root)
+
   // Unsatisfied required ReadKey fails before init: play.model MUST return Error!
   let missing_key: step.ReadKey(String) = step.read_key("never-provided")
   let failing_root =

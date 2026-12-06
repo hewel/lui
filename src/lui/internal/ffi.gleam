@@ -102,6 +102,18 @@ pub fn register_test_node(node: a) -> a
 @external(javascript, "../../lui_ffi.mjs", "is_test_node")
 pub fn is_test_node(node: a) -> Bool
 
+@external(javascript, "../../lui_ffi.mjs", "mark_browser_host")
+pub fn mark_browser_host(host: a) -> a
+
+@external(javascript, "../../lui_ffi.mjs", "is_browser_host")
+pub fn is_browser_host(host: a) -> Bool
+
+@external(javascript, "../../lui_ffi.mjs", "register_browser_node")
+pub fn register_browser_node(node: a) -> HostNode
+
+@external(javascript, "../../lui_ffi.mjs", "is_browser_node")
+pub fn is_browser_node(node: a) -> Bool
+
 // --- Mutable Ref ---
 
 @external(javascript, "../../lui_ffi.mjs", "new_ref")

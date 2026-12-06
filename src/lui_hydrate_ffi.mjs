@@ -28,20 +28,17 @@ import {
   SVG_NS,
   XLINK_NS,
   MODAL_SENTINEL,
-  register_dom_node,
   tag_name,
   set_class,
   unwrapPropValue,
 } from "./lui_dom_ffi.mjs";
 
 export function first_child_or_end(node, end) {
-  const child = node.firstChild;
-  return child ? register_dom_node(child) : end;
+  return node.firstChild ?? end;
 }
 
 export function next_sibling_or_end(node, end) {
-  const next = node.nextSibling;
-  return next ? register_dom_node(next) : end;
+  return node.nextSibling ?? end;
 }
 
 export function set_host_hydrating(state) {
