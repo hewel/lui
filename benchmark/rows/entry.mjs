@@ -21,6 +21,10 @@ import {
   send_swap,
   send_update,
 } from "../../build/dev/javascript/lui/lui/bench/rows_bench.mjs"
+import {
+  SsrResult$SsrResult$html,
+  SsrResult$SsrResult$state_json,
+} from "../../build/dev/javascript/lui/lui/html/server.mjs"
 
 const dispatch = (root, message) => {
   switch (message._tag) {
@@ -82,7 +86,11 @@ const renderTable = async (name, profile = false) => {
   const rendered = render_ssr(name)
   const render = performance.now() - start
   if (profile) console.profileEnd("render")
-  return { html: rendered.html, json: rendered.state_json, render }
+  return {
+    html: SsrResult$SsrResult$html(rendered),
+    json: SsrResult$SsrResult$state_json(rendered),
+    render,
+  }
 }
 
 const hydrateTable = async (name, { html, json }, profile = false) => {

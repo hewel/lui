@@ -1340,7 +1340,7 @@ fn apply_initial_props(
   case attrs {
     [] -> Nil
     [Property(name, value), ..rest] -> {
-      set_safe_prop(host, dom, el_ns, name, value, False)
+      set_safe_prop(host, dom, el_ns, name, value, False, attrs)
       apply_initial_props(host, dom, el_ns, rest)
     }
     [Attribute(_, _), ..rest] | [RefKey(_), ..rest] ->
@@ -1355,18 +1355,68 @@ fn set_safe_prop(
   name: String,
   value: PropValue,
   had_old: Bool,
+  new_attrs: List(Attr),
 ) -> Nil {
   case value {
     StringProp(s) ->
       case attribute.url_attribute(el_ns, name) && ffi.is_blocked_url(s) {
         True ->
           case had_old {
-            True -> host.remove_prop(dom, name)
+            True -> {
+              host.remove_prop(dom, name)
+              restore_reflected_url_attrs(host, dom, el_ns, name, new_attrs)
+            }
             False -> Nil
           }
         False -> host.set_prop(dom, name, value)
       }
     _ -> host.set_prop(dom, name, value)
+  }
+}
+
+fn reflected_url_attr_matches(
+  el_ns: Namespace,
+  prop_name: String,
+  attr_name: String,
+) -> Bool {
+  let lower = ffi.ascii_lower(prop_name)
+  case el_ns {
+    Svg -> attr_name == prop_name || attr_name == lower
+    Html -> ffi.ascii_lower(attr_name) == lower
+  }
+}
+
+fn restore_reflected_url_attrs(
+  host: Host(host_node),
+  dom: host_node,
+  el_ns: Namespace,
+  prop_name: String,
+  attrs: List(Attr),
+) -> Nil {
+  case attribute.url_attribute(el_ns, prop_name) {
+    False -> Nil
+    True -> restore_reflected_url_attrs_loop(host, dom, el_ns, prop_name, attrs)
+  }
+}
+
+fn restore_reflected_url_attrs_loop(
+  host: Host(host_node),
+  dom: host_node,
+  el_ns: Namespace,
+  prop_name: String,
+  attrs: List(Attr),
+) -> Nil {
+  case attrs {
+    [] -> Nil
+    [Attribute(attr_name, val), ..rest] -> {
+      case reflected_url_attr_matches(el_ns, prop_name, attr_name) {
+        True -> set_safe_attr(host, dom, el_ns, attr_name, val, False)
+        False -> Nil
+      }
+      restore_reflected_url_attrs_loop(host, dom, el_ns, prop_name, rest)
+    }
+    [Property(_, _), ..rest] | [RefKey(_), ..rest] ->
+      restore_reflected_url_attrs_loop(host, dom, el_ns, prop_name, rest)
   }
 }
 
@@ -1656,7 +1706,7 @@ fn patch_props(
       case ffi.identical(old_attrs, new_attrs) && !host.tracks_controlled {
         True -> Nil
         False -> {
-          remove_missing_props(host, dom, old_attrs, new_attrs)
+          remove_missing_props(host, dom, el_ns, old_attrs, new_attrs)
           set_changed_props(host, dom, el_ns, old_attrs, new_attrs)
         }
       }
@@ -1666,6 +1716,7 @@ fn patch_props(
 fn remove_missing_props(
   host: Host(host_node),
   dom: host_node,
+  el_ns: Namespace,
   old_attrs: List(Attr),
   new_attrs: List(Attr),
 ) -> Nil {
@@ -1673,13 +1724,16 @@ fn remove_missing_props(
     [] -> Nil
     [Property(name, _), ..rest] -> {
       case find_prop_value(new_attrs, name) {
-        None -> host.remove_prop(dom, name)
+        None -> {
+          host.remove_prop(dom, name)
+          restore_reflected_url_attrs(host, dom, el_ns, name, new_attrs)
+        }
         Some(_) -> Nil
       }
-      remove_missing_props(host, dom, rest, new_attrs)
+      remove_missing_props(host, dom, el_ns, rest, new_attrs)
     }
     [Attribute(_, _), ..rest] | [RefKey(_), ..rest] ->
-      remove_missing_props(host, dom, rest, new_attrs)
+      remove_missing_props(host, dom, el_ns, rest, new_attrs)
   }
 }
 
@@ -1688,6 +1742,17 @@ fn set_changed_props(
   dom: host_node,
   el_ns: Namespace,
   old_attrs: List(Attr),
+  new_attrs: List(Attr),
+) -> Nil {
+  set_changed_props_loop(host, dom, el_ns, old_attrs, new_attrs, new_attrs)
+}
+
+fn set_changed_props_loop(
+  host: Host(host_node),
+  dom: host_node,
+  el_ns: Namespace,
+  old_attrs: List(Attr),
+  all_new_attrs: List(Attr),
   new_attrs: List(Attr),
 ) -> Nil {
   case new_attrs {
@@ -1706,13 +1771,21 @@ fn set_changed_props(
       }
       case should_set {
         True ->
-          set_safe_prop(host, dom, el_ns, name, value, option.is_some(old_opt))
+          set_safe_prop(
+            host,
+            dom,
+            el_ns,
+            name,
+            value,
+            option.is_some(old_opt),
+            all_new_attrs,
+          )
         False -> Nil
       }
-      set_changed_props(host, dom, el_ns, old_attrs, rest)
+      set_changed_props_loop(host, dom, el_ns, old_attrs, all_new_attrs, rest)
     }
     [Attribute(_, _), ..rest] | [RefKey(_), ..rest] ->
-      set_changed_props(host, dom, el_ns, old_attrs, rest)
+      set_changed_props_loop(host, dom, el_ns, old_attrs, all_new_attrs, rest)
   }
 }
 
@@ -2669,15 +2742,25 @@ pub fn advance_past_comments(
     BrowserHydrationCursor(
       parent_dom: parent_dom,
       current: current,
+      preserve_foreign: preserve_foreign,
       adoption: adoption,
-      ..,
     ) -> {
       let _ =
-        advance_browser_to_non_comment(host, adoption, parent_dom, current)
+        advance_browser_to_non_comment(
+          host,
+          adoption,
+          parent_dom,
+          current,
+          preserve_foreign,
+        )
       Nil
     }
-    HydrationCursor(parent_dom: parent_dom, current: current, ..) ->
-      advance_past_comments_generic(host, parent_dom, current)
+    HydrationCursor(
+      parent_dom: parent_dom,
+      current: current,
+      preserve_foreign: preserve_foreign,
+    ) ->
+      advance_past_comments_generic(host, parent_dom, current, preserve_foreign)
   }
 }
 
@@ -2685,6 +2768,7 @@ fn advance_past_comments_generic(
   host: Host(host_node),
   parent_dom: host_node,
   current: Ref(Option(host_node)),
+  preserve_foreign: Bool,
 ) -> Nil {
   case ffi.get_ref(current) {
     None -> Nil
@@ -2693,8 +2777,16 @@ fn advance_past_comments_generic(
         CommentNode -> {
           let next = host.next_sibling(node)
           ffi.set_ref(current, next)
-          host.remove_node(parent_dom, node)
-          advance_past_comments_generic(host, parent_dom, current)
+          case preserve_foreign {
+            True -> Nil
+            False -> host.remove_node(parent_dom, node)
+          }
+          advance_past_comments_generic(
+            host,
+            parent_dom,
+            current,
+            preserve_foreign,
+          )
         }
         ElementNode | TextNode | OtherNode -> Nil
       }
@@ -2706,6 +2798,7 @@ fn advance_browser_to_non_comment(
   adoption: AdoptionOps(host_node),
   parent_dom: host_node,
   current: Ref(host_node),
+  preserve_foreign: Bool,
 ) -> host_node {
   advance_browser_comments_loop(
     host,
@@ -2713,6 +2806,7 @@ fn advance_browser_to_non_comment(
     parent_dom,
     current,
     ffi.get_ref(current),
+    preserve_foreign,
   )
 }
 
@@ -2722,6 +2816,7 @@ fn advance_browser_comments_loop(
   parent_dom: host_node,
   current: Ref(host_node),
   node: host_node,
+  preserve_foreign: Bool,
 ) -> host_node {
   case ffi.identical(node, parent_dom) {
     True -> node
@@ -2730,13 +2825,17 @@ fn advance_browser_comments_loop(
         CommentNode -> {
           let next = adoption.next_or_end(node, parent_dom)
           ffi.set_ref(current, next)
-          host.remove_node(parent_dom, node)
+          case preserve_foreign {
+            True -> Nil
+            False -> host.remove_node(parent_dom, node)
+          }
           advance_browser_comments_loop(
             host,
             adoption,
             parent_dom,
             current,
             next,
+            preserve_foreign,
           )
         }
         ElementNode | TextNode | OtherNode -> node
@@ -2749,11 +2848,13 @@ pub fn drain_remaining_cursor(
   cursor: HydrationCursor(host_node),
 ) -> Nil {
   case cursor {
+    BrowserHydrationCursor(preserve_foreign: True, ..)
+    | HydrationCursor(preserve_foreign: True, ..) -> Nil
     BrowserHydrationCursor(
       parent_dom: parent_dom,
       current: current,
+      preserve_foreign: False,
       adoption: adoption,
-      ..,
     ) -> {
       let node = ffi.get_ref(current)
       case ffi.identical(node, parent_dom) {
@@ -2762,8 +2863,11 @@ pub fn drain_remaining_cursor(
           drain_browser_siblings_ref(host, adoption, parent_dom, current, node)
       }
     }
-    HydrationCursor(parent_dom: parent_dom, current: current, ..) ->
-      drain_generic_cursor(host, parent_dom, current)
+    HydrationCursor(
+      parent_dom: parent_dom,
+      current: current,
+      preserve_foreign: False,
+    ) -> drain_generic_cursor(host, parent_dom, current)
   }
 }
 
@@ -3137,6 +3241,7 @@ pub fn hydrate_node(
               adoption,
               cursor_parent,
               current,
+              preserve_foreign,
             )
           case preserve_foreign {
             True -> {
@@ -3198,7 +3303,12 @@ pub fn hydrate_node(
           current: current,
           preserve_foreign: preserve_foreign,
         ) -> {
-          advance_past_comments_generic(host, cursor_parent, current)
+          advance_past_comments_generic(
+            host,
+            cursor_parent,
+            current,
+            preserve_foreign,
+          )
           case preserve_foreign {
             True ->
               case find_matching_text_sibling(host, ffi.get_ref(current)) {
@@ -3360,6 +3470,7 @@ fn hydrate_element(
               adoption,
               cursor_parent,
               current,
+              preserve_foreign,
             )
           case preserve_foreign {
             True -> {
@@ -3442,7 +3553,12 @@ fn hydrate_element(
           current: current,
           preserve_foreign: preserve_foreign,
         ) -> {
-          advance_past_comments_generic(host, cursor_parent, current)
+          advance_past_comments_generic(
+            host,
+            cursor_parent,
+            current,
+            preserve_foreign,
+          )
           case preserve_foreign {
             True -> {
               let expected_id = find_attr_value(attrs, "id")
@@ -3727,8 +3843,7 @@ fn element_matches_for_hydration(
           let tag_matches = case el_ns {
             Svg -> dom_tag == tag
             Html ->
-              dom_tag == tag
-              || string.lowercase(dom_tag) == string.lowercase(tag)
+              dom_tag == tag || ffi.ascii_lower(dom_tag) == ffi.ascii_lower(tag)
           }
           case tag_matches, expected_id, hydration_hooks {
             False, _, _ -> False
@@ -4624,10 +4739,57 @@ pub fn unmount_and_remove(
   parent_dom: host_node,
   disposing: Bool,
 ) -> Nil {
-  let parked = release_node(tree, node, disposing)
-  case parked {
+  case node {
+    MountedEmpty -> Nil
+    MountedText(dom, _) -> tree.host.remove_node(parent_dom, dom)
+    MountedElement(dom: dom, ..) -> {
+      let _ = release_node(tree, node, disposing)
+      tree.host.remove_node(parent_dom, dom)
+    }
+    MountedFragment(children, _) ->
+      unmount_and_remove_vec(
+        tree,
+        children,
+        0,
+        ffi.vec_length(children),
+        parent_dom,
+        disposing,
+      )
+    MountedLazy(_, _, _, _, _, inner, _) ->
+      unmount_and_remove(tree, inner, parent_dom, disposing)
+    MountedSlotOutlet(outlet) -> {
+      ffi.set_ref(outlet.disposed, True)
+      inst_set_delete(outlet.owner, "slotOutlets", outlet)
+      unmount_and_remove(tree, ffi.get_ref(outlet.inner), parent_dom, disposing)
+    }
+    MountedKeepAlive(..) -> {
+      let parked = release_node(tree, node, disposing)
+      case parked {
+        True -> Nil
+        False -> remove_mounted_dom(tree.host, node, parent_dom)
+      }
+    }
+    MountedChild(..) | MountedHeadless(..) -> {
+      let _ = release_node(tree, node, disposing)
+      remove_mounted_dom(tree.host, node, parent_dom)
+    }
+  }
+}
+
+fn unmount_and_remove_vec(
+  tree: Tree(host_node),
+  vec: Vec(MountedNode(host_node)),
+  idx: Int,
+  len: Int,
+  parent_dom: host_node,
+  disposing: Bool,
+) -> Nil {
+  case idx >= len {
     True -> Nil
-    False -> remove_mounted_dom(tree.host, node, parent_dom)
+    False -> {
+      unmount_and_remove(tree, ffi.vec_get(vec, idx), parent_dom, disposing)
+      unmount_and_remove_vec(tree, vec, idx + 1, len, parent_dom, disposing)
+    }
   }
 }
 

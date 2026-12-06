@@ -335,6 +335,12 @@ class ShimElement extends ShimNode {
   get id() { return this._attrs.get("id") || ""; }
   set id(v) { this.setAttribute("id", String(v)); }
 
+  get href() { return this._attrs.get("href") || ""; }
+  set href(v) { this.setAttribute("href", String(v)); }
+
+  get formAction() { return this._attrs.get("formaction") || ""; }
+  set formAction(v) { this.setAttribute("formaction", String(v)); }
+
   get className() { return this._attrs.get("class") || ""; }
   set className(v) {
     if (v === "" || v === null || v === undefined) this._attrs.delete("class");

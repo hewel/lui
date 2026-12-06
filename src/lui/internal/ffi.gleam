@@ -277,9 +277,6 @@ pub fn throw_error(message: String) -> a
 @external(javascript, "../../lui_ffi.mjs", "json_stringify")
 pub fn json_stringify(value: Erased) -> Result(String, String)
 
-@external(javascript, "../../lui_ffi.mjs", "json_stringify_canonical")
-pub fn json_stringify_canonical(value: Erased) -> Result(String, String)
-
 @external(javascript, "../../lui_ffi.mjs", "json_parse")
 pub fn json_parse(raw: String) -> Result(Erased, String)
 
@@ -490,6 +487,9 @@ pub fn decode_uri_component(s: String) -> Result(String, String)
 
 @external(javascript, "../../lui_ffi.mjs", "is_blocked_url")
 pub fn is_blocked_url(value: String) -> Bool
+
+@external(javascript, "../../lui_ffi.mjs", "ascii_lower")
+pub fn ascii_lower(value: String) -> String
 
 @external(javascript, "../../lui_ffi.mjs", "is_negative_zero")
 pub fn is_negative_zero(x: Float) -> Bool

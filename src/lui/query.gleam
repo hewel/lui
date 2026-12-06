@@ -423,7 +423,10 @@ pub fn register_codec(
   list.each(ffi.map_values(client.entries), fn(entry) {
     case entry.name == def.name {
       True -> {
-        ffi.set_ref(entry.redacted, def.redacted)
+        case def.redacted {
+          True -> ffi.set_ref(entry.redacted, True)
+          False -> Nil
+        }
         decode_if_registered(client, entry)
       }
       False -> Nil
@@ -516,10 +519,16 @@ pub fn subscribe(
   ffi.map_set(entry.subscribers, sub_id, erased_cb)
 
   case ffi.get_ref(entry.in_flight) {
-    Some(_) -> on_change(coerce_result(ffi.get_ref(entry.state).result))
+    Some(_) ->
+      run_guarded(fn() {
+        on_change(coerce_result(ffi.get_ref(entry.state).result))
+      })
     None ->
       case is_entry_fresh(client, entry, def.stale_ms) {
-        True -> on_change(coerce_result(ffi.get_ref(entry.state).result))
+        True ->
+          run_guarded(fn() {
+            on_change(coerce_result(ffi.get_ref(entry.state).result))
+          })
         False -> {
           let _ = start_fetch(client, entry, def, args, None)
           Nil
@@ -881,7 +890,10 @@ fn get_or_create_entry(
   args: args,
 ) -> CacheEntry {
   let entry = find_or_create_entry(client, def.name, def.key_fn(args))
-  ffi.set_ref(entry.redacted, def.redacted)
+  case def.redacted {
+    True -> ffi.set_ref(entry.redacted, True)
+    False -> Nil
+  }
   ffi.set_ref(entry.tags, def.tags)
   ffi.set_ref(
     entry.refetch,
@@ -1135,7 +1147,7 @@ fn start_fetch(
           }
         Error(_) ->
           case is_active(entry, run) {
-            True -> cancel_in_flight(entry)
+            True -> cancel_in_flight_notify(entry)
             False -> Nil
           }
       }
@@ -1278,6 +1290,13 @@ fn detach_in_flight(entry: CacheEntry) -> fn() -> Nil {
 fn cancel_in_flight(entry: CacheEntry) -> Nil {
   let cancel = detach_in_flight(entry)
   cancel()
+}
+
+fn cancel_in_flight_notify(entry: CacheEntry) -> Nil {
+  let cancel = detach_in_flight(entry)
+  let idle_state = ffi.get_ref(entry.state)
+  cancel()
+  notify_subscribers(entry, idle_state)
 }
 
 fn invalidate_cache_entry(client: QueryClient, entry: CacheEntry) -> Nil {

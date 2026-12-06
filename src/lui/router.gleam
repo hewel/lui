@@ -190,7 +190,9 @@ type BrowserCursor {
   BrowserCursor(
     entry: Option(EntryId),
     expected_pop: Option(EntryId),
-    revision: Int,
+    committed_revision: Int,
+    pop_revision: Option(Int),
+    queued_go: Option(Int),
   )
 }
 
@@ -204,20 +206,37 @@ pub fn current_browser_url() -> String {
 
 /// Build a native history adapter. Entry stamps, not URLs, identify traversal targets.
 pub fn browser_history() -> HistoryPort {
-  let cursor = ffi.new_ref(BrowserCursor(None, None, 0))
+  let cursor = ffi.new_ref(BrowserCursor(None, None, 0, None, None))
   let listener = ffi.new_ref(None)
   HistoryPort(
     open: fn() { record_browser_entry(cursor, history_open()) },
     push: fn(url) { record_browser_entry(cursor, history_push(url)) },
     replace: fn(url) { record_browser_entry(cursor, history_replace(url)) },
     go: fn(delta) {
-      use _ <- result.try(history_go(delta))
-      let current = ffi.get_ref(cursor)
-      ffi.set_ref(
-        cursor,
-        BrowserCursor(..current, revision: current.revision + 1),
-      )
-      Ok(RequestedTraversal)
+      case delta == 0 {
+        True -> {
+          use _ <- result.try(history_go(delta))
+          Ok(RequestedTraversal)
+        }
+        False -> {
+          let current = ffi.get_ref(cursor)
+          case current.pop_revision {
+            Some(pop_rev) if pop_rev == current.committed_revision -> {
+              // Inside an un-superseded pop callback: defer the traversal until
+              // pop acceptance or rejected-pop compensation completes.
+              ffi.set_ref(
+                cursor,
+                BrowserCursor(..current, queued_go: Some(delta)),
+              )
+              Ok(RequestedTraversal)
+            }
+            Some(_) | None -> {
+              use _ <- result.try(history_go(delta))
+              Ok(RequestedTraversal)
+            }
+          }
+        }
+      }
     },
     listen: fn(on_pop) {
       case ffi.get_ref(listener) {
@@ -255,7 +274,16 @@ pub fn browser_history() -> HistoryPort {
 
 fn supersede_browser_listener(cursor: Ref(BrowserCursor)) -> Nil {
   let current = ffi.get_ref(cursor)
-  ffi.set_ref(cursor, BrowserCursor(..current, revision: current.revision + 1))
+  ffi.set_ref(
+    cursor,
+    BrowserCursor(
+      entry: current.entry,
+      expected_pop: None,
+      committed_revision: current.committed_revision + 1,
+      pop_revision: None,
+      queued_go: None,
+    ),
+  )
 }
 
 fn entry_id(stamp: Stamp) -> EntryId {
@@ -269,8 +297,8 @@ fn record_browser_entry(
 ) -> Result(HistoryEntry, String) {
   use #(url, stamp) <- result.try(outcome)
   let id = Some(entry_id(stamp))
-  let revision = ffi.get_ref(cursor).revision + 1
-  ffi.set_ref(cursor, BrowserCursor(id, None, revision))
+  let revision = ffi.get_ref(cursor).committed_revision + 1
+  ffi.set_ref(cursor, BrowserCursor(id, None, revision, None, None))
   Ok(HistoryEntry(url, id))
 }
 
@@ -282,33 +310,94 @@ fn observe_browser_pop(
   let #(url, stamp) = observed
   let popped = option.map(stamp, entry_id)
   let previous = ffi.get_ref(cursor)
-  let revision = previous.revision + 1
-  ffi.set_ref(cursor, BrowserCursor(popped, None, revision))
+  let revision = previous.committed_revision + 1
   case is_expected_echo(previous.expected_pop, popped) {
-    True -> Nil
+    True -> {
+      ffi.set_ref(cursor, BrowserCursor(popped, None, revision, None, None))
+      case previous.queued_go {
+        Some(delta) -> {
+          let _ = history_go(delta)
+          Nil
+        }
+        None -> Nil
+      }
+    }
     False -> {
-      let accepted = on_pop(HistoryEntry(url, popped))
-      case accepted || ffi.get_ref(cursor).revision != revision {
+      ffi.set_ref(
+        cursor,
+        BrowserCursor(popped, None, revision, Some(revision), None),
+      )
+      let outcome =
+        ffi.try_finally(
+          fn() { ffi.try_call(fn() { on_pop(HistoryEntry(url, popped)) }) },
+          fn() {
+            let cur = ffi.get_ref(cursor)
+            case cur.pop_revision {
+              Some(pop_rev) if pop_rev == revision ->
+                ffi.set_ref(cursor, BrowserCursor(..cur, pop_revision: None))
+              Some(_) | None -> Nil
+            }
+          },
+        )
+      let accepted = case outcome {
+        Ok(value) -> value
+        Error(_) -> False
+      }
+      let after = ffi.get_ref(cursor)
+      case after.committed_revision != revision {
         True -> Nil
         False ->
-          case previous.entry, popped {
-            Some(from), Some(to)
-              if from.lineage == to.lineage && from.index != to.index
-            ->
-              case history_go(from.index - to.index) {
-                Ok(Nil) ->
-                  ffi.set_ref(
-                    cursor,
-                    BrowserCursor(previous.entry, Some(from), revision),
-                  )
-                Error(_) -> {
-                  // This pop cannot be blocked. Publish the actual URL without a retryable stamp.
-                  ffi.set_ref(cursor, BrowserCursor(None, None, revision))
-                  let _ = on_pop(HistoryEntry(url, None))
+          case accepted {
+            True -> {
+              ffi.set_ref(
+                cursor,
+                BrowserCursor(popped, None, revision, None, None),
+              )
+              case after.queued_go {
+                Some(delta) -> {
+                  let _ = history_go(delta)
                   Nil
                 }
+                None -> Nil
               }
-            Some(_), Some(_) | Some(_), None | None, Some(_) | None, None -> Nil
+            }
+            False ->
+              case previous.entry, popped {
+                Some(from), Some(to)
+                  if from.lineage == to.lineage && from.index != to.index
+                -> {
+                  let comp_delta = from.index - to.index
+                  let next_go = case after.queued_go {
+                    Some(delta) if delta - comp_delta != 0 ->
+                      Some(delta - comp_delta)
+                    Some(_) | None -> None
+                  }
+                  case history_go(comp_delta) {
+                    Ok(Nil) ->
+                      ffi.set_ref(
+                        cursor,
+                        BrowserCursor(
+                          previous.entry,
+                          Some(from),
+                          revision,
+                          None,
+                          next_go,
+                        ),
+                      )
+                    Error(_) -> {
+                      // This pop cannot be blocked. Publish the actual URL without a retryable stamp.
+                      ffi.set_ref(
+                        cursor,
+                        BrowserCursor(None, None, revision, None, None),
+                      )
+                      let _ = on_pop(HistoryEntry(url, None))
+                      Nil
+                    }
+                  }
+                }
+                Some(_), Some(_) | Some(_), None | None, Some(_) | None, None ->
+                  Nil
+              }
           }
       }
     }
@@ -841,18 +930,17 @@ fn accept_or_reblock_pending_pop(
     [newest, ..] -> {
       let next_pending = PendingPop(..pending, blocker_id: newest.id)
       ffi.set_ref(router.pending_pop, Some(next_pending))
-      ffi.try_finally(
-        fn() { newest.on_attempt(AttemptGo(pending.target_index)) },
-        fn() {
-          case ffi.get_ref(pending.accepted) {
-            True -> ffi.set_ref(router.pending_pop, None)
-            False -> ffi.set_ref(router.pending_pop, Some(pending))
-          }
-        },
-      )
+      let _ =
+        ffi.try_call(fn() { newest.on_attempt(AttemptGo(pending.target_index)) })
       case ffi.get_ref(pending.accepted) {
-        True -> Ok(Navigated)
-        False -> Ok(Blocked)
+        True -> {
+          ffi.set_ref(router.pending_pop, None)
+          Ok(Navigated)
+        }
+        False -> {
+          ffi.set_ref(router.pending_pop, Some(pending))
+          Ok(Blocked)
+        }
       }
     }
   }
@@ -1488,9 +1576,8 @@ fn handle_pop(router: Router(a), entry: HistoryEntry) -> Bool {
               blocker_id: newest.id,
             )
           ffi.set_ref(router.pending_pop, Some(pending))
-          ffi.try_finally(fn() { newest.on_attempt(AttemptGo(index)) }, fn() {
-            ffi.set_ref(router.pending_pop, None)
-          })
+          let _ = ffi.try_call(fn() { newest.on_attempt(AttemptGo(index)) })
+          ffi.set_ref(router.pending_pop, None)
           ffi.get_ref(accepted_ref)
         }
         False, _ | True, [] ->

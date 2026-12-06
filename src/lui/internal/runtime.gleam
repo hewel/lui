@@ -605,8 +605,18 @@ fn dispose_tree(tree: Tree(host_node)) -> Nil {
       case ffi.get_ref(tree.root) {
         None -> Nil
         Some(root_inst) -> {
+          let mounted = kernel.inst_mounted(root_inst)
           dispose_instance(tree, root_inst)
-          tree.host.clear_children(tree.container)
+          case
+            kernel.is_html_custom_element(
+              tree.root_namespace,
+              tree.host.tag_name(tree.container),
+            )
+          {
+            True ->
+              kernel.remove_mounted_dom(tree.host, mounted, tree.container)
+            False -> tree.host.clear_children(tree.container)
+          }
         }
       }
       ffi.set_clear(tree.dirty)

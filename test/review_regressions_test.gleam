@@ -15,6 +15,7 @@ import lui/html/hydrate
 import lui/html/server
 import lui/internal/attribute
 import lui/internal/ffi
+import lui/internal/kernel
 import lui/query
 import lui/renderer
 import lui/route
@@ -1528,8 +1529,10 @@ pub fn blocked_url_prop_clears_previous_and_data_eui_nonchars_and_throwing_lazy_
   let root = lui.mount(link_app, Nil, container)
   let anchor = by_id("prop-link")
   has_attr(anchor, "data-eui") |> should.be_false
+  has_attr(anchor, "href") |> should.be_true
   prop_href(anchor) |> should.equal("https://safe.example")
   send(root, "javascript:alert(1)")
+  has_attr(anchor, "href") |> should.be_false
   prop_href(anchor) |> should.equal("")
   lui.dispose(root)
 
@@ -1901,4 +1904,393 @@ pub fn v3_bulk_teardown_with_nested_components_direct_listeners_and_keep_alive_t
   ffi.vec_to_list(disposed)
   |> list.contains("ka-disposed")
   |> should.be_true
+}
+
+// 11. Final Astra audit P1 regressions (redaction, reflected URL props, fragment KeepAlive,
+//     custom-element root hydration/disposal, blocked native pop + reentrant go, LuiExtra Option(Nil))
+
+pub fn astra_p1_query_redaction_monotonic_and_callback_containment_test() {
+  let public_def =
+    query.define("auth_session", fn(id: String) { id }, fn(_, _) {
+      fn() { Nil }
+    })
+  let redacted_def = public_def |> query.with_redacted(True)
+
+  // Storing with a redacted def then registering a public codec (or reading via public def)
+  // must NEVER downgrade confidentiality of cached entries.
+  let client = query.new_client_with_clock(fn() { 10 })
+  let _ = query.set_data(client, redacted_def, "s1", "bearer-secret")
+  query.register_codec(client, public_def, query.string_codec())
+  query.peek(client, public_def, "s1")
+  |> should.equal(query.Success("bearer-secret", False, 10))
+  query.dehydrate(client) |> should.equal("{\"v\":2,\"rows\":[]}")
+
+  // Accessing via public_def subscribe must also keep entry redacted.
+  let unsub_pub = query.subscribe(client, public_def, "s1", fn(_) { Nil })
+  query.dehydrate(client) |> should.equal("{\"v\":2,\"rows\":[]}")
+  unsub_pub()
+
+  // Throwing initial subscriber callback on a fresh hit still returns a working unsubscribe thunk.
+  let stale_def = public_def |> query.with_stale_ms(60_000)
+  let unsub_throwing =
+    query.subscribe(client, stale_def, "s1", fn(_) {
+      ffi.throw_error("initial subscriber boom")
+    })
+  unsub_throwing()
+
+  // Synchronous throw inside transport after Loading notifies subscribers back to idle.
+  let observed = ffi.vec_new()
+  let throwing_def =
+    query.define("sync_boom", fn(id: String) { id }, fn(_, _) {
+      ffi.throw_error("sync transport crash")
+    })
+  let unsub_boom =
+    query.subscribe(client, throwing_def, "k1", fn(state) {
+      let label = case state {
+        query.Initial -> "initial"
+        query.Loading -> "loading"
+        query.Success(..) -> "success"
+        query.Failure(..) -> "failure"
+      }
+      ffi.vec_push(observed, label)
+    })
+  query.peek(client, throwing_def, "k1") |> should.equal(query.Initial)
+  ffi.vec_to_list(observed) |> should.equal(["loading", "initial"])
+  unsub_boom()
+}
+
+pub fn astra_p1_blocked_form_action_prop_clears_reflected_content_attr_test() {
+  // State: 0 = Property safe, 1 = Property blocked, 2 = Property safe again, 3 = Attribute safe
+  let btn_app =
+    component.simple(
+      name: "FormActionBtn",
+      init: fn() { step.stay(0) },
+      update: fn(_, next) { step.set(next) },
+      view: fn(_, mode) {
+        let base = html.button([html.text("Submit")]) |> html.id("submit-btn")
+        case mode {
+          0 ->
+            base
+            |> html.prop(
+              "formAction",
+              view.StringProp("https://safe.example/submit"),
+            )
+          1 ->
+            base
+            |> html.prop("formAction", view.StringProp("javascript:alert(1)"))
+          2 ->
+            base
+            |> html.prop(
+              "formAction",
+              view.StringProp("https://old.example/submit"),
+            )
+          _ -> base |> html.attr("formaction", "https://new.example/submit")
+        }
+      },
+    )
+  let container = install_document("", "", "", "")
+  let root = lui.mount(btn_app, Nil, container)
+  let btn = by_id("submit-btn")
+  has_attr(btn, "formaction") |> should.be_true
+  attr(btn, "formaction") |> should.equal("https://safe.example/submit")
+
+  // Updating Property("formAction") to a blocked URL removes reflected content attr.
+  send(root, 1)
+  has_attr(btn, "formaction") |> should.be_false
+  attr(btn, "formaction") |> should.equal("")
+
+  // Switching Property("formAction") -> Attribute("formaction") must preserve the new attribute!
+  send(root, 2)
+  attr(btn, "formaction") |> should.equal("https://old.example/submit")
+  send(root, 3)
+  has_attr(btn, "formaction") |> should.be_true
+  attr(btn, "formaction") |> should.equal("https://new.example/submit")
+  lui.dispose(root)
+}
+
+type FragKaMsg {
+  FragKaToggle
+}
+
+type FragKaBtnMsg {
+  FragKaClick
+}
+
+pub fn astra_p1_lazy_fragment_teardown_preserves_parked_keep_alive_events_test() {
+  let ka_counter =
+    component.simple(
+      name: "KeptFragBtn",
+      init: fn() { step.stay(0) },
+      update: fn(n, msg) {
+        case msg {
+          FragKaClick -> step.set(n + 1)
+        }
+      },
+      view: fn(_, n) {
+        html.button([html.text("kept:" <> int.to_string(n))])
+        |> html.id("kept-frag-btn")
+        |> html.on_click(FragKaClick)
+      },
+    )
+
+  let app =
+    component.simple(
+      name: "LazyFragKaHost",
+      init: fn() { step.stay(True) },
+      update: fn(shown, msg) {
+        case msg {
+          FragKaToggle -> step.set(!shown)
+        }
+      },
+      view: fn(_, shown) {
+        // Keep a permanent sibling so toggling `shown` exercises structural
+        // `unmount_and_remove` (NOT bulk `can_full_wipe`) on the lazy fragment.
+        let stay = html.p([html.text("stay")]) |> html.id("frag-stay")
+        html.div(case shown {
+          False -> [stay]
+          True -> [
+            stay,
+            html.lazy("frag-item", shown, fn(_) {
+              view.fragment([
+                view.keep_alive(
+                  "kept-btn",
+                  component.child_plain(ka_counter, "kb", Nil),
+                ),
+                html.span([html.text("sibling")]) |> html.id("frag-sib"),
+              ])
+            }),
+          ]
+        })
+        |> html.id("frag-root")
+      },
+    )
+
+  let container = install_document("", "", "", "")
+  let root = lui.mount(app, Nil, container)
+  let btn = by_id("kept-frag-btn")
+  let _ = click(btn)
+  lui.flush_sync(root)
+  browser_host.text_content(btn) |> should.equal("kept:1")
+
+  // Removing the lazy fragment removes the sibling but parks the KeepAlive button
+  // WITHOUT stripping its event binding or detaching it from its parking fragment.
+  send(root, FragKaToggle)
+  browser_host.get_element_by_id("frag-sib") |> should.be_none
+  browser_host.get_element_by_id("kept-frag-btn") |> should.be_none
+
+  // Restoring reuses the exact button DOM node and click events still fire!
+  send(root, FragKaToggle)
+  same_node(btn, by_id("kept-frag-btn")) |> should.be_true
+  browser_host.text_content(by_id("kept-frag-btn")) |> should.equal("kept:1")
+  let _ = click(by_id("kept-frag-btn"))
+  lui.flush_sync(root)
+  browser_host.text_content(by_id("kept-frag-btn")) |> should.equal("kept:2")
+
+  lui.dispose(root)
+}
+
+pub fn astra_p1_custom_element_root_hydration_and_disposal_preserves_widget_chrome_test() {
+  // 1. Non-empty root hydrating into custom-element container with trailing widget chrome.
+  let app =
+    component.simple(
+      name: "CustomRootApp",
+      init: fn() { step.stay(Nil) },
+      update: fn(m, _) { step.stay(m) },
+      view: fn(_, _) { html.span([html.text("app")]) |> html.id("app-node") },
+    )
+  let ssr = server.render_to_html(app, Nil)
+  let _ =
+    install_document(
+      "",
+      "",
+      "",
+      "<x-shell id=\"shell-root\"><!--widget-anchor-->"
+        <> ssr.html
+        <> "<i id=\"widget-chrome\">chrome</i></x-shell>",
+    )
+  let shell = by_id("shell-root")
+  let before_app = by_id("app-node")
+  let before_chrome = by_id("widget-chrome")
+  let root = hydrate.hydrate(app, Nil, shell, ssr.state_json)
+  same_node(before_app, by_id("app-node")) |> should.be_true
+  same_node(before_chrome, by_id("widget-chrome")) |> should.be_true
+  string.contains(inner_html(shell), "<!--widget-anchor-->") |> should.be_true
+
+  // Disposing root removes only framework-owned nodes, preserving widget-owned chrome & comments.
+  lui.dispose(root)
+  browser_host.get_element_by_id("app-node") |> should.be_none
+  same_node(before_chrome, by_id("widget-chrome")) |> should.be_true
+  string.contains(inner_html(shell), "<!--widget-anchor-->") |> should.be_true
+
+  // 2. Empty root hydrating into custom-element container preserves all widget chrome.
+  let empty_app =
+    component.simple(
+      name: "EmptyCustomRoot",
+      init: fn() { step.stay(Nil) },
+      update: fn(m, _) { step.stay(m) },
+      view: fn(_, _) { view.empty() },
+    )
+  let empty_ssr = server.render_to_html(empty_app, Nil)
+  let _ =
+    install_document(
+      "",
+      "",
+      "",
+      "<x-shell id=\"empty-shell\"><i id=\"empty-chrome\">keep</i></x-shell>",
+    )
+  let empty_shell = by_id("empty-shell")
+  let empty_chrome = by_id("empty-chrome")
+  let empty_root =
+    hydrate.hydrate(empty_app, Nil, empty_shell, empty_ssr.state_json)
+  same_node(empty_chrome, by_id("empty-chrome")) |> should.be_true
+  lui.dispose(empty_root)
+  same_node(empty_chrome, by_id("empty-chrome")) |> should.be_true
+}
+
+pub fn astra_p1_blocked_native_pop_reentrant_out_of_range_forward_keeps_sync_test() {
+  // Case 1: Only [/, /items/1] in history; blocked Back from /items/1 to / whose blocker
+  // calls router.forward() (out-of-range) must restore browser to /items/1 so browser & router stay synced.
+  let _ = install_document("", "", "", "")
+  install_history()
+  let assert Ok(r) = router.browser(routes(), Home)
+  router.replace(r, Home) |> should.equal(Ok(router.Navigated))
+  router.push(r, Detail(1)) |> should.equal(Ok(router.Navigated))
+  history_current_pathname() |> should.equal("/items/1")
+
+  let release =
+    router.block(r, "guard", fn(_) {
+      let _ = router.forward(r)
+      Nil
+    })
+
+  // Native Back from /items/1 to /
+  router.back(r) |> should.equal(Ok(router.Requested))
+  history_turn() |> should.be_true
+  // Compensating turn restores /items/1 (echo) and queues forward(+1) from /items/1
+  history_turn() |> should.be_true
+  // Out-of-range forward(+1) from /items/1 is silently ignored by browser
+  history_turn() |> should.be_false
+  history_current_pathname() |> should.equal("/items/1")
+  router.current(r).route |> should.equal(Detail(1))
+  release()
+  router.dispose(r)
+
+  // Case 2: With [/, /items/1, /items/2] at /items/1, blocked Back to / whose blocker releases & calls forward()
+  // compensates to /items/1 first, then advances to /items/2 cleanly.
+  let _ = install_document("", "", "", "")
+  install_history()
+  let assert Ok(r2) = router.browser(routes(), Home)
+  router.replace(r2, Home) |> should.equal(Ok(router.Navigated))
+  router.push(r2, Detail(1)) |> should.equal(Ok(router.Navigated))
+  router.push(r2, Detail(2)) |> should.equal(Ok(router.Navigated))
+  router.back(r2) |> should.equal(Ok(router.Requested))
+  history_turn() |> should.be_true
+  router.current(r2).route |> should.equal(Detail(1))
+
+  let release_ref = ffi.new_ref(fn() { Nil })
+  let rel =
+    router.block(r2, "guard2", fn(_) {
+      ffi.get_ref(release_ref)()
+      let _ = router.forward(r2)
+      Nil
+    })
+  ffi.set_ref(release_ref, rel)
+
+  router.back(r2) |> should.equal(Ok(router.Requested))
+  history_turn() |> should.be_true
+  // Turn 1: compensates back to /items/1 (echo), dispatches queued +1
+  history_turn() |> should.be_true
+  // Turn 2: moves /items/1 -> /items/2 and updates router
+  history_turn() |> should.be_true
+  history_current_pathname() |> should.equal("/items/2")
+  router.current(r2).route |> should.equal(Detail(2))
+  router.dispose(r2)
+
+  // Case 3: Blocker requests reentrant forward() and THEN throws: compensation
+  // must still execute so browser and router remain synced on /items/1.
+  let _ = install_document("", "", "", "")
+  install_history()
+  let assert Ok(r3) = router.browser(routes(), Home)
+  router.replace(r3, Home) |> should.equal(Ok(router.Navigated))
+  router.push(r3, Detail(1)) |> should.equal(Ok(router.Navigated))
+  let rel3 =
+    router.block(r3, "throwing-guard", fn(_) {
+      let _ = router.forward(r3)
+      ffi.throw_error("blocker boom")
+    })
+  router.back(r3) |> should.equal(Ok(router.Requested))
+  history_turn() |> should.be_true
+  // Compensating turn restores /items/1 (echo) and queues forward(+1)
+  history_turn() |> should.be_true
+  // Out-of-range forward(+1) is silently ignored; browser and router stay synced at /items/1
+  history_turn() |> should.be_false
+  history_current_pathname() |> should.equal("/items/1")
+  router.current(r3).route |> should.equal(Detail(1))
+  rel3()
+  router.dispose(r3)
+}
+
+pub fn astra_p1_inst_extra_opt_exact_option_nil_semantics_test() {
+  let container = install_document("", "", "", "")
+  let inst =
+    kernel.inst_new(
+      1,
+      "OptCheck",
+      "k",
+      None,
+      None,
+      0,
+      False,
+      False,
+      False,
+      None,
+      None,
+      ffi.unsafe_coerce(Nil),
+      ffi.unsafe_coerce(Nil),
+      None,
+      [],
+      None,
+      None,
+      None,
+      container,
+      None,
+      None,
+      kernel.MountedEmpty,
+    )
+
+  // Fresh instance (before extra is allocated)
+  let fresh_parts: option.Option(Nil) = kernel.inst_extra_opt(inst, "lastParts")
+  fresh_parts |> should.equal(None)
+  kernel.inst_has_last_parts(inst) |> should.be_false
+
+  // Allocate extra via an unrelated field: unset lastParts & collection fields MUST remain None
+  kernel.inst_set_extra_opt(inst, "parentAnchor", Some(container))
+  let unset_parts: option.Option(Nil) = kernel.inst_extra_opt(inst, "lastParts")
+  unset_parts |> should.equal(None)
+  let unset_children: option.Option(Nil) =
+    kernel.inst_extra_opt(inst, "children")
+  unset_children |> should.equal(None)
+  let unset_custom: option.Option(Nil) = kernel.inst_extra_opt(inst, "custom")
+  unset_custom |> should.equal(None)
+
+  // Explicit Some(Nil) round-trip via generic accessor keeps dedicated bitflag in sync
+  kernel.inst_set_extra_opt(inst, "lastParts", Some(Nil))
+  let some_nil_parts: option.Option(Nil) =
+    kernel.inst_extra_opt(inst, "lastParts")
+  some_nil_parts |> should.equal(Some(Nil))
+  kernel.inst_has_last_parts(inst) |> should.be_true
+
+  // Clearing via generic accessor resets both slot and bitflag back to None
+  kernel.inst_set_extra_opt(inst, "lastParts", None)
+  let cleared_parts: option.Option(Nil) =
+    kernel.inst_extra_opt(inst, "lastParts")
+  cleared_parts |> should.equal(None)
+  kernel.inst_has_last_parts(inst) |> should.be_false
+
+  // Dedicated setter storing Nil is also visible as Some(Nil) via generic accessor
+  kernel.inst_set_last_parts(inst, ffi.unsafe_coerce(Nil))
+  let via_dedicated: option.Option(Nil) =
+    kernel.inst_extra_opt(inst, "lastParts")
+  via_dedicated |> should.equal(Some(Nil))
+  kernel.inst_has_last_parts(inst) |> should.be_true
 }

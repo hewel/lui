@@ -427,48 +427,6 @@ export function json_stringify(value) {
   }
 }
 
-function canonicalize(value) {
-  if (value === null) return "null";
-  const t = typeof value;
-  if (t === "boolean") return value ? "true" : "false";
-  if (t === "number") {
-    if (Object.is(value, -0)) return "-0";
-    if (!Number.isFinite(value)) {
-      throw new Error("Non-finite number is not canonical JSON");
-    }
-    return String(value);
-  }
-  if (t === "string") return JSON.stringify(value);
-  if (Array.isArray(value)) {
-    const parts = new Array(value.length);
-    for (let i = 0; i < value.length; i++) {
-      parts[i] = canonicalize(value[i]);
-    }
-    return "[" + parts.join(",") + "]";
-  }
-  if (t === "object") {
-    const keys = Object.keys(value).sort();
-    const parts = [];
-    for (let i = 0; i < keys.length; i++) {
-      const k = keys[i];
-      const v = value[k];
-      if (v !== undefined) {
-        parts.push(JSON.stringify(k) + ":" + canonicalize(v));
-      }
-    }
-    return "{" + parts.join(",") + "}";
-  }
-  throw new Error("Unsupported value type in canonical JSON: " + t);
-}
-
-export function json_stringify_canonical(value) {
-  try {
-    return Result$Ok(canonicalize(value));
-  } catch (err) {
-    return Result$Error(formatError(err));
-  }
-}
-
 export function json_parse(raw) {
   try {
     return Result$Ok(JSON.parse(raw));
@@ -897,6 +855,20 @@ function isPcenUnicode(cp) {
   );
 }
 
+export function ascii_lower(s) {
+  let out = null;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c >= 65 && c <= 90) {
+      if (out === null) out = s.slice(0, i);
+      out += String.fromCharCode(c + 32);
+    } else if (out !== null) {
+      out += s[i];
+    }
+  }
+  return out === null ? s : out;
+}
+
 function eqAsciiLower(s, lowerLit) {
   for (let i = 0; i < lowerLit.length; i++) {
     const expected = lowerLit.charCodeAt(i);
@@ -1173,7 +1145,7 @@ class LuiExtra {
     this.onFailure = ABSENT;
     this.failureReason = ABSENT;
     this.headlessRender = ABSENT;
-    this.lastParts = undefined;
+    this.lastParts = ABSENT;
     this.lazyUnsub = ABSENT;
     this.mountCursor = ABSENT;
     this.parentAnchor = ABSENT;
@@ -1536,13 +1508,34 @@ export function inst_update_callbacks(inst, onEmitOpt, fallbackOpt, onFailureOpt
   return undefined;
 }
 
+function isOptExtraSlot(field) {
+  switch (field) {
+    case "path":
+    case "pathPrefix":
+    case "fallback":
+    case "onFailure":
+    case "failureReason":
+    case "headlessRender":
+    case "lastParts":
+    case "lazyUnsub":
+    case "mountCursor":
+    case "parentAnchor":
+    case "parentAnchorUp":
+    case "stateCodec":
+    case "keptBacklink":
+      return true;
+    default:
+      return false;
+  }
+}
+
 // Generic cold Option & lazy Map/Set/Vec accessors on monomorphic `LuiExtra`
 // Presence is tracked explicitly via `ABSENT` / flags / `Map.has` so `Some(Nil)` (`undefined`)
 // is never confused with `None`, and `delete` is never called on `LuiExtra`.
 export function inst_extra_opt(inst, field) {
   const e = inst.extra;
   if (e === undefined) return Option$None();
-  if (field !== "custom" && HAS_OWN.call(e, field)) {
+  if (isOptExtraSlot(field)) {
     const v = e[field];
     return v === ABSENT ? Option$None() : Option$Some(v);
   }
@@ -1554,8 +1547,10 @@ export function inst_set_extra_opt(inst, field, opt) {
   if (Option$isSome(opt)) {
     const e = getExtra(inst);
     const val = Option$Some$0(opt);
-    if (field !== "custom" && HAS_OWN.call(e, field)) {
+    if (isOptExtraSlot(field)) {
       e[field] = val;
+      if (field === "lastParts") inst.flags |= F_HAS_LAST_PARTS;
+      else if (field === "failureReason") inst.flags |= F_FAILED;
     } else {
       if (e.custom === null) e.custom = new Map();
       e.custom.set(field, val);
@@ -1563,8 +1558,10 @@ export function inst_set_extra_opt(inst, field, opt) {
   } else {
     const e = inst.extra;
     if (e !== undefined) {
-      if (field !== "custom" && HAS_OWN.call(e, field)) {
+      if (isOptExtraSlot(field)) {
         e[field] = ABSENT;
+        if (field === "lastParts") inst.flags &= ~F_HAS_LAST_PARTS;
+        else if (field === "failureReason") inst.flags &= ~F_FAILED;
       } else if (e.custom !== null) {
         e.custom.delete(field);
       }
@@ -1750,14 +1747,18 @@ export function ev_is_individual(ev) {
 // --- Cached Single Event Name List & Static Bound Dispatch ---
 
 const SINGLE_EVENT_NAMES = /*#__PURE__*/ Object.create(null);
+const SINGLE_EVENT_NAMES_LIMIT = 64;
+let singleEventNamesCount = 0;
 
 export function single_event_names(name) {
   let cached = SINGLE_EVENT_NAMES[name];
-  if (cached === undefined) {
-    cached = List$NonEmpty(name, List$Empty());
-    SINGLE_EVENT_NAMES[name] = cached;
+  if (cached !== undefined) return cached;
+  const list = List$NonEmpty(name, List$Empty());
+  if (singleEventNamesCount < SINGLE_EVENT_NAMES_LIMIT) {
+    SINGLE_EVENT_NAMES[name] = list;
+    singleEventNamesCount++;
   }
-  return cached;
+  return list;
 }
 
 export function make_static_bound_dispatch(erasedMsg) {

@@ -16,6 +16,10 @@ import {
   send_toggle,
   wrapped
 } from "../../build/dev/javascript/lui/lui/bench/headless_rows_bench.mjs"
+import {
+  SsrResult$SsrResult$html,
+  SsrResult$SsrResult$state_json,
+} from "../../build/dev/javascript/lui/lui/html/server.mjs"
 
 const plainComp = plain()
 const normalComp = normal()
@@ -181,14 +185,19 @@ const pass = async (name, count, repeats) => {
 
   const rendered = render_component_to_html(App, count)
   const target = document.body.appendChild(document.createElement("div"))
-  target.innerHTML = rendered.html
+  target.innerHTML = SsrResult$SsrResult$html(rendered)
   check(
     target.querySelectorAll("li.row").length === count,
     "the server rendered every row"
   )
   const firstRow = target.querySelector("li.row")
   start = performance.now()
-  const hydrated = hydrate_component(App, count, target, rendered.state_json)
+  const hydrated = hydrate_component(
+    App,
+    count,
+    target,
+    SsrResult$SsrResult$state_json(rendered)
+  )
   await waitAdopted(hydrated)
   const hydrate = performance.now() - start
   check(

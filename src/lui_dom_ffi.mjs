@@ -107,6 +107,7 @@ import {
   valid_data_attribute_js,
   url_attribute_js,
   is_blocked_url,
+  ascii_lower,
 } from "./lui_ffi.mjs";
 
 const HTML_NS = "http://www.w3.org/1999/xhtml";
@@ -674,12 +675,33 @@ export function remove_prop(node, name) {
     node[name] = false;
     return undefined;
   }
+  clearReflectedUrlAttr(node, name);
   try {
     delete node[name];
   } catch (_) {
     node[name] = undefined;
   }
   return undefined;
+}
+
+function clearReflectedUrlAttr(node, name) {
+  const isSvg = Boolean(node && node.namespaceURI === SVG_NS);
+  if (!url_attribute_js(isSvg, name)) return;
+  const lower = ascii_lower(name);
+  if (lower === "xlink:href") {
+    if (typeof node.removeAttributeNS === "function") {
+      node.removeAttributeNS(XLINK_NS, "href");
+    }
+    if (typeof node.removeAttribute === "function") {
+      node.removeAttribute("xlink:href");
+      if (name !== "xlink:href") node.removeAttribute(name);
+    }
+    return;
+  }
+  if (typeof node.removeAttribute === "function") {
+    node.removeAttribute(lower);
+    if (name !== lower) node.removeAttribute(name);
+  }
 }
 
 export function insert_before(parent, node, refOpt) {
@@ -733,6 +755,7 @@ export function append_child(parent, node) {
 
 export function remove_node(parent, node) {
   if (!node) return undefined;
+  if (parent && node.parentNode !== parent) return undefined;
   if (
     node.tagName === "DIALOG" &&
     node.open &&
@@ -745,7 +768,7 @@ export function remove_node(parent, node) {
     }
   }
   host_clear_events(null, node);
-  if (parent && node.parentNode === parent) {
+  if (parent) {
     parent.removeChild(node);
   } else if (node.parentNode) {
     node.parentNode.removeChild(node);
@@ -835,15 +858,6 @@ export function get_document_body() {
 // =============================================================================
 
 function clearBlockedUrlProp(node, name) {
-  if (
-    name.toLowerCase() === "xlink:href" &&
-    typeof node.removeAttributeNS === "function"
-  ) {
-    node.removeAttributeNS(XLINK_NS, "href");
-  }
-  if (typeof node.hasAttribute === "function" && node.hasAttribute(name)) {
-    node.removeAttribute(name);
-  }
   remove_prop(node, name);
 }
 
@@ -1119,7 +1133,7 @@ export function host_reconcile_adopted_attrs(
         valid_attribute_name_js(isSvg, name) &&
         !(url_attribute_js(isSvg, name) && is_blocked_url(val))
       ) {
-        desiredAttrs.add(isSvg ? name : name.toLowerCase());
+        desiredAttrs.add(isSvg ? name : ascii_lower(name));
       }
     } else if (Attr$isProperty(a)) {
       const propName = Attr$Property$name(a);
@@ -1155,7 +1169,7 @@ export function host_reconcile_adopted_attrs(
     const staleAttrs = [];
     for (let i = 0; i < node.attributes.length; i++) {
       const rawName = node.attributes[i].name;
-      const checkName = isSvg ? rawName : rawName.toLowerCase();
+      const checkName = isSvg ? rawName : ascii_lower(rawName);
       if (!desiredAttrs.has(checkName)) {
         staleAttrs.push(rawName);
       }
@@ -2007,7 +2021,7 @@ function applyDocumentHeadImpl(head, adoptExistingSsrClasses) {
     for (let i = 0; i < rawHtmlData.length; i++) {
       const [k, v] = rawHtmlData[i];
       if (!valid_data_attribute_js(k)) continue;
-      nextHtmlData.set(k.toLowerCase(), v);
+      nextHtmlData.set(ascii_lower(k), v);
     }
     for (const [k, prev] of managedHtmlData.entries()) {
       if (!nextHtmlData.has(k)) {
@@ -2051,7 +2065,7 @@ function applyDocumentHeadImpl(head, adoptExistingSsrClasses) {
     for (let i = 0; i < rawBodyData.length; i++) {
       const [k, v] = rawBodyData[i];
       if (!valid_data_attribute_js(k)) continue;
-      nextBodyData.set(k.toLowerCase(), v);
+      nextBodyData.set(ascii_lower(k), v);
     }
     for (const [k, prev] of managedBodyData.entries()) {
       if (!nextBodyData.has(k)) {
@@ -2441,6 +2455,7 @@ function reconcileEventListeners(state, node, names) {
 
 export function host_remove_node(state, parent, node) {
   if (!node) return undefined;
+  if (parent && node.parentNode !== parent) return undefined;
   // O(1) direct per-node cleanup (subtree direct listeners & open dialogs are released via kernel.release_node)
   if (state.openDialogs.has(node)) {
     if (node.open && typeof node.close === "function") {
@@ -2457,7 +2472,7 @@ export function host_remove_node(state, parent, node) {
   if (state.pendingRestore.size > 0) {
     state.pendingRestore.delete(node);
   }
-  if (parent && node.parentNode === parent) {
+  if (parent) {
     parent.removeChild(node);
   } else if (node.parentNode) {
     node.parentNode.removeChild(node);
