@@ -7,13 +7,16 @@ import { parseArgs } from "node:util"
 import * as zlib from "node:zlib"
 
 const LUI_ROOT = path.resolve(import.meta.dirname, "..")
-const UI_ROOT = "/home/hewel/Codes/ui"
-const UI_PKG_ROOT = path.join(UI_ROOT, "packages/ui")
-const UI_PKG_NODE_MODULES = path.join(UI_PKG_ROOT, "node_modules")
+const DEFAULT_UI_ROOT = path.resolve(
+  process.env.EFFECT_UI_ROOT ??
+    process.env.UI_REPO ??
+    path.resolve(LUI_ROOT, "../ui")
+)
 const DEFAULT_CHROMIUM =
   "/home/hewel/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome"
 const DEFAULT_OUT = path.join(LUI_ROOT, "benchmark/results/rows.json")
 const OUT_DIR = path.join(LUI_ROOT, "benchmark/out")
+const BUILD_CONDITIONS = ["production"]
 
 const ALL_VARIANTS = [
   "plain",
@@ -31,15 +34,11 @@ const ALL_VARIANTS = [
 
 const MEMORY_CHECKPOINTS = ["ready", "1k", "replace", "cycle", "10k"]
 
-const uiPkgRequire = createRequire(path.join(UI_PKG_ROOT, "package.json"))
-const uiRootRequire = createRequire(path.join(UI_ROOT, "package.json"))
-const { build } = uiPkgRequire("esbuild")
-const { chromium } = uiRootRequire("playwright")
-
 const { values: args } = parseArgs({
   options: {
     rounds: { type: "string", default: "5" },
     out: { type: "string", default: DEFAULT_OUT },
+    "ui-repo": { type: "string", default: DEFAULT_UI_ROOT },
     "skip-build": { type: "boolean", default: false },
     variants: { type: "string", default: ALL_VARIANTS.join(",") },
     ops: { type: "string" },
@@ -49,6 +48,15 @@ const { values: args } = parseArgs({
     chromium: { type: "string" },
   },
 })
+
+const UI_ROOT = path.resolve(args["ui-repo"])
+const UI_PKG_ROOT = path.join(UI_ROOT, "packages/ui")
+const UI_PKG_NODE_MODULES = path.join(UI_PKG_ROOT, "node_modules")
+
+const uiPkgRequire = createRequire(path.join(UI_PKG_ROOT, "package.json"))
+const uiRootRequire = createRequire(path.join(UI_ROOT, "package.json"))
+const { build } = uiPkgRequire("esbuild")
+const { chromium } = uiRootRequire("playwright")
 
 const rounds = Number(args.rounds)
 if (!Number.isInteger(rounds) || rounds < 1) {
@@ -118,6 +126,16 @@ const bundles = {
 const bundleOf = (variant) =>
   isLui(variant) ? bundles.lui : isReact(variant) ? bundles.react : bundles.effect
 
+const harnessPath = path.join(UI_PKG_ROOT, "benchmark/rows/harness.ts")
+const harnessRedirectPlugin = {
+  name: "effect-ui-rows-harness-redirect",
+  setup(esbuildPlugin) {
+    esbuildPlugin.onResolve({ filter: /benchmark\/rows\/harness\.ts$/ }, () => ({
+      path: harnessPath,
+    }))
+  },
+}
+
 const builtBundles = {}
 for (const bundle of new Set(variants.map(bundleOf))) {
   await build({
@@ -128,8 +146,9 @@ for (const bundle of new Set(variants.map(bundleOf))) {
     platform: "browser",
     target: "es2023",
     define: { "process.env.NODE_ENV": '"production"' },
-    conditions: ["production"],
+    conditions: BUILD_CONDITIONS,
     nodePaths: bundle.nodePaths,
+    plugins: [harnessRedirectPlugin],
     outfile: bundle.out,
     logLevel: "error",
   })
@@ -137,7 +156,7 @@ for (const bundle of new Set(variants.map(bundleOf))) {
   builtBundles[bundle.name] = {
     path: bundle.out,
     bytes: raw.length,
-    gzipBytes: zlib.gzipSync(raw).length,
+    gzipBytes: zlib.gzipSync(raw, { level: 9 }).length,
   }
 }
 
@@ -197,14 +216,32 @@ const geomean = (values) => {
   return Math.exp(sumLog / positive.length)
 }
 
-const open = async (variant) => {
+const withPage = async (variant, context, fn) => {
   const page = await browser.newPage()
-  page.on("pageerror", (error) =>
-    console.error(`page error [${variant}]:`, error.message)
-  )
-  await page.setContent("<!doctype html><html><body></body></html>")
-  await page.addScriptTag({ path: bundleOf(variant).out })
-  return page
+  const pageErrors = []
+  const label = context ? `${variant} (${context})` : variant
+  page.on("pageerror", (error) => {
+    pageErrors.push(error.message)
+    console.error(`page error [${label}]:`, error.message)
+  })
+  const assertNoPageErrors = () => {
+    if (pageErrors.length > 0) {
+      throw new Error(
+        `Uncaught pageerror in ${label}: ${pageErrors.join("; ")}`
+      )
+    }
+  }
+  let result
+  try {
+    await page.setContent("<!doctype html><html><body></body></html>")
+    await page.addScriptTag({ path: bundleOf(variant).out })
+    assertNoPageErrors()
+    result = await fn(page)
+  } finally {
+    await page.close()
+  }
+  assertNoPageErrors()
+  return result
 }
 
 let ops = []
@@ -216,9 +253,9 @@ const rawSsrWarm = {}
 try {
   // 4. Timing benchmark (9 ops in rotating round order)
   if (runTime) {
-    const probe = await open(variants[0])
-    const allOps = await probe.evaluate(() => window.opNames)
-    await probe.close()
+    const allOps = await withPage(variants[0], "probe", (probe) =>
+      probe.evaluate(() => window.opNames)
+    )
     ops = args.ops
       ? args.ops
           .split(",")
@@ -234,14 +271,17 @@ try {
       for (let i = 0; i < variants.length; i++) {
         const variant = variants[(i + round) % variants.length]
         for (const op of ops) {
-          const page = await open(variant)
           const big = op === "create10k"
-          const ms = await page.evaluate(
-            ([v, o, w, r]) => window.bench(v, o, w, r),
-            [variant, op, big ? 1 : 2, big ? 3 : 9]
+          const ms = await withPage(
+            variant,
+            `timing round ${round + 1} ${op}`,
+            (page) =>
+              page.evaluate(
+                ([v, o, w, r]) => window.bench(v, o, w, r),
+                [variant, op, big ? 1 : 2, big ? 3 : 9]
+              )
           )
           rawTiming[variant][op].push(ms)
-          await page.close()
         }
       }
     }
@@ -256,27 +296,27 @@ try {
     for (let round = 0; round < rounds; round++) {
       for (let i = 0; i < variants.length; i++) {
         const variant = variants[(i + round) % variants.length]
-        const page = await open(variant)
-        const cdp = await page.context().newCDPSession(page)
-        const heap = async (key) => {
-          for (let j = 0; j < 3; j++) {
-            await cdp.send("HeapProfiler.collectGarbage")
+        await withPage(variant, `memory round ${round + 1}`, async (page) => {
+          const cdp = await page.context().newCDPSession(page)
+          const heap = async (key) => {
+            for (let j = 0; j < 3; j++) {
+              await cdp.send("HeapProfiler.collectGarbage")
+            }
+            const { usedSize } = await cdp.send("Runtime.getHeapUsage")
+            rawMemory[variant][key].push(usedSize / 1024 / 1024)
           }
-          const { usedSize } = await cdp.send("Runtime.getHeapUsage")
-          rawMemory[variant][key].push(usedSize / 1024 / 1024)
-        }
-        await page.evaluate((v) => window.memory.mount(v), variant)
-        await heap("ready")
-        await page.evaluate(() => window.memory.run(1000))
-        await heap("1k")
-        await page.evaluate(() => window.memory.replace(1000, 5))
-        await heap("replace")
-        await page.evaluate(() => window.memory.cycle(1000, 5))
-        await heap("cycle")
-        await page.evaluate(() => window.memory.run(10000))
-        await heap("10k")
-        await page.evaluate(() => window.memory.close())
-        await page.close()
+          await page.evaluate((v) => window.memory.mount(v), variant)
+          await heap("ready")
+          await page.evaluate(() => window.memory.run(1000))
+          await heap("1k")
+          await page.evaluate(() => window.memory.replace(1000, 5))
+          await heap("replace")
+          await page.evaluate(() => window.memory.cycle(1000, 5))
+          await heap("cycle")
+          await page.evaluate(() => window.memory.run(10000))
+          await heap("10k")
+          await page.evaluate(() => window.memory.close())
+        })
       }
     }
   }
@@ -292,31 +332,33 @@ try {
     for (let round = 0; round < rounds; round++) {
       for (let i = 0; i < ssrVariants.length; i++) {
         const variant = ssrVariants[(i + round) % ssrVariants.length]
-        const page = await open(variant)
-        const fixture = await page.evaluate(
-          (v) => window.renderTable(v),
-          variant
-        )
-        const client = await open(variant)
-        rawSsrFirst[variant].push(
-          await client.evaluate(([v, f]) => window.hydrateTable(v, f), [
+        await withPage(variant, `ssr round ${round + 1}`, async (page) => {
+          const fixture = await page.evaluate(
+            (v) => window.renderTable(v),
+            variant
+          )
+          const firstHydrateMs = await withPage(
             variant,
-            fixture,
-          ])
-        )
-        await client.close()
+            `ssr first-hydrate round ${round + 1}`,
+            (client) =>
+              client.evaluate(([v, f]) => window.hydrateTable(v, f), [
+                variant,
+                fixture,
+              ])
+          )
+          rawSsrFirst[variant].push(firstHydrateMs)
 
-        const runs = []
-        for (let j = 0; j < 11; j++) {
-          runs.push(await page.evaluate((v) => window.ssr(v), variant))
-        }
-        rawSsrWarm[variant].render.push(
-          median(runs.slice(2).map((run) => run.render))
-        )
-        rawSsrWarm[variant].hydrate.push(
-          median(runs.slice(2).map((run) => run.hydrate))
-        )
-        await page.close()
+          const runs = []
+          for (let j = 0; j < 11; j++) {
+            runs.push(await page.evaluate((v) => window.ssr(v), variant))
+          }
+          rawSsrWarm[variant].render.push(
+            median(runs.slice(2).map((run) => run.render))
+          )
+          rawSsrWarm[variant].hydrate.push(
+            median(runs.slice(2).map((run) => run.hydrate))
+          )
+        })
       }
     }
   }
@@ -393,6 +435,11 @@ const ssrSummary =
       }
     : null
 
+const gitCommits = {
+  lui: safeExec("git", ["-C", LUI_ROOT, "rev-parse", "HEAD"]),
+  effectUi: safeExec("git", ["-C", UI_ROOT, "rev-parse", "HEAD"]),
+}
+
 const report = {
   meta: {
     timestamp: new Date().toISOString(),
@@ -403,6 +450,17 @@ const report = {
     gleam: safeExec("gleam", ["--version"]),
     react: pkgVersion("react"),
     reactDom: pkgVersion("react-dom"),
+    git: gitCommits,
+    build: {
+      bundler: "esbuild",
+      minify: true,
+      format: "iife",
+      platform: "browser",
+      target: "es2023",
+      define: { "process.env.NODE_ENV": '"production"' },
+      conditions: BUILD_CONDITIONS,
+      gzipLevel: 9,
+    },
     variants,
     bundles: builtBundles,
   },
@@ -447,6 +505,9 @@ console.log(
 )
 console.log(`- Node: \`${report.meta.node}\``)
 if (report.meta.gleam) console.log(`- Gleam: \`${report.meta.gleam}\``)
+console.log(
+  `- Git: \`lui\` \`${gitCommits.lui?.slice(0, 12) ?? "unknown"}\` | \`@effect/ui\` \`${gitCommits.effectUi?.slice(0, 12) ?? "unknown"}\` | conditions: \`${BUILD_CONDITIONS.join(",")}\``
+)
 if (report.meta.react) {
   console.log(
     `- React: \`${report.meta.react}\` / react-dom \`${report.meta.reactDom}\` (production)`

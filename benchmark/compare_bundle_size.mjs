@@ -6,10 +6,17 @@ import * as path from "node:path"
 import { pathToFileURL } from "node:url"
 import { parseArgs } from "node:util"
 import { gzipSync } from "node:zlib"
+import { rolldown, VERSION as rolldownVersion } from "rolldown"
 
 const luiRoot = path.resolve(import.meta.dirname, "..")
-const defaultUiRepo = path.resolve(luiRoot, "../ui")
+const defaultUiRepo = path.resolve(
+  process.env.EFFECT_UI_ROOT ??
+    process.env.UI_REPO ??
+    path.resolve(luiRoot, "../ui")
+)
 const defaultOut = path.join(luiRoot, "benchmark/results/bundle_size.json")
+const distDir = path.join(luiRoot, "dist")
+const buildConditions = ["production"]
 
 const {
   values: { app: onlyApps, out: outPath, "ui-repo": uiRepoArg }
@@ -185,7 +192,7 @@ async function checkRouting(chunks, entry) {
   }
 }
 
-async function bundleLui(input, check) {
+async function bundleLuiVite(input, check) {
   const { output } = await build({
     configFile: false,
     root: luiRoot,
@@ -211,6 +218,90 @@ async function bundleLui(input, check) {
       0
     ),
     verified: true
+  }
+}
+
+async function bundleLuiRolldown(input, check) {
+  const bundle = await rolldown({
+    input,
+    platform: "browser",
+    treeshake: true,
+    transform: {
+      target,
+      define: { "process.env.NODE_ENV": '"production"' }
+    },
+    resolve: {
+      conditionNames: [...buildConditions, "browser", "import", "default"]
+    }
+  })
+  try {
+    const { output } = await bundle.generate({
+      format: "es",
+      minify: true
+    })
+    const chunks = output.filter((file) => file.type === "chunk")
+    assert.equal(chunks.length, output.length, "expected JavaScript chunks only")
+    const entryChunk = chunks.find((chunk) => chunk.isEntry)
+    assert.ok(entryChunk, "missing entry chunk")
+    await check(chunks, entryChunk.fileName)
+    return {
+      chunks: chunks.length,
+      raw: chunks.reduce((sum, chunk) => sum + Buffer.byteLength(chunk.code), 0),
+      gzip: chunks.reduce(
+        (sum, chunk) => sum + gzipSync(chunk.code, { level: 9 }).length,
+        0
+      ),
+      verified: true
+    }
+  } finally {
+    await bundle.close()
+  }
+}
+
+function measureDistDirectory(dir) {
+  if (!fs.existsSync(dir)) return null
+  const files = []
+  const walk = (current) => {
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const full = path.join(current, entry.name)
+      if (entry.isDirectory()) {
+        walk(full)
+      } else if (entry.isFile()) {
+        const rel = path.relative(dir, full).split(path.sep).join("/")
+        const buf = fs.readFileSync(full)
+        files.push({
+          file: rel,
+          raw: buf.length,
+          gzip: gzipSync(buf, { level: 9 }).length
+        })
+      }
+    }
+  }
+  walk(dir)
+  files.sort((a, b) => {
+    const aIsChunk = a.file.startsWith("chunks/")
+    const bIsChunk = b.file.startsWith("chunks/")
+    if (aIsChunk !== bIsChunk) return aIsChunk ? 1 : -1
+    if (a.file === "lui.min.js") return 1
+    if (b.file === "lui.min.js") return -1
+    return a.file.localeCompare(b.file)
+  })
+  const minifiedSingle = files.find((f) => f.file === "lui.min.js") ?? null
+  const multiEntry = files.filter((f) => f.file !== "lui.min.js")
+  return {
+    dir,
+    files,
+    minifiedSingleFile: minifiedSingle,
+    multiEntryTotal: {
+      files: multiEntry.length,
+      raw: multiEntry.reduce((sum, f) => sum + f.raw, 0),
+      gzip: multiEntry.reduce((sum, f) => sum + f.gzip, 0)
+    },
+    total: {
+      files: files.length,
+      raw: files.reduce((sum, f) => sum + f.raw, 0),
+      gzip: files.reduce((sum, f) => sum + f.gzip, 0)
+    }
   }
 }
 
@@ -249,6 +340,17 @@ function getGleamVersion() {
     }).trim()
   } catch {
     return "unknown"
+  }
+}
+
+function getGitSha(cwd) {
+  try {
+    return execFileSync("git", ["-C", cwd, "rev-parse", "HEAD"], {
+      stdio: ["ignore", "pipe", "ignore"],
+      encoding: "utf8"
+    }).trim()
+  } catch {
+    return null
   }
 }
 
@@ -300,18 +402,31 @@ for (const app of selectedApps) {
   assert.ok(fs.existsSync(app.input), `Missing benchmark entry ${app.input}`)
 }
 
-const luiResults = new Map()
+const luiViteResults = new Map()
+const luiRolldownResults = new Map()
 for (const app of selectedApps) {
-  luiResults.set(app.name, await bundleLui(app.input, app.check))
+  luiViteResults.set(app.name, await bundleLuiVite(app.input, app.check))
+  luiRolldownResults.set(app.name, await bundleLuiRolldown(app.input, app.check))
 }
+
+const distReport = measureDistDirectory(distDir)
 
 const effectUiRun = measureEffectUi(selectedApps.map((app) => app.name))
 const effectUiByName = new Map(
   effectUiRun.apps.map((entry) => [entry.name, entry])
 )
 
+const computeDelta = (lhs, rhs) => ({
+  rawBytes: lhs.raw - rhs.raw,
+  gzipBytes: lhs.gzip - rhs.gzip,
+  rawRatio: Number((lhs.raw / rhs.raw).toFixed(3)),
+  gzipRatio: Number((lhs.gzip / rhs.gzip).toFixed(3)),
+  gzipSavedPct: Number((((rhs.gzip - lhs.gzip) / rhs.gzip) * 100).toFixed(1))
+})
+
 const compared = selectedApps.map((app) => {
-  const lui = luiResults.get(app.name)
+  const lui = luiViteResults.get(app.name)
+  const luiRolldown = luiRolldownResults.get(app.name)
   const effectEntry = effectUiByName.get(app.name)
   assert.ok(effectEntry, `Missing @effect/ui result for app: ${app.name}`)
   const effectUi = {
@@ -321,40 +436,39 @@ const compared = selectedApps.map((app) => {
     addedGzip: effectEntry.addedGzip,
     verified: true
   }
-  const rawBytes = lui.raw - effectUi.raw
-  const gzipBytes = lui.gzip - effectUi.gzip
-  const rawRatio = Number((lui.raw / effectUi.raw).toFixed(3))
-  const gzipRatio = Number((lui.gzip / effectUi.gzip).toFixed(3))
-  const gzipSavedPct = Number(
-    (((effectUi.gzip - lui.gzip) / effectUi.gzip) * 100).toFixed(1)
-  )
   return {
     name: app.name,
     lui,
+    luiRolldown,
     effectUi,
-    delta: {
-      rawBytes,
-      gzipBytes,
-      rawRatio,
-      gzipRatio,
-      gzipSavedPct
-    }
+    delta: computeDelta(lui, effectUi),
+    rolldownVsEffectUi: computeDelta(luiRolldown, effectUi),
+    rolldownVsVite: computeDelta(luiRolldown, lui)
   }
 })
+
+const gitCommits = {
+  lui: getGitSha(luiRoot),
+  effectUi: getGitSha(uiRepo)
+}
 
 const reportData = {
   timestamp: new Date().toISOString(),
   environment: {
     vite: viteVersion,
+    rolldown: rolldownVersion,
     effect: effectUiRun.effect,
     gleam: getGleamVersion(),
     node: process.version,
     target,
     format: "es",
-    gzipLevel: 9
+    gzipLevel: 9,
+    conditions: buildConditions,
+    git: gitCommits
   },
   effectBaselineGzip: effectUiRun.baselineGzip,
-  apps: compared
+  apps: compared,
+  dist: distReport
 }
 
 const resolvedOut = path.resolve(outPath)
@@ -364,6 +478,13 @@ fs.writeFileSync(resolvedOut, JSON.stringify(reportData, null, 2) + "\n")
 const fmtInt = (n) => n.toLocaleString("en-US")
 const fmtSigned = (n) => (n > 0 ? `+${fmtInt(n)}` : fmtInt(n))
 const fmtPct = (pct) => (pct >= 0 ? `-${pct.toFixed(1)}%` : `+${Math.abs(pct).toFixed(1)}%`)
+
+const renderTable = (tableHeaders, tableRows) =>
+  [
+    tableHeaders,
+    tableHeaders.map((_, idx) => (idx === 0 ? "---" : "---:")),
+    ...tableRows
+  ].map((cells) => "| " + cells.join(" | ") + " |")
 
 const headers = [
   "App",
@@ -391,19 +512,61 @@ const rows = compared.map(({ name, lui, effectUi, delta }) => [
   `${(delta.gzipRatio * 100).toFixed(1)}% (${fmtPct(delta.gzipSavedPct)})`
 ])
 
-const markdown = [
-  "### Bundle size comparison (`lui` vs `@effect/ui`)",
+const rolldownHeaders = [
+  "App",
+  "Chunks",
+  "Rolldown Raw (B)",
+  "Rolldown Gzip (B)",
+  "vs Vite Raw Δ (B)",
+  "vs Vite Gzip Δ (B)",
+  "Gzip vs @effect/ui"
+]
+
+const rolldownRows = compared.map(
+  ({ name, luiRolldown, rolldownVsVite, rolldownVsEffectUi }) => [
+    name,
+    String(luiRolldown.chunks),
+    fmtInt(luiRolldown.raw),
+    fmtInt(luiRolldown.gzip),
+    fmtSigned(rolldownVsVite.rawBytes),
+    fmtSigned(rolldownVsVite.gzipBytes),
+    `${(rolldownVsEffectUi.gzipRatio * 100).toFixed(1)}% (${fmtPct(rolldownVsEffectUi.gzipSavedPct)})`
+  ]
+)
+
+const markdownLines = [
+  "### Bundle size comparison (`lui` vs `@effect/ui` — Vite 8 / Rolldown + Oxc)",
   "",
   `Vite ${viteVersion}/Rolldown, production, default Oxc minification, ${target}, ES modules, gzip level 9 per chunk. ${reportData.environment.gleam}, effect ${effectUiRun.effect}, Node ${process.version}.`,
-  `\`@effect/ui\` effect-only baseline: ${fmtInt(effectUiRun.baselineGzip)} B gzip. Every bundle passed identical \`happy-dom\` DOM assertions.`,
+  `Git: \`lui\` \`${gitCommits.lui?.slice(0, 12) ?? "unknown"}\`, \`@effect/ui\` \`${gitCommits.effectUi?.slice(0, 12) ?? "unknown"}\`. \`@effect/ui\` effect-only baseline: ${fmtInt(effectUiRun.baselineGzip)} B gzip. Every bundle passed identical \`happy-dom\` DOM assertions.`,
   "",
-  ...[
-    headers,
-    headers.map((_, idx) => (idx === 0 ? "---" : "---:")),
-    ...rows
-  ].map((cells) => "| " + cells.join(" | ") + " |"),
+  ...renderTable(headers, rows),
   "",
-  `JSON report written to \`${resolvedOut}\`.`
-].join("\n")
+  `### Direct Rolldown bundling (\`rolldown ${rolldownVersion}\`, \`minify: true\`, \`treeshake: true\`, \`${target}\`, \`happy-dom\` verified)`,
+  "",
+  ...renderTable(rolldownHeaders, rolldownRows)
+]
 
-console.log(markdown)
+if (distReport) {
+  const distHeaders = ["File (`dist/`)", "Raw (B)", "Gzip (B)"]
+  const distRows = distReport.files.map((f) => [
+    `\`${f.file}\``,
+    fmtInt(f.raw),
+    fmtInt(f.gzip)
+  ])
+  distRows.push([
+    "**Multi-entry total (excl. `lui.min.js`)**",
+    fmtInt(distReport.multiEntryTotal.raw),
+    fmtInt(distReport.multiEntryTotal.gzip)
+  ])
+  markdownLines.push(
+    "",
+    "### `pnpm run build` library output (`dist/`, Rolldown)",
+    "",
+    ...renderTable(distHeaders, distRows)
+  )
+}
+
+markdownLines.push("", `JSON report written to \`${resolvedOut}\`.`)
+
+console.log(markdownLines.join("\n"))

@@ -7,6 +7,7 @@
 //   VARIANTS=plain,lui-plain,...   Comma-separated subset of the 16 variants
 //   CHROMIUM=/path/to/chrome       Explicit Chromium executable path
 
+import { execFileSync } from "node:child_process"
 import * as fs from "node:fs"
 import { createRequire } from "node:module"
 import * as os from "node:os"
@@ -14,7 +15,11 @@ import * as path from "node:path"
 import * as zlib from "node:zlib"
 
 const LUI_ROOT = path.resolve(import.meta.dirname, "..")
-const EFFECT_UI_ROOT = "/home/hewel/Codes/ui"
+const EFFECT_UI_ROOT = path.resolve(
+  process.env.EFFECT_UI_ROOT ??
+    process.env.UI_REPO ??
+    path.resolve(LUI_ROOT, "../ui")
+)
 const EFFECT_UI_ENTRY = path.join(
   EFFECT_UI_ROOT,
   "packages/ui/benchmark/headless-rows/entry.ts"
@@ -146,6 +151,8 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "lui-headless-compare-"))
 const effectBundlePath = path.join(tmpDir, "effect-ui.headless-rows.bundle.js")
 const luiBundlePath = path.join(tmpDir, "lui.headless-rows.bundle.js")
 
+const BUILD_CONDITIONS = ["production"]
+
 const commonEsbuildOptions = {
   bundle: true,
   minify: true,
@@ -153,7 +160,24 @@ const commonEsbuildOptions = {
   platform: "browser",
   target: "es2023",
   define: { "process.env.NODE_ENV": "\"production\"" },
+  conditions: BUILD_CONDITIONS,
   logLevel: "error"
+}
+
+const getGitSha = (cwd) => {
+  try {
+    return execFileSync("git", ["-C", cwd, "rev-parse", "HEAD"], {
+      stdio: ["ignore", "pipe", "ignore"],
+      encoding: "utf8"
+    }).trim()
+  } catch {
+    return null
+  }
+}
+
+const gitCommits = {
+  lui: getGitSha(LUI_ROOT),
+  effectUi: getGitSha(EFFECT_UI_ROOT)
 }
 
 const bundleSizeInfo = (filePath, entry) => {
@@ -211,6 +235,9 @@ try {
 
   console.log(
     `chromium ${chromiumVersion} (${executablePath ?? "playwright"}), node ${process.version}`
+  )
+  console.log(
+    `git: lui ${gitCommits.lui?.slice(0, 12) ?? "unknown"} | @effect/ui ${gitCommits.effectUi?.slice(0, 12) ?? "unknown"} | conditions: ${BUILD_CONDITIONS.join(",")}`
   )
   console.log(
     `bundles: @effect/ui ${fmtKb(bundles["@effect/ui"].bytes)} (${fmtKb(bundles["@effect/ui"].gzipBytes)} gzip) | ` +
@@ -306,7 +333,17 @@ try {
       executablePath: executablePath ?? "playwright",
       node: process.version,
       platform: process.platform,
-      arch: process.arch
+      arch: process.arch,
+      git: gitCommits
+    },
+    build: {
+      bundler: "esbuild",
+      minify: commonEsbuildOptions.minify,
+      format: commonEsbuildOptions.format,
+      platform: commonEsbuildOptions.platform,
+      target: commonEsbuildOptions.target,
+      define: commonEsbuildOptions.define,
+      conditions: BUILD_CONDITIONS
     },
     config: {
       rows,

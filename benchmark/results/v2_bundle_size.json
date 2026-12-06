@@ -1,0 +1,227 @@
+{
+  "timestamp": "2026-12-06T04:36:33.378Z",
+  "environment": {
+    "vite": "8.3.8",
+    "rolldown": "1.4.0",
+    "effect": "4.1.6",
+    "gleam": "gleam 1.19.2",
+    "node": "v26.13.0",
+    "target": "es2023",
+    "format": "es",
+    "gzipLevel": 9,
+    "conditions": [
+      "production"
+    ],
+    "git": {
+      "lui": "e86456a23ce14f96cb9abf77f55f80df5c547733",
+      "effectUi": "9a74c8278e18ceea2ef0aa153d1b78fb69a8694a"
+    }
+  },
+  "effectBaselineGzip": 26780,
+  "apps": [
+    {
+      "name": "counter",
+      "lui": {
+        "chunks": 1,
+        "raw": 114747,
+        "gzip": 32276,
+        "verified": true
+      },
+      "luiRolldown": {
+        "chunks": 1,
+        "raw": 112877,
+        "gzip": 31883,
+        "verified": true
+      },
+      "effectUi": {
+        "chunks": 1,
+        "raw": 180751,
+        "gzip": 61782,
+        "addedGzip": 35002,
+        "verified": true
+      },
+      "delta": {
+        "rawBytes": -66004,
+        "gzipBytes": -29506,
+        "rawRatio": 0.635,
+        "gzipRatio": 0.522,
+        "gzipSavedPct": 47.8
+      },
+      "rolldownVsEffectUi": {
+        "rawBytes": -67874,
+        "gzipBytes": -29899,
+        "rawRatio": 0.624,
+        "gzipRatio": 0.516,
+        "gzipSavedPct": 48.4
+      },
+      "rolldownVsVite": {
+        "rawBytes": -1870,
+        "gzipBytes": -393,
+        "rawRatio": 0.984,
+        "gzipRatio": 0.988,
+        "gzipSavedPct": 1.2
+      }
+    },
+    {
+      "name": "features",
+      "lui": {
+        "chunks": 1,
+        "raw": 126727,
+        "gzip": 35821,
+        "verified": true
+      },
+      "luiRolldown": {
+        "chunks": 1,
+        "raw": 125091,
+        "gzip": 35539,
+        "verified": true
+      },
+      "effectUi": {
+        "chunks": 1,
+        "raw": 190168,
+        "gzip": 65196,
+        "addedGzip": 38416,
+        "verified": true
+      },
+      "delta": {
+        "rawBytes": -63441,
+        "gzipBytes": -29375,
+        "rawRatio": 0.666,
+        "gzipRatio": 0.549,
+        "gzipSavedPct": 45.1
+      },
+      "rolldownVsEffectUi": {
+        "rawBytes": -65077,
+        "gzipBytes": -29657,
+        "rawRatio": 0.658,
+        "gzipRatio": 0.545,
+        "gzipSavedPct": 45.5
+      },
+      "rolldownVsVite": {
+        "rawBytes": -1636,
+        "gzipBytes": -282,
+        "rawRatio": 0.987,
+        "gzipRatio": 0.992,
+        "gzipSavedPct": 0.8
+      }
+    },
+    {
+      "name": "routing",
+      "lui": {
+        "chunks": 1,
+        "raw": 183449,
+        "gzip": 51225,
+        "verified": true
+      },
+      "luiRolldown": {
+        "chunks": 1,
+        "raw": 180781,
+        "gzip": 50937,
+        "verified": true
+      },
+      "effectUi": {
+        "chunks": 2,
+        "raw": 363560,
+        "gzip": 124759,
+        "addedGzip": 97979,
+        "verified": true
+      },
+      "delta": {
+        "rawBytes": -180111,
+        "gzipBytes": -73534,
+        "rawRatio": 0.505,
+        "gzipRatio": 0.411,
+        "gzipSavedPct": 58.9
+      },
+      "rolldownVsEffectUi": {
+        "rawBytes": -182779,
+        "gzipBytes": -73822,
+        "rawRatio": 0.497,
+        "gzipRatio": 0.408,
+        "gzipSavedPct": 59.2
+      },
+      "rolldownVsVite": {
+        "rawBytes": -2668,
+        "gzipBytes": -288,
+        "rawRatio": 0.985,
+        "gzipRatio": 0.994,
+        "gzipSavedPct": 0.6
+      }
+    }
+  ],
+  "dist": {
+    "dir": "/home/hewel/Codes/lui/dist",
+    "files": [
+      {
+        "file": "html.js",
+        "raw": 26366,
+        "gzip": 5386
+      },
+      {
+        "file": "hydrate.js",
+        "raw": 1036,
+        "gzip": 315
+      },
+      {
+        "file": "lui.js",
+        "raw": 10246,
+        "gzip": 2615
+      },
+      {
+        "file": "server.js",
+        "raw": 34784,
+        "gzip": 6942
+      },
+      {
+        "file": "testing.js",
+        "raw": 93235,
+        "gzip": 18100
+      },
+      {
+        "file": "lui.min.js",
+        "raw": 169146,
+        "gzip": 46861
+      },
+      {
+        "file": "chunks/component-D7-NxKGP.js",
+        "raw": 216054,
+        "gzip": 45193
+      },
+      {
+        "file": "chunks/feature-CdRJEIh2.js",
+        "raw": 258,
+        "gzip": 218
+      },
+      {
+        "file": "chunks/hydrate-BBLSTbVb.js",
+        "raw": 63659,
+        "gzip": 13968
+      },
+      {
+        "file": "chunks/kernel-TF3A6vtN.js",
+        "raw": 141838,
+        "gzip": 24747
+      },
+      {
+        "file": "chunks/runtime-Duv9Wbzu.js",
+        "raw": 70525,
+        "gzip": 12543
+      }
+    ],
+    "minifiedSingleFile": {
+      "file": "lui.min.js",
+      "raw": 169146,
+      "gzip": 46861
+    },
+    "multiEntryTotal": {
+      "files": 10,
+      "raw": 658001,
+      "gzip": 130027
+    },
+    "total": {
+      "files": 11,
+      "raw": 827147,
+      "gzip": 176888
+    }
+  }
+}

@@ -6,7 +6,7 @@
 //   lui-lazy       plain, with each row behind `html.lazy2`
 //   lui-component  a child Row component per row (props-equality skip + step.emit)
 //   lui-titled     lui-component with `head.Title("Rows")` folded on render
-import { install } from "/home/hewel/Codes/ui/packages/ui/benchmark/rows/harness.ts"
+import { install } from "../../../ui/packages/ui/benchmark/rows/harness.ts"
 import {
   dispose_root,
   hydrate_ssr,
