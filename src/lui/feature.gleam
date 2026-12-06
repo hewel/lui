@@ -6,8 +6,8 @@ import lui/internal/ffi.{type Erased}
 import lui/renderer.{type MountOptions, MountOptions}
 import lui/step.{type SharedKey}
 import lui/view.{
-  type Node, type ViewContext, Child, ChildSpec, FeatureChild, LazyChild,
-  NormalChild,
+  type Node, type ViewContext, Child, ChildSpec, FeatureChild,
+  ProvidedLazyFeature, ProvidedSyncFeature,
 }
 
 /// Typed token identifying a swappable feature component contract (`props`, `event`),
@@ -17,8 +17,8 @@ pub opaque type FeatureKey(props, event) {
 }
 
 type FeatureEntry {
-  SyncFeature(component: Erased, name: String)
-  AsyncFeature(lazy: Erased, name: String)
+  SyncFeature(token: Int, component: Erased, name: String)
+  AsyncFeature(token: Int, lazy: Erased, name: String)
 }
 
 /// Registry mapping `FeatureKey` contracts to concrete synchronous or lazy-loaded
@@ -67,7 +67,13 @@ pub fn provide(
   key: FeatureKey(props, event),
   comp: Component(props, model, msg, event),
 ) -> FeatureRegistry {
-  let entry = SyncFeature(component: ffi.unsafe_coerce(comp), name: key.name)
+  let erased_comp = ffi.unsafe_coerce(comp)
+  let entry =
+    SyncFeature(
+      token: ffi.object_identity_token(erased_comp),
+      component: erased_comp,
+      name: key.name,
+    )
   FeatureRegistry(entries: dict.insert(
     into: registry.entries,
     for: key.id,
@@ -95,7 +101,13 @@ pub fn provide_lazy(
   key: FeatureKey(props, event),
   lazy_comp: LazyComponent(props, model, msg, event),
 ) -> FeatureRegistry {
-  let entry = AsyncFeature(lazy: ffi.unsafe_coerce(lazy_comp), name: key.name)
+  let erased_lazy = ffi.unsafe_coerce(lazy_comp)
+  let entry =
+    AsyncFeature(
+      token: ffi.object_identity_token(erased_lazy),
+      lazy: erased_lazy,
+      name: key.name,
+    )
   FeatureRegistry(entries: dict.insert(
     into: registry.entries,
     for: key.id,
@@ -127,7 +139,7 @@ pub fn preload(
         ffi.unsafe_coerce(raw_lazy)
       component.preload(lazy_comp)
     }
-    _ -> Nil
+    Ok(SyncFeature(..)) | Error(Nil) -> Nil
   }
 }
 
@@ -263,9 +275,9 @@ fn render_from_registry_with(
   }
   case dict.get(registry.entries, key.id) {
     Error(Nil) -> loading()
-    Ok(SyncFeature(component: erased_comp, name: comp_name)) ->
+    Ok(SyncFeature(token: impl_token, component: erased_comp, name: comp_name)) ->
       Child(ChildSpec(
-        kind: NormalChild(erased_comp),
+        kind: ProvidedSyncFeature(token: impl_token, component: erased_comp),
         component_name: comp_name,
         key: opts.key,
         props: ffi.unsafe_coerce(props),
@@ -275,9 +287,9 @@ fn render_from_registry_with(
         fallback: opts.fallback,
         on_failure: opts.on_failure,
       ))
-    Ok(AsyncFeature(lazy: erased_lazy, name: comp_name)) ->
+    Ok(AsyncFeature(token: impl_token, lazy: erased_lazy, name: comp_name)) ->
       Child(ChildSpec(
-        kind: LazyChild(erased_lazy),
+        kind: ProvidedLazyFeature(token: impl_token, handle: erased_lazy),
         component_name: comp_name,
         key: opts.key,
         props: ffi.unsafe_coerce(props),

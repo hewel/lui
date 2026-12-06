@@ -27,7 +27,7 @@ pub type ParsedState {
   )
 }
 
-@external(javascript, "../../lui_dom_ffi.mjs", "decode_ssr_state")
+@external(javascript, "../../lui_ffi.mjs", "decode_ssr_state")
 fn ffi_decode_ssr_state(
   raw_json: String,
 ) -> Result(#(String, Bool, MutMap(String, Erased), MutSet(String)), String)
@@ -117,7 +117,7 @@ pub fn hydrate_with(
   container: DomNode,
   opts: HydrateOptions,
 ) -> MountedRoot(msg) {
-  let host = browser_host.make_host(container)
+  let #(host, hooks) = browser_host.make_hydration_host(container)
   let base_opts = renderer.default_mount_options()
 
   let #(resolved_root_key, hydrated_state, deferred_paths) = case
@@ -154,7 +154,14 @@ pub fn hydrate_with(
       deferred_paths: deferred_paths,
     )
 
-  runtime.hydrate_root(host, container, comp, props, mount_opts)
+  runtime.hydrate_root_with_hooks(
+    host,
+    container,
+    comp,
+    props,
+    mount_opts,
+    hooks,
+  )
 }
 
 /// Look up a container by `element_id` and hydrate server-rendered DOM in-place.

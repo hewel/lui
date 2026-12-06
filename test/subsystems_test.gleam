@@ -85,12 +85,12 @@ pub fn query_deduplicated_inflight_and_cancellation_test() {
     )
     |> query.with_stale_ms(5000)
 
-  // Verify cache_key normalization rules
-  query.cache_key(user_def, "") |> should.equal("user")
-  query.cache_key(user_def, "user") |> should.equal("user")
-  query.cache_key(user_def, "user:42") |> should.equal("user:42")
-  query.cache_key(user_def, "user/42") |> should.equal("user/42")
-  query.cache_key(user_def, "42") |> should.equal("user:42")
+  // Verify injective cache_key normalization rules
+  query.cache_key(user_def, "") |> should.equal("q:user:")
+  query.cache_key(user_def, "user") |> should.equal("q:user:user")
+  query.cache_key(user_def, "user:42") |> should.equal("q:user:user%3A42")
+  query.cache_key(user_def, "user/42") |> should.equal("q:user:user/42")
+  query.cache_key(user_def, "42") |> should.equal("q:user:42")
 
   query.peek(client, user_def, "42") |> should.equal(query.Initial)
 
@@ -426,7 +426,7 @@ pub fn query_invalidation_modes_and_mount_options_test() {
   ))
 
   // Invalidating while already refetching cancels the superseded fetch and starts a new one
-  query.invalidate_key(client, "users:u1")
+  query.invalidate_key(client, query.cache_key(users_def, "u1"))
   ffi.get_ref(user_cancels) |> should.equal(1)
   ffi.get_ref(user_fetches) |> should.equal(3)
   let assert Some(u_r3) = ffi.get_ref(user_pending)
@@ -447,8 +447,8 @@ pub fn query_invalidation_modes_and_mount_options_test() {
   ffi.get_ref(post_fetches) |> should.equal(2)
   ffi.get_ref(settings_fetches) |> should.equal(1)
 
-  // Invalidate only prefix "posts:a" -> posts:a refetches, posts:b & settings stay cached
-  query.invalidate_prefix(client, "posts:a")
+  // Invalidate only prefix "q:posts:a" -> posts:a refetches, posts:b & settings stay cached
+  query.invalidate_prefix(client, "q:posts:a")
   let _ = query.fetch(client, posts_def, "a", fn(_) { Nil })
   let _ = query.fetch(client, posts_def, "b", fn(_) { Nil })
   let _ = query.fetch(client, settings_def, "theme", fn(_) { Nil })
@@ -467,7 +467,7 @@ pub fn query_invalidation_modes_and_mount_options_test() {
   ffi.get_ref(settings_fetches) |> should.equal(2)
 
   // invalidate_keys supports "tag:...", "prefix*", query_name, exact key, and bare tag
-  query.invalidate_keys(client, ["tag:content", "settings:*", "auth"])
+  query.invalidate_keys(client, ["tag:content", "q:settings:*", "auth"])
   let _ = query.fetch(client, posts_def, "a", fn(_) { Nil })
   let _ = query.fetch(client, settings_def, "theme", fn(_) { Nil })
   let _ = query.fetch(client, users_def, "u1", fn(_) { Nil })
@@ -486,8 +486,9 @@ pub fn query_invalidation_modes_and_mount_options_test() {
     )
   let wired_opts = query.attach_to_mount_options(base_opts, client)
   let assert Some(on_inv) = wired_opts.on_invalidate
-  on_inv(["settings:theme"])
-  ffi.vec_to_list(prev_keys) |> should.equal(["settings:theme"])
+  let theme_key = query.cache_key(settings_def, "theme")
+  on_inv([theme_key])
+  ffi.vec_to_list(prev_keys) |> should.equal([theme_key])
   let _ = query.fetch(client, settings_def, "theme", fn(_) { Nil })
   ffi.get_ref(settings_fetches) |> should.equal(4)
 }
@@ -589,8 +590,9 @@ pub fn query_optimistic_updates_and_rollback_test() {
 
   // remove_data and clear
   query.size(client) |> should.equal(2)
+  query.has_key(client, query.cache_key(todo_def, "1")) |> should.be_true
   query.remove_data(client, todo_def, "1")
-  query.has_key(client, "todo:1") |> should.be_false
+  query.has_key(client, query.cache_key(todo_def, "1")) |> should.be_false
   query.clear(client)
   query.size(client) |> should.equal(0)
 }
@@ -672,6 +674,7 @@ pub fn query_ssr_dehydrate_hydrate_and_redaction_test() {
     )
 
   query.register_codec(server_client, user_def, user_codec)
+  query.register_codec(server_client, public_html_def, query.string_codec())
 
   let _ = query.fetch(server_client, user_def, 7, fn(_) { Nil })
   let _ = query.fetch(server_client, public_html_def, "hero", fn(_) { Nil })
@@ -680,13 +683,14 @@ pub fn query_ssr_dehydrate_hydrate_and_redaction_test() {
   let _ = query.fetch(server_client, failed_def, "err", fn(_) { Nil })
 
   let dehydrated = query.dehydrate(server_client)
-  // Redacted, loading, and failed keys must be omitted from dehydrated JSON
+  // Redacted, loading, and failed keys must be omitted from dehydrated v2 JSON
+  string.contains(dehydrated, "\"v\":2") |> should.be_true
   string.contains(dehydrated, "top-secret-jwt") |> should.be_false
-  string.contains(dehydrated, "token:session") |> should.be_false
-  string.contains(dehydrated, "pending:slow") |> should.be_false
-  string.contains(dehydrated, "broken:err") |> should.be_false
-  string.contains(dehydrated, "user:7") |> should.be_true
-  string.contains(dehydrated, "banner:hero") |> should.be_true
+  string.contains(dehydrated, "\"token\"") |> should.be_false
+  string.contains(dehydrated, "\"pending\"") |> should.be_false
+  string.contains(dehydrated, "\"broken\"") |> should.be_false
+  string.contains(dehydrated, "[\"user\",\"7\"") |> should.be_true
+  string.contains(dehydrated, "[\"banner\",\"hero\"") |> should.be_true
 
   // dehydrate_for_script escapes `<` to prevent script tag breakout
   let script_json = query.dehydrate_for_script(server_client)
@@ -698,11 +702,14 @@ pub fn query_ssr_dehydrate_hydrate_and_redaction_test() {
   let browser_client =
     query.new_client_with_clock(fn() { ffi.get_ref(client_clock) })
   query.register_codec(browser_client, user_def, user_codec)
+  query.register_codec(browser_client, public_html_def, query.string_codec())
 
   query.hydrate(browser_client, dehydrated) |> should.equal(Ok(Nil))
-  query.has_key(browser_client, "user:7") |> should.be_true
-  query.has_key(browser_client, "banner:hero") |> should.be_true
-  query.has_key(browser_client, "token:session") |> should.be_false
+  query.has_key(browser_client, query.cache_key(user_def, 7)) |> should.be_true
+  query.has_key(browser_client, query.cache_key(public_html_def, "hero"))
+  |> should.be_true
+  query.has_key(browser_client, query.cache_key(secret_def, "session"))
+  |> should.be_false
   query.size(browser_client) |> should.equal(2)
 
   // Lazy codec decode on first peek restores CachedUser losslessly
@@ -731,15 +738,18 @@ pub fn query_ssr_dehydrate_hydrate_and_redaction_test() {
     updated_at: 2000,
   ))
 
-  // Malformed payloads return Error
+  // Malformed and legacy v1 payloads return Error
   query.hydrate(browser_client, "{}") |> should.be_error
   query.hydrate(browser_client, "not-json") |> should.be_error
   query.hydrate(browser_client, "[[\"only-one\"]]") |> should.be_error
 
-  // Failed lazy codec decode resets corrupted entry to Initial
+  // Failed codec decode resets corrupted entry to Initial
   let bad_client = query.new_client_with_clock(fn() { 3000 })
   query.register_codec(bad_client, user_def, user_codec)
-  query.hydrate(bad_client, "[[\"user:99\",\"malformed-no-pipe\",2000]]")
+  query.hydrate(
+    bad_client,
+    "{\"v\":2,\"rows\":[[\"user\",\"99\",\"malformed-no-pipe\",2000]]}",
+  )
   |> should.equal(Ok(Nil))
   query.peek(bad_client, user_def, 99) |> should.equal(query.Initial)
 }
@@ -1650,29 +1660,29 @@ pub fn router_navigation_history_fallback_patch_search_and_blockers_test() {
     router.listen(r, fn(loc) { ffi.vec_push(listener_log, loc.url) })
 
   // Push, replace, back, forward, go
-  router.push(r, Home) |> should.equal(router.Navigated)
-  router.push(r, UserDetail(10)) |> should.equal(router.Navigated)
-  router.replace(r, UserDetail(20)) |> should.equal(router.Navigated)
+  router.push(r, Home) |> should.equal(Ok(router.Navigated))
+  router.push(r, UserDetail(10)) |> should.equal(Ok(router.Navigated))
+  router.replace(r, UserDetail(20)) |> should.equal(Ok(router.Navigated))
 
   router.test_history(tr) |> should.equal(["/no-such-page", "/", "/users/20"])
   router.test_index(tr) |> should.equal(2)
   router.current(r).route |> should.equal(UserDetail(20))
 
-  router.back(r) |> should.equal(router.Navigated)
+  router.back(r) |> should.equal(Ok(router.Navigated))
   router.current(r).route |> should.equal(Home)
   router.current(r).action |> should.equal(router.NavPop)
   router.test_index(tr) |> should.equal(1)
 
-  router.forward(r) |> should.equal(router.Navigated)
+  router.forward(r) |> should.equal(Ok(router.Navigated))
   router.current(r).route |> should.equal(UserDetail(20))
 
-  router.go(r, -2) |> should.equal(router.Navigated)
+  router.go(r, -2) |> should.equal(Ok(router.Navigated))
   router.current(r).route |> should.equal(NotFound("404"))
   router.test_index(tr) |> should.equal(0)
 
   // push_href with hash + patch_search preserves hash and validates path match
   router.push_href(r, "/search?q=gleam#results")
-  |> should.equal(router.Navigated)
+  |> should.equal(Ok(router.Navigated))
   router.current(r).hash |> should.equal("#results")
 
   let updated_search =
@@ -1684,12 +1694,12 @@ pub fn router_navigation_history_fallback_patch_search_and_blockers_test() {
       tags: [],
     )
   router.patch_search(r, updated_search, True)
-  |> should.equal(router.PatchNavigated)
+  |> should.equal(Ok(router.PatchNavigated))
   router.current(r).route |> should.equal(updated_search)
   router.current(r).hash |> should.equal("#results")
 
   // patch_search returns PatchStale when path differs
-  router.patch_search(r, About, True) |> should.equal(router.PatchStale)
+  router.patch_search(r, About, True) |> should.equal(Ok(router.PatchStale))
 
   // Blockers intercept navigation (newest blocker notified), allow patch_search, and retry after unblock
   let attempts_1 = ffi.vec_new()
@@ -1702,7 +1712,7 @@ pub fn router_navigation_history_fallback_patch_search_and_blockers_test() {
   router.is_blocked(r) |> should.be_true
   router.block_keys(r) |> should.equal(["modal-open", "form-dirty"])
 
-  router.push(r, About) |> should.equal(router.Blocked)
+  router.push(r, About) |> should.equal(Ok(router.Blocked))
   router.current(r).route |> should.equal(updated_search)
   ffi.vec_length(attempts_1) |> should.equal(0)
   let assert [blocked_attempt] = ffi.vec_to_list(attempts_2)
@@ -1711,13 +1721,13 @@ pub fn router_navigation_history_fallback_patch_search_and_blockers_test() {
   // patch_search bypasses blockers
   let updated_search_2 = SearchPage(..updated_search, page: 3)
   router.patch_search(r, updated_search_2, True)
-  |> should.equal(router.PatchNavigated)
+  |> should.equal(Ok(router.PatchNavigated))
 
   // Unblock both and retry the captured attempt
   unblock_2()
   unblock_1()
   router.is_blocked(r) |> should.be_false
-  router.retry(r, blocked_attempt) |> should.equal(router.Navigated)
+  router.retry(r, blocked_attempt) |> should.equal(Ok(router.Navigated))
   router.current(r).route |> should.equal(About)
 
   // Simulate external pop to unknown URL -> falls back to fallback route
@@ -1729,15 +1739,15 @@ pub fn router_navigation_history_fallback_patch_search_and_blockers_test() {
 
   // Disposed router blocks further navigation
   router.dispose(r)
-  router.push(r, Home) |> should.equal(router.Blocked)
-  router.patch_search(r, Home, True) |> should.equal(router.PatchBlocked)
+  router.push(r, Home) |> should.equal(Ok(router.Blocked))
+  router.patch_search(r, Home, True) |> should.equal(Ok(router.PatchBlocked))
 
   // Static router never mutates history
   let static_r = router.static(routes, "/about", NotFound("404"))
   router.current(static_r).route |> should.equal(About)
-  router.push(static_r, Home) |> should.equal(router.Blocked)
+  router.push(static_r, Home) |> should.equal(Ok(router.Blocked))
   router.patch_search(static_r, About, True)
-  |> should.equal(router.PatchBlocked)
+  |> should.equal(Ok(router.PatchBlocked))
 }
 
 fn build_stack_routes() -> route.Route(StackRoute) {
@@ -1896,7 +1906,7 @@ pub fn route_stack_render_keep_alive_test() {
   play.text(p) |> should.equal("HOME:2+")
 
   // Push ITEM(1) -> mounts fresh screen with count 0 while HOME stays parked
-  router.push(r, StackItem(1)) |> should.equal(router.Navigated)
+  router.push(r, StackItem(1)) |> should.equal(Ok(router.Navigated))
   play.flush(p)
   play.text(p) |> should.equal("ITEM(1):0+")
 
@@ -1904,12 +1914,12 @@ pub fn route_stack_render_keep_alive_test() {
   play.text(p) |> should.equal("ITEM(1):1+")
 
   // Back to HOME -> KeepAlive restores HOME with preserved count 2 and evicts ITEM(1)
-  router.back(r) |> should.equal(router.Navigated)
+  router.back(r) |> should.equal(Ok(router.Navigated))
   play.flush(p)
   play.text(p) |> should.equal("HOME:2+")
 
   // Pushing ITEM(1) again gets a new stack entry ID (fresh state at 0)
-  router.push(r, StackItem(1)) |> should.equal(router.Navigated)
+  router.push(r, StackItem(1)) |> should.equal(Ok(router.Navigated))
   play.flush(p)
   play.text(p) |> should.equal("ITEM(1):0+")
 
@@ -2570,7 +2580,7 @@ pub fn virtualizer_empty_list_boundary_test() {
   range.start_index |> should.equal(0)
   range.end_index |> should.equal(0)
   range.first_visible |> should.equal(0)
-  range.last_visible |> should.equal(0)
+  range.last_visible |> should.equal(-1)
   range.total_size |> should.equal(30.0)
   range.before_size |> should.equal(10.0)
   range.after_size |> should.equal(20.0)
@@ -2592,7 +2602,7 @@ pub fn virtualizer_empty_list_boundary_test() {
   p.gaps |> should.equal(dict.new())
   p.items |> should.equal([])
   p.first_visible |> should.equal(0)
-  p.last_visible |> should.equal(0)
+  p.last_visible |> should.equal(-1)
   p.at_start |> should.be_true
   p.at_end |> should.be_true
   p.target_scroll |> should.equal(None)

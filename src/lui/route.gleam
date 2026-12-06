@@ -69,6 +69,10 @@ pub opaque type Route(a) {
   )
 }
 
+pub type PrintError {
+  NoMatchingEncoder
+}
+
 type SegmentPattern {
   StaticSeg(String)
   ParamSeg(String)
@@ -226,7 +230,7 @@ pub fn seq(first: Route(a), second: Route(b)) -> Route(#(a, b)) {
       case first.encode_parts(pair.0), second.encode_parts(pair.1) {
         Some(#(s1, q1)), Some(#(s2, q2)) ->
           Some(#(list.append(s1, s2), list.append(q1, q2)))
-        _, _ -> None
+        None, _ | Some(_), None -> None
       }
     },
   )
@@ -370,7 +374,8 @@ fn match_first_complete(
     [head, ..tail] ->
       case head.match_prefix(segments, search) {
         Some(#(v, [], inv, redir, nf)) -> Some(#(v, [], inv, redir, nf))
-        _ -> match_first_complete(tail, segments, search)
+        None | Some(#(_, [_, ..], _, _, _)) ->
+          match_first_complete(tail, segments, search)
       }
   }
 }
@@ -403,7 +408,7 @@ pub fn query_string(key: String) -> QueryParam(Option(String)) {
     decode: fn(search) {
       case dict.get(search, key) {
         Ok([first, ..]) -> Ok(#(Some(first), []))
-        _ -> Ok(#(None, []))
+        Ok([]) | Error(Nil) -> Ok(#(None, []))
       }
     },
     encode: fn(opt) {
@@ -422,7 +427,7 @@ pub fn query_string_or(key: String, default: String) -> QueryParam(String) {
     decode: fn(search) {
       case dict.get(search, key) {
         Ok([first, ..]) -> Ok(#(first, []))
-        _ -> Ok(#(default, []))
+        Ok([]) | Error(Nil) -> Ok(#(default, []))
       }
     },
     encode: fn(value) {
@@ -441,7 +446,7 @@ pub fn query_required_string(key: String) -> QueryParam(String) {
     decode: fn(search) {
       case dict.get(search, key) {
         Ok([first, ..]) -> Ok(#(first, []))
-        _ -> Error(Nil)
+        Ok([]) | Error(Nil) -> Error(Nil)
       }
     },
     encode: fn(value) { [#(key, value)] },
@@ -459,7 +464,7 @@ pub fn query_int(key: String) -> QueryParam(Option(Int)) {
             Ok(n) -> Ok(#(Some(n), []))
             Error(Nil) -> Ok(#(None, [key]))
           }
-        _ -> Ok(#(None, []))
+        Ok([]) | Error(Nil) -> Ok(#(None, []))
       }
     },
     encode: fn(opt) {
@@ -482,7 +487,7 @@ pub fn query_int_or(key: String, default: Int) -> QueryParam(Int) {
             Ok(n) -> Ok(#(n, []))
             Error(Nil) -> Ok(#(default, [key]))
           }
-        _ -> Ok(#(default, []))
+        Ok([]) | Error(Nil) -> Ok(#(default, []))
       }
     },
     encode: fn(n) {
@@ -506,7 +511,7 @@ pub fn query_bool(key: String) -> QueryParam(Bool) {
             "false" | "0" -> Ok(#(False, []))
             _ -> Ok(#(False, [key]))
           }
-        _ -> Ok(#(False, []))
+        Ok([]) | Error(Nil) -> Ok(#(False, []))
       }
     },
     encode: fn(flag) {
@@ -653,13 +658,7 @@ pub fn table(
     })
   let ranked =
     list.append(compiled_routes, compiled_redirects)
-    |> ffi.sort_list(fn(a, b) {
-      case compare_compiled_items(a, b) {
-        order.Lt -> -1
-        order.Eq -> 0
-        order.Gt -> 1
-      }
-    })
+    |> list.sort(by: compare_compiled_items)
 
   Route(
     base: "",
@@ -728,7 +727,7 @@ pub fn resolve(route: Route(a), raw_url: String) -> Option(Resolved(a)) {
                 not_found: not_found,
                 invalid_search: invalid_search,
               ))
-            _ -> None
+            None | Some(#(_, [_, ..], _, _, _)) -> None
           }
       }
     }
@@ -748,20 +747,20 @@ pub fn parse(route: Route(a), raw_url: String) -> Option(a) {
   parse_url(route, raw_url)
 }
 
-/// Print a typed route value back into a full URL string (including base and query parameters).
+/// Print a typed route as a URL, falling back to the base URL for display only.
 pub fn print_url(route: Route(a), value: a) -> String {
   case try_print_url(route, value) {
-    Some(url) -> url
-    None -> format_with_base(route.base, [], [])
+    Ok(url) -> url
+    Error(NoMatchingEncoder) -> format_with_base(route.base, [], [])
   }
 }
 
-/// Fallible variant of `print_url` returning `None` if no route branch encodes `value`.
-pub fn try_print_url(route: Route(a), value: a) -> Option(String) {
+/// Print a full URL, including the base and query, if a branch encodes `value`.
+pub fn try_print_url(route: Route(a), value: a) -> Result(String, PrintError) {
   case route.encode_parts(value) {
-    None -> None
+    None -> Error(NoMatchingEncoder)
     Some(#(segments, query_pairs)) ->
-      Some(format_with_base(route.base, segments, query_pairs))
+      Ok(format_with_base(route.base, segments, query_pairs))
   }
 }
 
@@ -775,11 +774,19 @@ pub fn href(route: Route(a), value: a) -> String {
   print_url(route, value)
 }
 
-/// Print only the normalized path portion (excluding base and query string) for route identity checks.
+/// Print only the normalized path, falling back to `"/"` for display only.
 pub fn print_path(route: Route(a), value: a) -> String {
+  case try_print_path(route, value) {
+    Ok(path) -> path
+    Error(NoMatchingEncoder) -> "/"
+  }
+}
+
+/// Print the normalized path, excluding the base and query, if a branch encodes `value`.
+pub fn try_print_path(route: Route(a), value: a) -> Result(String, PrintError) {
   case route.encode_parts(value) {
-    None -> "/"
-    Some(#(segments, _)) -> format_segments_path(segments)
+    None -> Error(NoMatchingEncoder)
+    Some(#(segments, _)) -> Ok(format_segments_path(segments))
   }
 }
 
@@ -1134,7 +1141,8 @@ fn compare_compiled_items(
   }
   case compare_rank_lists(ranks_a, ranks_b) {
     order.Eq -> int.compare(order_a, with: order_b)
-    other -> other
+    order.Lt -> order.Lt
+    order.Gt -> order.Gt
   }
 }
 
@@ -1146,7 +1154,8 @@ fn compare_rank_lists(a: List(Int), b: List(Int)) -> Order {
     [ha, ..ta], [hb, ..tb] ->
       case int.compare(ha, with: hb) {
         order.Eq -> compare_rank_lists(ta, tb)
-        other -> other
+        order.Lt -> order.Lt
+        order.Gt -> order.Gt
       }
   }
 }
@@ -1235,8 +1244,8 @@ fn fill_pattern(
     [StaticSeg(s), ..rest] -> fill_pattern(rest, params, [s, ..acc])
     [ParamSeg(name), ..rest] ->
       case dict.get(params, name) {
-        Ok(val) if val != "" -> fill_pattern(rest, params, [val, ..acc])
-        _ -> None
+        Ok("") | Error(Nil) -> None
+        Ok(val) -> fill_pattern(rest, params, [val, ..acc])
       }
     [RestSeg, ..] -> {
       let tail_segs = case dict.get(params, "*") {

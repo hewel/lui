@@ -10,14 +10,17 @@ import lui/component.{
 }
 import lui/feature.{type FeatureKey}
 import lui/head.{type HeadNode, type ResolvedHead, HeadNode, Ltr, Rtl}
+import lui/internal/attribute.{type Namespace, Html, Svg}
 import lui/internal/ffi.{type Erased, type MutMap, type Vec}
 import lui/internal/kernel
-import lui/renderer
 import lui/view.{
   type Attr, type Node, Attribute, BoolProp, Child, Element, Empty, FeatureChild,
   FloatProp, Fragment, Headless, IntProp, KeepAlive, Lazy, LazyChild, ModalProp,
-  NormalChild, Property, RefKey, SlotOutlet, StringProp, Text,
+  NormalChild, Property, ProvidedLazyFeature, ProvidedSyncFeature, RefKey,
+  SlotOutlet, StringProp, Text,
 }
+
+const render_ok: Result(Nil, String) = Ok(Nil)
 
 /// Configuration options for server-side HTML rendering.
 pub type ServerOptions {
@@ -35,13 +38,13 @@ pub type SsrResult {
   SsrResult(html: String, state_json: String, head: ResolvedHead)
 }
 
-@external(javascript, "../../lui_dom_ffi.mjs", "escape_html_text")
+@external(javascript, "../../lui_ffi.mjs", "escape_html_text")
 fn ffi_escape_html_text(s: String) -> String
 
-@external(javascript, "../../lui_dom_ffi.mjs", "escape_html_attr")
+@external(javascript, "../../lui_ffi.mjs", "escape_html_attr")
 fn ffi_escape_html_attr(s: String) -> String
 
-@external(javascript, "../../lui_dom_ffi.mjs", "encode_ssr_state")
+@external(javascript, "../../lui_ffi.mjs", "encode_ssr_state")
 fn ffi_encode_ssr_state(
   root_key: String,
   is_static: Bool,
@@ -99,15 +102,17 @@ pub fn render_to_html_with(
 ) -> SsrResult {
   let buf = ffi.vec_new()
   let states = ffi.map_new()
-  let state_keys = ffi.vec_new()
+  let state_journal = ffi.vec_new()
   let deferred = ffi.vec_new()
+  let head_stack = ffi.vec_new()
   let feature_map = dict.from_list(opts.features)
   let st =
     RenderState(
       buf: buf,
       states: states,
-      state_keys: state_keys,
+      state_journal: state_journal,
       deferred: deferred,
+      head_stack: head_stack,
       features: feature_map,
     )
 
@@ -123,18 +128,19 @@ pub fn render_to_html_with(
       erased_props,
       root_path,
       0,
+      Html,
       dict.new(),
       dict.new(),
       dict.new(),
       None,
     )
   {
-    Ok(head_tree) ->
+    Ok(Some(head_tree)) ->
       case ffi.try_call(fn() { head.fold_head_tree(head_tree) }) {
         Ok(resolved) -> resolved
         Error(_) -> head.empty_resolved()
       }
-    Error(_) -> head.empty_resolved()
+    Ok(None) | Error(_) -> head.empty_resolved()
   }
 
   let html = ffi.vec_join(st.buf, "")
@@ -193,9 +199,13 @@ pub fn render_head_tags(resolved: ResolvedHead) -> #(String, String, String) {
         ffi.vec_push(head_buf, "\"")
         list.each(l.attrs, fn(pair) {
           let #(k, v) = pair
+          let kl = string.lowercase(k)
           case
-            k == "data-eui"
-            || { renderer.is_blocked_url_attr(k) && ffi.is_blocked_url(v) }
+            !attribute.valid_attribute_name(Html, k)
+            || kl == "rel"
+            || kl == "href"
+            || kl == "data-eui"
+            || { attribute.url_attribute(Html, k) && ffi.is_blocked_url(v) }
           {
             True -> Nil
             False -> {
@@ -243,7 +253,7 @@ pub fn render_head_tags(resolved: ResolvedHead) -> #(String, String, String) {
   }
   list.each(resolved.html_data, fn(pair) {
     let #(k, v) = pair
-    case k != "data-eui" && string.starts_with(k, "data-") {
+    case attribute.valid_data_attribute(k) {
       True ->
         ffi.vec_push(html_parts, k <> "=\"" <> ffi_escape_html_attr(v) <> "\"")
       False -> Nil
@@ -261,7 +271,7 @@ pub fn render_head_tags(resolved: ResolvedHead) -> #(String, String, String) {
   }
   list.each(resolved.body_data, fn(pair) {
     let #(k, v) = pair
-    case k != "data-eui" && string.starts_with(k, "data-") {
+    case attribute.valid_data_attribute(k) {
       True ->
         ffi.vec_push(body_parts, k <> "=\"" <> ffi_escape_html_attr(v) <> "\"")
       False -> Nil
@@ -287,8 +297,9 @@ type RenderState {
   RenderState(
     buf: Vec(String),
     states: MutMap(String, Erased),
-    state_keys: Vec(String),
+    state_journal: Vec(#(String, Option(Erased))),
     deferred: Vec(String),
+    head_stack: Vec(HeadNode),
     features: Dict(String, Erased),
   )
 }
@@ -299,14 +310,16 @@ fn eval_component(
   props: Erased,
   path: String,
   depth: Int,
+  ns: Namespace,
   shared_env: Dict(String, Erased),
   parent_slots: Dict(String, SlotBinding),
   incoming_slots: Dict(String, SlotBinding),
   parent_fallback: Option(fn(String) -> Node(Erased)),
-) -> Result(HeadNode, String) {
+) -> Result(Option(HeadNode), String) {
   let start_len = ffi.vec_length(st.buf)
-  let start_state_len = ffi.vec_length(st.state_keys)
+  let start_state_len = ffi.vec_length(st.state_journal)
   let start_deferred_len = ffi.vec_length(st.deferred)
+  let start_heads_len = ffi.vec_length(st.head_stack)
 
   let res = case validate_reads(comp.reads, shared_env) {
     Error(err) -> Error(err)
@@ -354,29 +367,28 @@ fn eval_component(
 
                   case ffi.try_call(fn() { comp.view(ctx, model, props) }) {
                     Error(err) -> Error(err)
-                    Ok(root_node) -> {
-                      let child_heads = ffi.vec_new()
+                    Ok(root_node) ->
                       case
                         render_node(
                           st,
                           root_node,
                           path,
                           depth,
+                          ns,
                           next_shared,
                           incoming_slots,
-                          child_heads,
                         )
                       {
                         Error(err) -> Error(err)
                         Ok(_) ->
-                          Ok(HeadNode(
-                            path: path,
-                            entries: head_entries,
-                            reducer: head_reducer,
-                            children: ffi.vec_to_list(child_heads),
+                          Ok(build_pruned_head(
+                            st.head_stack,
+                            start_heads_len,
+                            path,
+                            head_entries,
+                            head_reducer,
                           ))
                       }
-                    }
                   }
                 }
               }
@@ -387,14 +399,21 @@ fn eval_component(
   }
 
   case res {
-    Ok(head_node) -> Ok(head_node)
+    Ok(head_opt) -> Ok(head_opt)
     Error(err) -> {
-      rollback_state(st, start_len, start_state_len, start_deferred_len)
+      rollback_state(
+        st,
+        start_len,
+        start_state_len,
+        start_deferred_len,
+        start_heads_len,
+      )
       render_error_fallback(
         st,
         err,
         path,
         depth,
+        ns,
         shared_env,
         parent_slots,
         incoming_slots,
@@ -410,15 +429,16 @@ fn eval_headless(
   spec: view.HeadlessSpec(Erased),
   parent_path: String,
   depth: Int,
+  ns: Namespace,
   shared_env: Dict(String, Erased),
   parent_slots: Dict(String, SlotBinding),
-  child_heads: Vec(HeadNode),
 ) -> Result(Nil, String) {
   let child_path =
     parent_path <> "/" <> kernel.child_segment(spec.component_name, spec.key)
   let start_len = ffi.vec_length(st.buf)
-  let start_state_len = ffi.vec_length(st.state_keys)
+  let start_state_len = ffi.vec_length(st.state_journal)
   let start_deferred_len = ffi.vec_length(st.deferred)
+  let start_heads_len = ffi.vec_length(st.head_stack)
   let hcomp: HeadlessComponent(Erased, Erased, Erased, Erased, Erased) =
     ffi.unsafe_coerce(spec.component)
 
@@ -477,34 +497,35 @@ fn eval_headless(
                     Ok(parts) ->
                       case ffi.try_call(fn() { spec.render(parts) }) {
                         Error(err) -> Error(err)
-                        Ok(rendered_node) -> {
-                          let nested_heads = ffi.vec_new()
+                        Ok(rendered_node) ->
                           case
                             render_node(
                               st,
                               rendered_node,
                               child_path,
                               depth + 1,
+                              ns,
                               next_shared,
                               parent_slots,
-                              nested_heads,
                             )
                           {
                             Error(err) -> Error(err)
                             Ok(_) -> {
-                              ffi.vec_push(
-                                child_heads,
-                                HeadNode(
-                                  path: child_path,
-                                  entries: head_entries,
-                                  reducer: head_reducer,
-                                  children: ffi.vec_to_list(nested_heads),
-                                ),
-                              )
-                              Ok(Nil)
+                              case
+                                build_pruned_head(
+                                  st.head_stack,
+                                  start_heads_len,
+                                  child_path,
+                                  head_entries,
+                                  head_reducer,
+                                )
+                              {
+                                Some(hn) -> ffi.vec_push(st.head_stack, hn)
+                                None -> Nil
+                              }
+                              render_ok
                             }
                           }
-                        }
                       }
                   }
                 }
@@ -516,9 +537,15 @@ fn eval_headless(
   }
 
   case res {
-    Ok(_) -> Ok(Nil)
+    Ok(_) -> render_ok
     Error(err) -> {
-      rollback_state(st, start_len, start_state_len, start_deferred_len)
+      rollback_state(
+        st,
+        start_len,
+        start_state_len,
+        start_deferred_len,
+        start_heads_len,
+      )
       case spec.fallback {
         Some(fb) ->
           render_fallback_node_safe(
@@ -526,11 +553,11 @@ fn eval_headless(
             fn() { fb(err) },
             child_path,
             depth,
+            ns,
             shared_env,
             parent_slots,
-            child_heads,
           )
-        None -> Ok(Nil)
+        None -> render_ok
       }
     }
   }
@@ -541,12 +568,13 @@ fn render_error_fallback(
   err: String,
   path: String,
   depth: Int,
+  ns: Namespace,
   shared_env: Dict(String, Erased),
   parent_slots: Dict(String, SlotBinding),
   incoming_slots: Dict(String, SlotBinding),
   parent_fallback: Option(fn(String) -> Node(Erased)),
   comp_on_error: Option(fn(String) -> Node(Erased)),
-) -> Result(HeadNode, String) {
+) -> Result(Option(HeadNode), String) {
   let chosen = case parent_fallback {
     Some(fb) -> Some(#(fb, parent_slots))
     None ->
@@ -556,25 +584,20 @@ fn render_error_fallback(
       }
   }
   case chosen {
-    None -> Ok(HeadNode(path: path, entries: [], reducer: None, children: []))
+    None -> Ok(None)
     Some(#(fb, chosen_slots)) -> {
-      let fb_heads = ffi.vec_new()
+      let start_heads_len = ffi.vec_length(st.head_stack)
       let _ =
         render_fallback_node_safe(
           st,
           fn() { fb(err) },
           path,
           depth,
+          ns,
           shared_env,
           chosen_slots,
-          fb_heads,
         )
-      Ok(HeadNode(
-        path: path,
-        entries: [],
-        reducer: None,
-        children: ffi.vec_to_list(fb_heads),
-      ))
+      Ok(build_pruned_head(st.head_stack, start_heads_len, path, [], None))
     }
   }
 }
@@ -584,25 +607,73 @@ fn render_fallback_node_safe(
   build: fn() -> Node(Erased),
   path: String,
   depth: Int,
+  ns: Namespace,
   shared_env: Dict(String, Erased),
   slots: Dict(String, SlotBinding),
-  child_heads: Vec(HeadNode),
 ) -> Result(Nil, String) {
   let start_len = ffi.vec_length(st.buf)
-  let start_state_len = ffi.vec_length(st.state_keys)
+  let start_state_len = ffi.vec_length(st.state_journal)
   let start_deferred_len = ffi.vec_length(st.deferred)
-  let start_heads_len = ffi.vec_length(child_heads)
+  let start_heads_len = ffi.vec_length(st.head_stack)
   case ffi.try_call(build) {
-    Error(_) -> Ok(Nil)
+    Error(_) -> render_ok
     Ok(node) ->
-      case render_node(st, node, path, depth, shared_env, slots, child_heads) {
-        Ok(_) -> Ok(Nil)
+      case render_node(st, node, path, depth, ns, shared_env, slots) {
+        Ok(_) -> render_ok
         Error(_) -> {
-          rollback_state(st, start_len, start_state_len, start_deferred_len)
-          rollback_buf(child_heads, start_heads_len)
-          Ok(Nil)
+          rollback_state(
+            st,
+            start_len,
+            start_state_len,
+            start_deferred_len,
+            start_heads_len,
+          )
+          render_ok
         }
       }
+  }
+}
+
+fn build_pruned_head(
+  head_stack: Vec(HeadNode),
+  start_heads_len: Int,
+  path: String,
+  entries: List(head.HeadEntry),
+  reducer: Option(fn(ResolvedHead) -> ResolvedHead),
+) -> Option(HeadNode) {
+  let end_heads_len = ffi.vec_length(head_stack)
+  case
+    entries == [] && option.is_none(reducer) && end_heads_len == start_heads_len
+  {
+    True -> None
+    False -> {
+      let children =
+        slice_vec_to_list(head_stack, start_heads_len, end_heads_len)
+      ffi.vec_truncate(head_stack, start_heads_len)
+      Some(HeadNode(
+        path: path,
+        entries: entries,
+        reducer: reducer,
+        children: children,
+      ))
+    }
+  }
+}
+
+fn slice_vec_to_list(vec: Vec(a), start: Int, end: Int) -> List(a) {
+  slice_vec_to_list_loop(vec, end - 1, start, [])
+}
+
+fn slice_vec_to_list_loop(
+  vec: Vec(a),
+  idx: Int,
+  start: Int,
+  acc: List(a),
+) -> List(a) {
+  case idx < start {
+    True -> acc
+    False ->
+      slice_vec_to_list_loop(vec, idx - 1, start, [ffi.vec_get(vec, idx), ..acc])
   }
 }
 
@@ -611,19 +682,19 @@ fn render_node(
   node: Node(Erased),
   owner_path: String,
   depth: Int,
+  ns: Namespace,
   shared_env: Dict(String, Erased),
   slots: Dict(String, SlotBinding),
-  child_heads: Vec(HeadNode),
 ) -> Result(Nil, String) {
   case node {
-    Empty -> Ok(Nil)
+    Empty -> render_ok
 
     Text(content) -> {
       case content {
         "" -> Nil
         _ -> ffi.vec_push(st.buf, ffi_escape_html_text(content))
       }
-      Ok(Nil)
+      render_ok
     }
 
     Fragment(kids) ->
@@ -632,32 +703,24 @@ fn render_node(
         view.normalize_children(kids),
         owner_path,
         depth,
+        ns,
         shared_env,
         slots,
-        child_heads,
       )
 
     Lazy(_key, _a1, _a2, _a3, _arity, render_fn) ->
       case ffi.try_call(render_fn) {
         Ok(inner) ->
-          render_node(
-            st,
-            inner,
-            owner_path,
-            depth,
-            shared_env,
-            slots,
-            child_heads,
-          )
+          render_node(st, inner, owner_path, depth, ns, shared_env, slots)
         Error(err) -> Error(err)
       }
 
     KeepAlive(_key, _policy, child) ->
-      render_node(st, child, owner_path, depth, shared_env, slots, child_heads)
+      render_node(st, child, owner_path, depth, ns, shared_env, slots)
 
     SlotOutlet(name) ->
       case dict.get(slots, name) {
-        Error(_) -> Ok(Nil)
+        Error(_) -> render_ok
         Ok(SlotBinding(slot_node, provider_slots)) -> {
           let slot_path = kernel.slot_path_prefix(owner_path, name)
           render_node(
@@ -665,9 +728,9 @@ fn render_node(
             slot_node,
             slot_path,
             depth,
+            ns,
             shared_env,
             provider_slots,
-            child_heads,
           )
         }
       }
@@ -684,7 +747,7 @@ fn render_node(
           )
         })
       case spec.kind {
-        NormalChild(raw_comp) -> {
+        NormalChild(raw_comp) | ProvidedSyncFeature(_, raw_comp) -> {
           let child_comp: Component(Erased, Erased, Erased, Erased) =
             ffi.unsafe_coerce(raw_comp)
           case
@@ -694,21 +757,23 @@ fn render_node(
               spec.props,
               child_path,
               depth + 1,
+              ns,
               shared_env,
               slots,
               child_slots,
               spec.fallback,
             )
           {
-            Ok(hn) -> {
-              ffi.vec_push(child_heads, hn)
-              Ok(Nil)
+            Ok(Some(hn)) -> {
+              ffi.vec_push(st.head_stack, hn)
+              render_ok
             }
+            Ok(None) -> render_ok
             Error(err) -> Error(err)
           }
         }
 
-        LazyChild(raw_handle) -> {
+        LazyChild(raw_handle) | ProvidedLazyFeature(_, raw_handle) -> {
           let handle: LazyComponent(Erased, Erased, Erased, Erased) =
             ffi.unsafe_coerce(raw_handle)
           case component.lazy_state(handle) {
@@ -720,16 +785,18 @@ fn render_node(
                   spec.props,
                   child_path,
                   depth + 1,
+                  ns,
                   shared_env,
                   slots,
                   child_slots,
                   spec.fallback,
                 )
               {
-                Ok(hn) -> {
-                  ffi.vec_push(child_heads, hn)
-                  Ok(Nil)
+                Ok(Some(hn)) -> {
+                  ffi.vec_push(st.head_stack, hn)
+                  render_ok
                 }
+                Ok(None) -> render_ok
                 Error(err) -> Error(err)
               }
             LazyFailed(err) ->
@@ -740,11 +807,11 @@ fn render_node(
                     fn() { fb(err) },
                     child_path,
                     depth,
+                    ns,
                     shared_env,
                     slots,
-                    child_heads,
                   )
-                None -> Ok(Nil)
+                None -> render_ok
               }
             LazyIdle | LazyLoading(_) -> {
               ffi.vec_push(st.deferred, child_path)
@@ -755,11 +822,11 @@ fn render_node(
                     loading,
                     child_path,
                     depth + 1,
+                    ns,
                     shared_env,
                     child_slots,
-                    child_heads,
                   )
-                None -> Ok(Nil)
+                None -> render_ok
               }
             }
           }
@@ -777,16 +844,18 @@ fn render_node(
                   spec.props,
                   child_path,
                   depth + 1,
+                  ns,
                   shared_env,
                   slots,
                   child_slots,
                   spec.fallback,
                 )
               {
-                Ok(hn) -> {
-                  ffi.vec_push(child_heads, hn)
-                  Ok(Nil)
+                Ok(Some(hn)) -> {
+                  ffi.vec_push(st.head_stack, hn)
+                  render_ok
                 }
+                Ok(None) -> render_ok
                 Error(err) -> Error(err)
               }
             }
@@ -799,11 +868,11 @@ fn render_node(
                     loading,
                     child_path,
                     depth + 1,
+                    ns,
                     shared_env,
                     child_slots,
-                    child_heads,
                   )
-                None -> Ok(Nil)
+                None -> render_ok
               }
             }
           }
@@ -811,59 +880,72 @@ fn render_node(
     }
 
     Headless(spec) ->
-      eval_headless(st, spec, owner_path, depth, shared_env, slots, child_heads)
+      eval_headless(st, spec, owner_path, depth, ns, shared_env, slots)
 
     Element(tag, _key, class_name, attrs, styles, _events, _mounts, kids) -> {
-      ffi.vec_push(st.buf, "<")
-      ffi.vec_push(st.buf, tag)
+      let el_ns = kernel.resolve_element_namespace(ns, tag)
+      case attribute.valid_tag_name(el_ns, tag) {
+        False -> Error("Invalid tag name: " <> tag)
+        True -> {
+          ffi.vec_push(st.buf, "<")
+          ffi.vec_push(st.buf, tag)
 
-      let effective_class = resolve_effective_class(class_name, attrs)
-      case effective_class {
-        "" -> Nil
-        _ -> {
-          ffi.vec_push(st.buf, " class=\"")
-          ffi.vec_push(st.buf, ffi_escape_html_attr(effective_class))
-          ffi.vec_push(st.buf, "\"")
-        }
-      }
-
-      let textarea_value = render_attrs(st.buf, tag, attrs)
-      render_styles(st.buf, styles)
-      ffi.vec_push(st.buf, ">")
-
-      case view.is_void_tag(tag) {
-        True -> Ok(Nil)
-        False -> {
-          let normalized = view.normalize_children(kids)
-          case tag == "textarea", normalized, textarea_value {
-            True, [], Some(val) -> {
-              case val {
-                "" -> Nil
-                _ -> ffi.vec_push(st.buf, ffi_escape_html_text(val))
-              }
-              ffi.vec_push(st.buf, "</textarea>")
-              Ok(Nil)
+          let effective_class =
+            resolve_effective_class(el_ns, class_name, attrs)
+          case effective_class {
+            "" -> Nil
+            _ -> {
+              ffi.vec_push(st.buf, " class=\"")
+              ffi.vec_push(st.buf, ffi_escape_html_attr(effective_class))
+              ffi.vec_push(st.buf, "\"")
             }
-            _, _, _ ->
+          }
+
+          let textarea_value = render_attrs(st.buf, el_ns, tag, attrs)
+          render_styles(st.buf, styles)
+          ffi.vec_push(st.buf, ">")
+
+          case el_ns == Html && view.is_void_tag(tag) {
+            True -> render_ok
+            False -> {
+              let normalized = view.normalize_children(kids)
               case
-                render_children(
-                  st,
-                  normalized,
-                  owner_path,
-                  depth,
-                  shared_env,
-                  slots,
-                  child_heads,
-                )
+                el_ns == Html && tag == "textarea",
+                normalized,
+                textarea_value
               {
-                Error(err) -> Error(err)
-                Ok(_) -> {
-                  ffi.vec_push(st.buf, "</")
-                  ffi.vec_push(st.buf, tag)
-                  ffi.vec_push(st.buf, ">")
-                  Ok(Nil)
+                True, [], Some(val) -> {
+                  case val {
+                    "" -> Nil
+                    _ -> ffi.vec_push(st.buf, ffi_escape_html_text(val))
+                  }
+                  ffi.vec_push(st.buf, "</textarea>")
+                  render_ok
+                }
+                _, _, _ -> {
+                  let child_ns = kernel.child_namespace_for(el_ns, tag)
+                  case
+                    render_children(
+                      st,
+                      normalized,
+                      owner_path,
+                      depth,
+                      child_ns,
+                      shared_env,
+                      slots,
+                    )
+                  {
+                    Error(err) -> Error(err)
+                    Ok(_) -> {
+                      ffi.vec_push(st.buf, "</")
+                      ffi.vec_push(st.buf, tag)
+                      ffi.vec_push(st.buf, ">")
+                      render_ok
+                    }
+                  }
                 }
               }
+            }
           }
         }
       }
@@ -876,56 +958,50 @@ fn render_children(
   nodes: List(Node(Erased)),
   owner_path: String,
   depth: Int,
+  ns: Namespace,
   shared_env: Dict(String, Erased),
   slots: Dict(String, SlotBinding),
-  child_heads: Vec(HeadNode),
 ) -> Result(Nil, String) {
   case nodes {
-    [] -> Ok(Nil)
+    [] -> render_ok
     [first, ..rest] ->
-      case
-        render_node(
-          st,
-          first,
-          owner_path,
-          depth,
-          shared_env,
-          slots,
-          child_heads,
-        )
-      {
+      case render_node(st, first, owner_path, depth, ns, shared_env, slots) {
         Error(err) -> Error(err)
         Ok(_) ->
-          render_children(
-            st,
-            rest,
-            owner_path,
-            depth,
-            shared_env,
-            slots,
-            child_heads,
-          )
+          render_children(st, rest, owner_path, depth, ns, shared_env, slots)
       }
+  }
+}
+
+fn is_class_attr(ns: Namespace, name: String) -> Bool {
+  case ns {
+    Html -> string.lowercase(name) == "class"
+    Svg -> name == "class"
   }
 }
 
 fn render_attrs(
   buf: Vec(String),
+  ns: Namespace,
   tag: String,
   attrs: List(Attr),
 ) -> Option(String) {
-  let has_value_attr =
-    list.any(attrs, fn(a) {
-      case a {
-        Attribute("value", _) -> True
-        _ -> False
-      }
-    })
-  render_attrs_loop(buf, tag, attrs, has_value_attr, None)
+  let has_value_attr = case ns {
+    Html ->
+      list.any(attrs, fn(a) {
+        case a {
+          Attribute(name, _) -> string.lowercase(name) == "value"
+          Property(_, _) | RefKey(_) -> False
+        }
+      })
+    Svg -> False
+  }
+  render_attrs_loop(buf, ns, tag, attrs, has_value_attr, None)
 }
 
 fn render_attrs_loop(
   buf: Vec(String),
+  ns: Namespace,
   tag: String,
   attrs: List(Attr),
   has_value_attr: Bool,
@@ -935,12 +1011,19 @@ fn render_attrs_loop(
     [] -> textarea_value
     [first, ..rest] -> {
       let next_ta = case first {
-        Attribute("class", _) -> textarea_value
         Attribute(name, val) -> {
-          case renderer.is_blocked_url_attr(name) && ffi.is_blocked_url(val) {
+          case
+            is_class_attr(ns, name)
+            || !attribute.valid_attribute_name(ns, name)
+            || { attribute.url_attribute(ns, name) && ffi.is_blocked_url(val) }
+          {
             True -> Nil
             False ->
-              case val == "" && is_boolean_html_attr(name) {
+              case
+                ns == Html
+                && val == ""
+                && is_boolean_html_attr(string.lowercase(name))
+              {
                 True -> {
                   ffi.vec_push(buf, " ")
                   ffi.vec_push(buf, name)
@@ -957,86 +1040,99 @@ fn render_attrs_loop(
           textarea_value
         }
         Property(name, prop_val) ->
-          case name, prop_val {
-            "value", StringProp(v) ->
-              emit_value_prop(buf, tag, has_value_attr, v, textarea_value)
-            "value", IntProp(n) ->
-              emit_value_prop(
-                buf,
-                tag,
-                has_value_attr,
-                int.to_string(n),
-                textarea_value,
-              )
-            "value", FloatProp(f) ->
-              emit_value_prop(
-                buf,
-                tag,
-                has_value_attr,
-                float.to_string(f),
-                textarea_value,
-              )
-            "checked", BoolProp(True) -> {
-              ffi.vec_push(buf, " checked")
-              textarea_value
-            }
-            "selected", BoolProp(True) -> {
-              ffi.vec_push(buf, " selected")
-              textarea_value
-            }
-            "open", BoolProp(True) -> {
-              case tag == "details" || tag == "dialog" {
-                True -> ffi.vec_push(buf, " open")
-                False -> Nil
+          case ns {
+            Svg -> textarea_value
+            Html ->
+              case name, prop_val {
+                "value", StringProp(v) ->
+                  emit_value_prop(buf, tag, has_value_attr, v, textarea_value)
+                "value", IntProp(n) ->
+                  emit_value_prop(
+                    buf,
+                    tag,
+                    has_value_attr,
+                    int.to_string(n),
+                    textarea_value,
+                  )
+                "value", FloatProp(f) ->
+                  emit_value_prop(
+                    buf,
+                    tag,
+                    has_value_attr,
+                    float.to_string(f),
+                    textarea_value,
+                  )
+                "checked", BoolProp(True) -> {
+                  ffi.vec_push(buf, " checked")
+                  textarea_value
+                }
+                "selected", BoolProp(True) -> {
+                  ffi.vec_push(buf, " selected")
+                  textarea_value
+                }
+                "open", BoolProp(True) -> {
+                  case tag == "details" || tag == "dialog" {
+                    True -> ffi.vec_push(buf, " open")
+                    False -> Nil
+                  }
+                  textarea_value
+                }
+                "open", ModalProp -> textarea_value
+                _, _ -> textarea_value
               }
-              textarea_value
-            }
-            "open", ModalProp -> textarea_value
-            _, _ -> textarea_value
           }
         RefKey(_) -> textarea_value
       }
-      render_attrs_loop(buf, tag, rest, has_value_attr, next_ta)
+      render_attrs_loop(buf, ns, tag, rest, has_value_attr, next_ta)
     }
   }
 }
 
 fn render_styles(buf: Vec(String), styles: List(#(String, String))) -> Nil {
-  case styles {
-    [] -> Nil
-    _ -> {
-      ffi.vec_push(buf, " style=\"")
-      render_styles_loop(buf, styles, True)
-      ffi.vec_push(buf, "\"")
-    }
-  }
+  render_styles_loop(buf, styles, False)
 }
 
 fn render_styles_loop(
   buf: Vec(String),
   styles: List(#(String, String)),
-  first: Bool,
+  opened: Bool,
 ) -> Nil {
   case styles {
-    [] -> Nil
-    [#(name, val), ..rest] -> {
-      case first {
-        True -> Nil
-        False -> ffi.vec_push(buf, ";")
+    [] ->
+      case opened {
+        True -> ffi.vec_push(buf, "\"")
+        False -> Nil
       }
-      ffi.vec_push(buf, name)
-      ffi.vec_push(buf, ":")
-      ffi.vec_push(buf, ffi_escape_html_attr(val))
-      render_styles_loop(buf, rest, False)
-    }
+    [#(name, val), ..rest] ->
+      case attribute.valid_style_name(name) {
+        False -> render_styles_loop(buf, rest, opened)
+        True -> {
+          case opened {
+            False -> ffi.vec_push(buf, " style=\"")
+            True -> ffi.vec_push(buf, ";")
+          }
+          ffi.vec_push(buf, name)
+          ffi.vec_push(buf, ":")
+          ffi.vec_push(buf, ffi_escape_html_attr(val))
+          render_styles_loop(buf, rest, True)
+        }
+      }
   }
 }
 
-fn resolve_effective_class(class_name: String, attrs: List(Attr)) -> String {
+fn resolve_effective_class(
+  ns: Namespace,
+  class_name: String,
+  attrs: List(Attr),
+) -> String {
   list.fold(attrs, class_name, fn(acc, attr) {
     case attr {
-      Attribute("class", v) -> v
-      _ -> acc
+      Attribute(name, v) ->
+        case is_class_attr(ns, name) {
+          True -> v
+          False -> acc
+        }
+      Property(_, _) | RefKey(_) -> acc
     }
   })
 }
@@ -1069,7 +1165,7 @@ fn validate_reads(
   shared_env: Dict(String, Erased),
 ) -> Result(Nil, String) {
   case reads {
-    [] -> Ok(Nil)
+    [] -> render_ok
     [spec, ..rest] ->
       case spec.optional || dict.has_key(shared_env, spec.key_id) {
         True -> validate_reads(rest, shared_env)
@@ -1112,10 +1208,11 @@ fn encode_state_if_present(
     True, Some(codec) ->
       case ffi.try_call(fn() { codec.encode(model) }) {
         Ok(Ok(encoded)) -> {
+          let prev = ffi.map_get(st.states, path)
+          ffi.vec_push(st.state_journal, #(path, prev))
           ffi.map_set(st.states, path, encoded)
-          ffi.vec_push(st.state_keys, path)
         }
-        _ -> Nil
+        Ok(Error(_)) | Error(_) -> Nil
       }
     _, _ -> Nil
   }
@@ -1126,39 +1223,48 @@ fn rollback_state(
   target_buf_len: Int,
   target_state_len: Int,
   target_deferred_len: Int,
+  target_heads_len: Int,
 ) -> Nil {
-  rollback_buf(st.buf, target_buf_len)
-  rollback_buf(st.deferred, target_deferred_len)
-  rollback_state_keys(st.states, st.state_keys, target_state_len)
+  ffi.vec_truncate(st.buf, target_buf_len)
+  ffi.vec_truncate(st.deferred, target_deferred_len)
+  ffi.vec_truncate(st.head_stack, target_heads_len)
+  rollback_state_journal(st.states, st.state_journal, target_state_len)
 }
 
-fn rollback_state_keys(
+fn rollback_state_journal(
   states: MutMap(String, Erased),
-  keys: Vec(String),
+  journal: Vec(#(String, Option(Erased))),
   target_len: Int,
 ) -> Nil {
-  case ffi.vec_length(keys) > target_len {
+  let cur_len = ffi.vec_length(journal)
+  case cur_len > target_len {
     True -> {
-      case ffi.vec_pop(keys) {
-        Some(k) -> {
-          let _ = ffi.map_delete(states, k)
-          Nil
-        }
-        None -> Nil
-      }
-      rollback_state_keys(states, keys, target_len)
+      unwind_state_journal(states, journal, cur_len - 1, target_len)
+      ffi.vec_truncate(journal, target_len)
     }
     False -> Nil
   }
 }
 
-fn rollback_buf(buf: Vec(a), target_len: Int) -> Nil {
-  case ffi.vec_length(buf) > target_len {
-    True -> {
-      let _ = ffi.vec_pop(buf)
-      rollback_buf(buf, target_len)
+fn unwind_state_journal(
+  states: MutMap(String, Erased),
+  journal: Vec(#(String, Option(Erased))),
+  idx: Int,
+  target_len: Int,
+) -> Nil {
+  case idx < target_len {
+    True -> Nil
+    False -> {
+      let #(k, prev) = ffi.vec_get(journal, idx)
+      case prev {
+        Some(old_val) -> ffi.map_set(states, k, old_val)
+        None -> {
+          let _ = ffi.map_delete(states, k)
+          Nil
+        }
+      }
+      unwind_state_journal(states, journal, idx - 1, target_len)
     }
-    False -> Nil
   }
 }
 

@@ -1,13 +1,16 @@
 import gleam/option.{type Option, None, Some}
 import lui/component.{type Component}
+import lui/head.{type ResolvedHead}
+import lui/internal/attribute.{type Namespace}
 import lui/internal/ffi
+import lui/internal/kernel.{type HydrationDomHooks, HydrationDomHooks}
 import lui/internal/runtime
 import lui/mount.{type HostNode}
 import lui/renderer.{
   type EventDispatchResult, type Host, type HostEventRecord, type MountOptions,
   type MountedRoot, type NodeType, Host,
 }
-import lui/view.{type EventOptions, type EventPayload, type PropValue}
+import lui/view.{type Attr, type EventOptions, type EventPayload, type PropValue}
 
 /// Opaque handle representing a browser DOM `Node` / `Element`.
 pub type DomNode
@@ -16,6 +19,37 @@ type HostState
 
 @external(javascript, "../../lui_dom_ffi.mjs", "create_host_state")
 fn ffi_create_host_state(container: DomNode) -> HostState
+
+@external(javascript, "../../lui_dom_ffi.mjs", "set_host_hydrating")
+fn ffi_set_host_hydrating(state: HostState) -> Nil
+
+@external(javascript, "../../lui_dom_ffi.mjs", "enable_dom_head")
+fn ffi_enable_dom_head() -> fn(ResolvedHead) -> Nil
+
+@external(javascript, "../../lui_dom_ffi.mjs", "apply_document_head_for_host")
+fn ffi_apply_document_head_for_host(
+  state: HostState,
+  resolved: ResolvedHead,
+) -> Nil
+
+@external(javascript, "../../lui_dom_ffi.mjs", "node_namespace")
+fn ffi_node_namespace(node: DomNode) -> Namespace
+
+@external(javascript, "../../lui_dom_ffi.mjs", "host_reconcile_adopted_attrs")
+fn ffi_reconcile_adopted_attrs(
+  node: DomNode,
+  ns: Namespace,
+  class_name: String,
+  attrs: List(Attr),
+  styles: List(#(String, String)),
+) -> Nil
+
+@external(javascript, "../../lui_dom_ffi.mjs", "host_capture_dirty_control")
+fn ffi_capture_dirty_control(
+  state: HostState,
+  node: DomNode,
+  tag: String,
+) -> Nil
 
 @external(javascript, "../../lui_dom_ffi.mjs", "create_element")
 fn ffi_create_element(tag: String) -> DomNode
@@ -140,6 +174,30 @@ pub fn set_title(title: String) -> Nil
 /// delegated event dispatch, controlled property preservation, and managed head sync.
 pub fn make_host(container: DomNode) -> Host(DomNode) {
   let state = ffi_create_host_state(container)
+  build_host(state)
+}
+
+/// Construct a browser `Host(DomNode)` configured for SSR hydration together with
+/// internal DOM adoption hooks (namespace inspection, stale attr/style cleanup,
+/// and pre-hydration dirty form-control capture).
+pub fn make_hydration_host(
+  container: DomNode,
+) -> #(Host(DomNode), HydrationDomHooks(DomNode)) {
+  let state = ffi_create_host_state(container)
+  ffi_set_host_hydrating(state)
+  let hooks =
+    HydrationDomHooks(
+      element_namespace: ffi_node_namespace,
+      reconcile_adopted_attrs: ffi_reconcile_adopted_attrs,
+      capture_dirty_control: fn(node, tag) {
+        ffi_capture_dirty_control(state, node, tag)
+      },
+    )
+  #(build_host(state), hooks)
+}
+
+fn build_host(state: HostState) -> Host(DomNode) {
+  let head_enabled = ffi.new_ref(False)
   Host(
     create_element: ffi_create_element,
     create_svg_element: ffi_create_svg_element,
@@ -171,7 +229,17 @@ pub fn make_host(container: DomNode) -> Host(DomNode) {
     parent_node: ffi_parent_node,
     node_type: ffi_node_type,
     tag_name: ffi_tag_name,
-    apply_head: ffi.call_browser_apply_head,
+    apply_head: fn(resolved) {
+      case ffi.get_ref(head_enabled) {
+        True -> Nil
+        False -> {
+          ffi.set_ref(head_enabled, True)
+          let _ = ffi_enable_dom_head()
+          Nil
+        }
+      }
+      ffi_apply_document_head_for_host(state, resolved)
+    },
     commit: fn() { ffi_commit(state) },
     runs_mounts: True,
     tracks_controlled: True,
@@ -198,7 +266,14 @@ pub fn mount_with(
   opts: MountOptions,
 ) -> MountedRoot(msg) {
   let host = make_host(container)
-  runtime.mount_root(host, container, comp, props, opts)
+  runtime.mount_root_with_namespace(
+    host,
+    container,
+    comp,
+    props,
+    opts,
+    ffi_node_namespace(container),
+  )
 }
 
 /// Look up an element by `element_id` and mount `comp` into it.

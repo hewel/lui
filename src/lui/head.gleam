@@ -1,7 +1,9 @@
 import gleam/dict.{type Dict}
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import lui/internal/attribute
 import lui/internal/ffi
 
 pub type Direction {
@@ -217,11 +219,11 @@ fn apply_flat_entry(acc: FlatAcc, entry: HeadEntry) -> FlatAcc {
         )
       FlatAcc(..acc, metas: upsert_meta(acc.metas, tag))
     }
-    Link(rel, href, attrs, key) -> {
-      let id = link_identity(rel, href, key)
-      let tag = LinkTag(identity: id, rel: rel, href: href, attrs: attrs)
-      FlatAcc(..acc, links: upsert_link(acc.links, tag))
-    }
+    Link(rel, href, attrs, key) ->
+      case safe_link(rel, href, attrs, key) {
+        Some(tag) -> FlatAcc(..acc, links: upsert_link(acc.links, tag))
+        None -> acc
+      }
     Lang(code) -> FlatAcc(..acc, lang: Some(code))
     Dir(d) -> FlatAcc(..acc, dir: Some(d))
     JsonLd(json, key) -> {
@@ -234,13 +236,13 @@ fn apply_flat_entry(acc: FlatAcc, entry: HeadEntry) -> FlatAcc {
     BodyClass(raw) ->
       FlatAcc(..acc, body_classes: append_tokens(acc.body_classes, raw))
     HtmlData(name, value) ->
-      case is_valid_data_attr(name) {
+      case attribute.valid_data_attribute(name) {
         True ->
           FlatAcc(..acc, html_data: upsert_pair(acc.html_data, name, value))
         False -> acc
       }
     BodyData(name, value) ->
-      case is_valid_data_attr(name) {
+      case attribute.valid_data_attribute(name) {
         True ->
           FlatAcc(..acc, body_data: upsert_pair(acc.body_data, name, value))
         False -> acc
@@ -254,16 +256,13 @@ pub fn fold_head_tree(root: HeadNode) -> ResolvedHead {
     HeadNode(_, [], None, []) -> empty_resolved_const
     HeadNode(_, [Title(t)], None, []) ->
       ResolvedHead(..empty_resolved_const, title: Some(t))
-    _ -> {
-      let folded = visit_node(root)
-      to_resolved(folded)
-    }
+    HeadNode(..) -> root |> visit_node |> to_resolved
   }
 }
 
 type SlotVal(a) {
   SlotUnset
-  SlotSet(value: a, sig: String, path: String)
+  SlotSet(value: a, sig: String, paths: List(String))
   SlotConflicted(paths: List(String))
 }
 
@@ -307,16 +306,9 @@ fn empty_tree_state() -> TreeState {
   )
 }
 
-@external(javascript, "../lui_dom_ffi.mjs", "enable_dom_head")
-fn enable_dom_head() -> fn(ResolvedHead) -> Nil
-
-/// Register the head fold/signature engine and browser DOM head manager lazily.
+/// Register the host-independent head fold and signature engine.
 pub fn register_engine() -> Nil {
-  ffi.register_head_engine(
-    fold_head_tree,
-    resolved_signature,
-    enable_dom_head(),
-  )
+  ffi.register_head_engine(fold_head_tree, resolved_signature)
 }
 
 fn visit_node(node: HeadNode) -> TreeState {
@@ -330,7 +322,7 @@ fn visit_node(node: HeadNode) -> TreeState {
     }
     children -> {
       let sorted_children =
-        ffi.sort_list(children, fn(a, b) { ffi.str_cmp_int(a.path, b.path) })
+        list.sort(children, by: fn(a, b) { string.compare(a.path, b.path) })
       let child_states = list.map(sorted_children, visit_node)
       let merged_children =
         list.fold(child_states, empty_tree_state(), merge_siblings)
@@ -355,12 +347,12 @@ fn combine_own_and_children(
   // Title rule: own TitleTemplate applies ONLY to descendant title, never own Title.
   let combined_title = case merged_children.title {
     SlotUnset -> own_state.title
-    SlotSet(child_title, _sig, path) ->
+    SlotSet(child_title, _sig, paths) ->
       case own_template {
-        None -> SlotSet(child_title, child_title, path)
+        None -> merged_children.title
         Some(tpl) -> {
           let next = tpl(child_title)
-          SlotSet(next, next, path)
+          SlotSet(next, next, paths)
         }
       }
     SlotConflicted(paths) -> SlotConflicted(paths)
@@ -408,66 +400,61 @@ fn collect_own_entries(
   list.fold(entries, #(empty_tree_state(), None), fn(acc, entry) {
     let #(st, tpl) = acc
     case entry {
-      Title(t) -> #(TreeState(..st, title: SlotSet(t, t, path)), tpl)
-      TitleTemplate(t) -> #(st, Some(fn(below) { apply_template(t, below) }))
-      TitleTemplateFn(f) -> #(st, Some(f))
-      Meta(name, content) -> {
-        let id = "meta name:" <> name
-        let tag = MetaTag(id, Some(name), None, content)
-        #(
-          TreeState(
-            ..st,
-            metas: dict.insert(st.metas, id, SlotSet(tag, meta_sig(tag), path)),
-            meta_order: add_unique(st.meta_order, id),
-          ),
-          tpl,
-        )
-      }
-      MetaProperty(property, content) -> {
-        let id = "meta property:" <> property
-        let tag = MetaTag(id, None, Some(property), content)
-        #(
-          TreeState(
-            ..st,
-            metas: dict.insert(st.metas, id, SlotSet(tag, meta_sig(tag), path)),
-            meta_order: add_unique(st.meta_order, id),
-          ),
-          tpl,
-        )
-      }
-      MetaKeyed(key, name, property, content) -> {
-        let id = "meta key:" <> key
-        let tag = MetaTag(id, name, property, content)
-        #(
-          TreeState(
-            ..st,
-            metas: dict.insert(st.metas, id, SlotSet(tag, meta_sig(tag), path)),
-            meta_order: add_unique(st.meta_order, id),
-          ),
-          tpl,
-        )
-      }
-      Link(rel, href, attrs, key) -> {
-        let id = link_identity(rel, href, key)
-        let tag = LinkTag(id, rel, href, attrs)
-        #(
-          TreeState(
-            ..st,
-            links: dict.insert(st.links, id, SlotSet(tag, link_sig(tag), path)),
-            link_order: add_unique(st.link_order, id),
-          ),
-          tpl,
-        )
-      }
-      Lang(code) -> #(TreeState(..st, lang: SlotSet(code, code, path)), tpl)
-      Dir(d) -> #(TreeState(..st, dir: SlotSet(d, dir_str(d), path)), tpl)
+      Title(t) -> #(TreeState(..st, title: SlotSet(t, t, [path])), tpl)
+      TitleTemplate(t) -> #(
+        st,
+        Some(compose_template(tpl, fn(below) { apply_template(t, below) })),
+      )
+      TitleTemplateFn(f) -> #(st, Some(compose_template(tpl, f)))
+      Meta(name, content) -> #(
+        collect_meta(
+          st,
+          MetaTag("meta name:" <> name, Some(name), None, content),
+          path,
+        ),
+        tpl,
+      )
+      MetaProperty(property, content) -> #(
+        collect_meta(
+          st,
+          MetaTag("meta property:" <> property, None, Some(property), content),
+          path,
+        ),
+        tpl,
+      )
+      MetaKeyed(key, name, property, content) -> #(
+        collect_meta(
+          st,
+          MetaTag("meta key:" <> key, name, property, content),
+          path,
+        ),
+        tpl,
+      )
+      Link(rel, href, attrs, key) ->
+        case safe_link(rel, href, attrs, key) {
+          None -> acc
+          Some(tag) -> #(
+            TreeState(
+              ..st,
+              links: dict.insert(
+                st.links,
+                tag.identity,
+                SlotSet(tag, link_merge_sig(tag), [path]),
+              ),
+              link_order: add_unique(st.link_order, tag.identity),
+            ),
+            tpl,
+          )
+        }
+      Lang(code) -> #(TreeState(..st, lang: SlotSet(code, code, [path])), tpl)
+      Dir(d) -> #(TreeState(..st, dir: SlotSet(d, dir_str(d), [path])), tpl)
       JsonLd(json, key) -> {
         let id = json_ld_identity(json, key)
         let tag = JsonLdTag(id, json)
         #(
           TreeState(
             ..st,
-            json_lds: dict.insert(st.json_lds, id, SlotSet(tag, json, path)),
+            json_lds: dict.insert(st.json_lds, id, SlotSet(tag, json, [path])),
             json_ld_order: add_unique(st.json_ld_order, id),
           ),
           tpl,
@@ -482,14 +469,14 @@ fn collect_own_entries(
         tpl,
       )
       HtmlData(name, value) ->
-        case is_valid_data_attr(name) {
+        case attribute.valid_data_attribute(name) {
           True -> #(
             TreeState(
               ..st,
               html_data: dict.insert(
                 st.html_data,
                 name,
-                SlotSet(value, value, path),
+                SlotSet(value, value, [path]),
               ),
               html_data_order: add_unique(st.html_data_order, name),
             ),
@@ -498,14 +485,14 @@ fn collect_own_entries(
           False -> acc
         }
       BodyData(name, value) ->
-        case is_valid_data_attr(name) {
+        case attribute.valid_data_attribute(name) {
           True -> #(
             TreeState(
               ..st,
               body_data: dict.insert(
                 st.body_data,
                 name,
-                SlotSet(value, value, path),
+                SlotSet(value, value, [path]),
               ),
               body_data_order: add_unique(st.body_data_order, name),
             ),
@@ -517,26 +504,34 @@ fn collect_own_entries(
   })
 }
 
+fn collect_meta(state: TreeState, tag: MetaTag, path: String) -> TreeState {
+  TreeState(
+    ..state,
+    metas: dict.insert(
+      state.metas,
+      tag.identity,
+      SlotSet(tag, meta_sig(tag), [path]),
+    ),
+    meta_order: add_unique(state.meta_order, tag.identity),
+  )
+}
+
 fn merge_slot(a: SlotVal(x), b: SlotVal(x)) -> SlotVal(x) {
   case a, b {
-    SlotUnset, other -> other
-    other, SlotUnset -> other
-    SlotSet(val_a, sig_a, path_a), SlotSet(_val_b, sig_b, path_b) ->
+    SlotUnset, SlotUnset -> SlotUnset
+    SlotUnset, SlotSet(..) | SlotUnset, SlotConflicted(_) -> b
+    SlotSet(..), SlotUnset | SlotConflicted(_), SlotUnset -> a
+    SlotSet(value, sig_a, paths_a), SlotSet(_, sig_b, paths_b) -> {
+      let paths = union_order(paths_a, paths_b)
       case sig_a == sig_b {
-        True -> SlotSet(val_a, sig_a, path_a)
-        False -> SlotConflicted(add_unique([path_a], path_b))
+        True -> SlotSet(value, sig_a, paths)
+        False -> SlotConflicted(paths)
       }
-    SlotConflicted(paths), SlotSet(_v, _s, path_b) ->
-      SlotConflicted(add_unique(paths, path_b))
-    SlotSet(_v, _s, path_a), SlotConflicted(paths) ->
-      SlotConflicted(
-        add_unique([path_a], case paths {
-          [first, ..] -> first
-          [] -> path_a
-        }),
-      )
-    SlotConflicted(pa), SlotConflicted(pb) ->
-      SlotConflicted(union_order(pa, pb))
+    }
+    SlotConflicted(paths_a), SlotSet(_, _, paths_b)
+    | SlotSet(_, _, paths_a), SlotConflicted(paths_b)
+    | SlotConflicted(paths_a), SlotConflicted(paths_b)
+    -> SlotConflicted(union_order(paths_a, paths_b))
   }
 }
 
@@ -575,7 +570,7 @@ fn merge_siblings(a: TreeState, b: TreeState) -> TreeState {
 fn override_slot(ancestor: SlotVal(x), descendant: SlotVal(x)) -> SlotVal(x) {
   case descendant {
     SlotUnset -> ancestor
-    other -> other
+    SlotSet(..) | SlotConflicted(_) -> descendant
   }
 }
 
@@ -586,7 +581,7 @@ fn override_dict(
   dict.fold(descendant, ancestor, fn(acc, key, val) {
     case val {
       SlotUnset -> acc
-      _ -> dict.insert(acc, key, val)
+      SlotSet(..) | SlotConflicted(_) -> dict.insert(acc, key, val)
     }
   })
 }
@@ -597,48 +592,63 @@ fn from_reduced(
   reduced: ResolvedHead,
 ) -> TreeState {
   let title = case reduced.title {
-    Some(t) -> SlotSet(t, t, path)
+    Some(t) -> SlotSet(t, t, [path])
     None ->
       case prev.title {
         SlotConflicted(paths) -> SlotConflicted(paths)
-        _ -> SlotUnset
+        SlotUnset | SlotSet(..) -> SlotUnset
       }
   }
   let lang = case reduced.lang {
-    Some(l) -> SlotSet(l, l, path)
+    Some(l) -> SlotSet(l, l, [path])
     None ->
       case prev.lang {
         SlotConflicted(paths) -> SlotConflicted(paths)
-        _ -> SlotUnset
+        SlotUnset | SlotSet(..) -> SlotUnset
       }
   }
   let dir = case reduced.dir {
-    Some(d) -> SlotSet(d, dir_str(d), path)
+    Some(d) -> SlotSet(d, dir_str(d), [path])
     None ->
       case prev.dir {
         SlotConflicted(paths) -> SlotConflicted(paths)
-        _ -> SlotUnset
+        SlotUnset | SlotSet(..) -> SlotUnset
       }
   }
   let metas =
     list.fold(reduced.metas, dict.new(), fn(acc, m) {
-      dict.insert(acc, m.identity, SlotSet(m, meta_sig(m), path))
+      dict.insert(acc, m.identity, SlotSet(m, meta_sig(m), [path]))
+    })
+  let safe_links =
+    list.filter_map(reduced.links, fn(link) {
+      case ffi.is_blocked_url(link.href) {
+        True -> Error(Nil)
+        False -> Ok(LinkTag(..link, attrs: safe_link_attrs(link.attrs)))
+      }
     })
   let links =
-    list.fold(reduced.links, dict.new(), fn(acc, l) {
-      dict.insert(acc, l.identity, SlotSet(l, link_sig(l), path))
+    list.fold(safe_links, dict.new(), fn(acc, l) {
+      dict.insert(acc, l.identity, SlotSet(l, link_merge_sig(l), [path]))
     })
   let json_lds =
     list.fold(reduced.json_lds, dict.new(), fn(acc, j) {
-      dict.insert(acc, j.identity, SlotSet(j, j.json, path))
+      dict.insert(acc, j.identity, SlotSet(j, j.json, [path]))
+    })
+  let html_pairs =
+    list.filter(reduced.html_data, fn(pair) {
+      attribute.valid_data_attribute(pair.0)
+    })
+  let body_pairs =
+    list.filter(reduced.body_data, fn(pair) {
+      attribute.valid_data_attribute(pair.0)
     })
   let html_data =
-    list.fold(reduced.html_data, dict.new(), fn(acc, pair) {
-      dict.insert(acc, pair.0, SlotSet(pair.1, pair.1, path))
+    list.fold(html_pairs, dict.new(), fn(acc, pair) {
+      dict.insert(acc, pair.0, SlotSet(pair.1, pair.1, [path]))
     })
   let body_data =
-    list.fold(reduced.body_data, dict.new(), fn(acc, pair) {
-      dict.insert(acc, pair.0, SlotSet(pair.1, pair.1, path))
+    list.fold(body_pairs, dict.new(), fn(acc, pair) {
+      dict.insert(acc, pair.0, SlotSet(pair.1, pair.1, [path]))
     })
   TreeState(
     title: title,
@@ -647,15 +657,15 @@ fn from_reduced(
     metas: metas,
     meta_order: list.map(reduced.metas, fn(m) { m.identity }),
     links: links,
-    link_order: list.map(reduced.links, fn(l) { l.identity }),
+    link_order: list.map(safe_links, fn(l) { l.identity }),
     json_lds: json_lds,
     json_ld_order: list.map(reduced.json_lds, fn(j) { j.identity }),
     html_classes: reduced.html_classes,
     body_classes: reduced.body_classes,
     html_data: html_data,
-    html_data_order: list.map(reduced.html_data, fn(p) { p.0 }),
+    html_data_order: list.map(html_pairs, fn(p) { p.0 }),
     body_data: body_data,
-    body_data_order: list.map(reduced.body_data, fn(p) { p.0 }),
+    body_data_order: list.map(body_pairs, fn(p) { p.0 }),
   )
 }
 
@@ -710,7 +720,7 @@ fn unpack_dict(
       case dict.get(table, key) {
         Ok(SlotSet(v, _sig, _path)) -> #([v, ..out], conf)
         Ok(SlotConflicted(paths)) -> #(out, [HeadConflict(key, paths), ..conf])
-        _ -> acc
+        Ok(SlotUnset) | Error(Nil) -> acc
       }
     })
   #(list.reverse(items), next_conflicts)
@@ -731,7 +741,7 @@ fn unpack_pairs(
           HeadConflict(prefix <> key, paths),
           ..conf
         ])
-        _ -> acc
+        Ok(SlotUnset) | Error(Nil) -> acc
       }
     })
   #(list.reverse(items), next_conflicts)
@@ -739,66 +749,23 @@ fn unpack_pairs(
 
 /// Stable deterministic signature of a `ResolvedHead` used by runtime to skip no-op `apply_head` calls.
 pub fn resolved_signature(head: ResolvedHead) -> String {
-  case
-    head.lang,
-    head.dir,
-    head.metas,
-    head.links,
-    head.json_lds,
-    head.html_classes,
-    head.body_classes,
-    head.html_data,
-    head.body_data
-  {
-    None, None, [], [], [], [], [], [], [] ->
-      option.unwrap(head.title, "")
-      <> "\u{0000}\u{0000}\u{0000}\u{0000}\u{0000}\u{0000}\u{0000}\u{0000}\u{0000}"
-    _, _, _, _, _, _, _, _, _ -> {
-      let title_s = option.unwrap(head.title, "")
-      let lang_s = option.unwrap(head.lang, "")
-      let dir_s = case head.dir {
-        None -> ""
-        Some(d) -> dir_str(d)
-      }
-      let metas_s =
-        head.metas
-        |> list.map(meta_sig)
-        |> string.join("\u{0001}")
-      let links_s =
-        head.links
-        |> list.map(link_sig)
-        |> string.join("\u{0001}")
-      let json_s =
-        head.json_lds
-        |> list.map(fn(j) { j.identity <> "=" <> j.json })
-        |> string.join("\u{0001}")
-      let hc_s = string.join(head.html_classes, " ")
-      let bc_s = string.join(head.body_classes, " ")
-      let hd_s =
-        head.html_data
-        |> list.map(fn(p) { p.0 <> "=" <> p.1 })
-        |> string.join("\u{0001}")
-      let bd_s =
-        head.body_data
-        |> list.map(fn(p) { p.0 <> "=" <> p.1 })
-        |> string.join("\u{0001}")
-      string.join(
-        [
-          title_s,
-          lang_s,
-          dir_s,
-          metas_s,
-          links_s,
-          json_s,
-          hc_s,
-          bc_s,
-          hd_s,
-          bd_s,
-        ],
-        "\u{0000}",
-      )
-    }
-  }
+  string.concat([
+    optional_sig(head.title),
+    optional_sig(head.lang),
+    optional_sig(option.map(head.dir, dir_str)),
+    list_sig(head.metas, meta_sig),
+    list_sig(head.links, link_sig),
+    list_sig(head.json_lds, fn(tag) {
+      field_sig(tag.identity) <> field_sig(tag.json)
+    }),
+    list_sig(head.html_classes, field_sig),
+    list_sig(head.body_classes, field_sig),
+    list_sig(head.html_data, pair_sig),
+    list_sig(head.body_data, pair_sig),
+    list_sig(head.conflicts, fn(conflict) {
+      field_sig(conflict.slot) <> list_sig(conflict.paths, field_sig)
+    }),
+  ])
 }
 
 // --- Internal Helpers ---
@@ -810,29 +777,47 @@ fn dir_str(d: Direction) -> String {
   }
 }
 
-fn meta_sig(m: MetaTag) -> String {
-  m.identity
-  <> "\u{0002}"
-  <> option.unwrap(m.name, "")
-  <> "\u{0002}"
-  <> option.unwrap(m.property, "")
-  <> "\u{0002}"
-  <> m.content
+fn field_sig(value: String) -> String {
+  int.to_string(string.code_unit_size(value)) <> ":" <> value
 }
 
-fn link_sig(l: LinkTag) -> String {
-  let attrs_s =
-    l.attrs
-    |> ffi.sort_list(fn(a, b) { ffi.str_cmp_int(a.0, b.0) })
-    |> list.map(fn(p) { p.0 <> "=" <> p.1 })
-    |> string.join("\u{0003}")
-  l.identity
-  <> "\u{0002}"
-  <> l.rel
-  <> "\u{0002}"
-  <> l.href
-  <> "\u{0002}"
-  <> attrs_s
+fn optional_sig(value: Option(String)) -> String {
+  case value {
+    None -> "0"
+    Some(value) -> "1" <> field_sig(value)
+  }
+}
+
+fn list_sig(items: List(a), signature: fn(a) -> String) -> String {
+  int.to_string(list.length(items))
+  <> ":"
+  <> string.concat(list.map(items, signature))
+}
+
+fn pair_sig(pair: #(String, String)) -> String {
+  field_sig(pair.0) <> field_sig(pair.1)
+}
+
+fn meta_sig(m: MetaTag) -> String {
+  field_sig(m.identity)
+  <> optional_sig(m.name)
+  <> optional_sig(m.property)
+  <> field_sig(m.content)
+}
+
+fn link_sig(link: LinkTag) -> String {
+  field_sig(link.identity)
+  <> field_sig(link.rel)
+  <> field_sig(link.href)
+  <> list_sig(link.attrs, pair_sig)
+}
+
+fn link_merge_sig(link: LinkTag) -> String {
+  let attrs =
+    list.sort(link.attrs, by: fn(a, b) {
+      string.compare(string.lowercase(a.0), string.lowercase(b.0))
+    })
+  link_sig(LinkTag(..link, attrs: attrs))
 }
 
 fn link_identity(rel: String, href: String, key: Option(String)) -> String {
@@ -850,8 +835,37 @@ fn json_ld_identity(json: String, key: Option(String)) -> String {
   }
 }
 
-fn is_valid_data_attr(name: String) -> Bool {
-  string.starts_with(name, "data-") && name != "data-eui"
+fn safe_link(
+  rel: String,
+  href: String,
+  attrs: List(#(String, String)),
+  key: Option(String),
+) -> Option(LinkTag) {
+  case ffi.is_blocked_url(href) {
+    True -> None
+    False ->
+      Some(LinkTag(
+        link_identity(rel, href, key),
+        rel,
+        href,
+        safe_link_attrs(attrs),
+      ))
+  }
+}
+
+fn safe_link_attrs(attrs: List(#(String, String))) -> List(#(String, String)) {
+  list.filter(attrs, fn(pair) {
+    let #(name, value) = pair
+    case string.lowercase(name) {
+      "rel" | "href" | "data-eui" -> False
+      _ ->
+        attribute.valid_attribute_name(attribute.Html, name)
+        && !{
+          attribute.url_attribute(attribute.Html, name)
+          && ffi.is_blocked_url(value)
+        }
+    }
+  })
 }
 
 fn upsert_meta(list_in: List(MetaTag), tag: MetaTag) -> List(MetaTag) {

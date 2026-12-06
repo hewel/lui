@@ -38,14 +38,19 @@ pub fn identical(a: a, b: a) -> Bool
 @external(javascript, "../../lui_ffi.mjs", "identical")
 pub fn identical_erased(a: Erased, b: Erased) -> Bool
 
-@external(javascript, "../../lui_ffi.mjs", "fast_equal")
-pub fn fast_equal(a: a, b: a) -> Bool
+pub fn fast_equal(a: a, b: a) -> Bool {
+  identical(a, b) || a == b
+}
 
-@external(javascript, "../../lui_ffi.mjs", "fast_equal")
-pub fn fast_equal_erased(a: Erased, b: Erased) -> Bool
+pub fn fast_equal_erased(a: Erased, b: Erased) -> Bool {
+  identical_erased(a, b) || a == b
+}
 
 @external(javascript, "../../lui_ffi.mjs", "next_uid")
 pub fn next_uid() -> Int
+
+@external(javascript, "../../lui_ffi.mjs", "object_identity_token")
+pub fn object_identity_token(value: Erased) -> Int
 
 // --- Mutable Ref ---
 
@@ -243,6 +248,9 @@ pub fn try_call2(f: fn(a, b) -> c, x: a, y: b) -> Result(c, String)
 @external(javascript, "../../lui_ffi.mjs", "try_call3")
 pub fn try_call3(f: fn(a, b, c) -> d, x: a, y: b, z: c) -> Result(d, String)
 
+@external(javascript, "../../lui_ffi.mjs", "try_finally")
+pub fn try_finally(body: fn() -> a, cleanup: fn() -> Nil) -> a
+
 @external(javascript, "../../lui_ffi.mjs", "throw_error")
 pub fn throw_error(message: String) -> a
 
@@ -256,6 +264,28 @@ pub fn json_stringify_canonical(value: Erased) -> Result(String, String)
 
 @external(javascript, "../../lui_ffi.mjs", "json_parse")
 pub fn json_parse(raw: String) -> Result(Erased, String)
+
+@external(javascript, "../../lui_ffi.mjs", "encode_query_snapshot")
+pub fn encode_query_snapshot(
+  rows: List(#(String, String, Erased, Int)),
+) -> Result(String, String)
+
+@external(javascript, "../../lui_ffi.mjs", "decode_query_snapshot")
+pub fn decode_query_snapshot(
+  raw_json: String,
+) -> Result(List(#(String, String, Erased, Int)), String)
+
+@external(javascript, "../../lui_ffi.mjs", "decode_json_string")
+pub fn decode_json_string(value: Erased) -> Result(String, String)
+
+@external(javascript, "../../lui_ffi.mjs", "decode_json_int")
+pub fn decode_json_int(value: Erased) -> Result(Int, String)
+
+@external(javascript, "../../lui_ffi.mjs", "decode_json_float")
+pub fn decode_json_float(value: Erased) -> Result(Float, String)
+
+@external(javascript, "../../lui_ffi.mjs", "decode_json_bool")
+pub fn decode_json_bool(value: Erased) -> Result(Bool, String)
 
 @external(javascript, "../../lui_ffi.mjs", "escape_json_for_script")
 pub fn escape_json_for_script(json: String) -> String
@@ -291,20 +321,13 @@ pub fn str_cmp_int(a: String, b: String) -> Int
 pub fn sort_list(items: List(a), cmp: fn(a, a) -> Int) -> List(a)
 
 @external(javascript, "../../lui_ffi.mjs", "register_head_engine")
-pub fn register_head_engine(
-  fold_fn: fn(a) -> b,
-  sig_fn: fn(b) -> String,
-  browser_apply_fn: fn(b) -> Nil,
-) -> Nil
+pub fn register_head_engine(fold_fn: fn(a) -> b, sig_fn: fn(b) -> String) -> Nil
 
 @external(javascript, "../../lui_ffi.mjs", "call_head_fold")
 pub fn call_head_fold(root_node: a, fallback: b) -> b
 
 @external(javascript, "../../lui_ffi.mjs", "call_head_sig")
 pub fn call_head_sig(resolved: a) -> String
-
-@external(javascript, "../../lui_ffi.mjs", "call_browser_apply_head")
-pub fn call_browser_apply_head(resolved: a) -> Nil
 
 @external(javascript, "../../lui_ffi.mjs", "register_mount_engine")
 pub fn register_mount_engine(
@@ -440,27 +463,6 @@ pub fn call_ka_sweep(env: a, owner: b) -> Nil
 
 @external(javascript, "../../lui_ffi.mjs", "call_ka_evict")
 pub fn call_ka_evict(env: a, batch: Vec(b)) -> Nil
-
-@external(javascript, "../../lui_ffi.mjs", "make_fast_view_context")
-pub fn make_fast_view_context(
-  inst: a,
-  read_fn: fn(a, String) -> Option(Erased),
-  running_fn: fn(a, String, Option(String)) -> Bool,
-) -> b
-
-@external(javascript, "../../lui_ffi.mjs", "make_fast_part_context")
-pub fn make_fast_part_context(
-  inst: a,
-  read_fn: fn(a, String) -> Option(Erased),
-  running_fn: fn(a, String, Option(String)) -> Bool,
-) -> b
-
-@external(javascript, "../../lui_ffi.mjs", "make_fast_update_context")
-pub fn make_fast_update_context(
-  props: Erased,
-  inst: a,
-  read_fn: fn(a, String) -> Option(Erased),
-) -> b
 
 @external(javascript, "../../lui_ffi.mjs", "encode_uri_component")
 pub fn encode_uri_component(s: String) -> String

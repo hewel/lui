@@ -268,17 +268,18 @@ fn sync_shares_loop(
         Error(err) -> env.fail_instance(inst, "shares", err)
         Ok(next_val) -> {
           let old_val = ffi.get_ref(ch.value)
-          let same = case ffi.identical_erased(old_val, next_val) {
-            True -> True
+          let same_res = case ffi.identical_erased(old_val, next_val) {
+            True -> Ok(True)
             False ->
               case ch.spec.value_equal {
-                Some(eq) -> eq(old_val, next_val)
-                None -> ffi.fast_equal_erased(old_val, next_val)
+                Some(eq) -> ffi.try_call2(eq, old_val, next_val)
+                None -> Ok(ffi.fast_equal_erased(old_val, next_val))
               }
           }
-          case same {
-            True -> Nil
-            False -> {
+          case same_res {
+            Error(err) -> env.fail_instance(inst, "shares_equal", err)
+            Ok(True) -> Nil
+            Ok(False) -> {
               ffi.set_ref(ch.value, next_val)
               env.log_shared_updated(inst, ch.spec.key_id)
               case ffi.set_size(ch.readers) > 0 {
@@ -296,7 +297,11 @@ fn sync_shares_loop(
               }
             }
           }
-          sync_shares_loop(env, inst, channels, idx + 1, len, model, props)
+          case inst_flag(inst, f_disposed) || inst_extra_has(inst, "failed") {
+            True -> Nil
+            False ->
+              sync_shares_loop(env, inst, channels, idx + 1, len, model, props)
+          }
         }
       }
     }

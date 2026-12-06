@@ -174,6 +174,11 @@ pub type ChildKind {
   NormalChild(component: Erased)
   LazyChild(handle: Erased)
   FeatureChild(feature_id: String)
+  /// Feature implementation provided via `FeatureRegistry`, carrying a unique local
+  /// implementation token so swapping implementations cleanly disposes and remounts.
+  ProvidedSyncFeature(token: Int, component: Erased)
+  /// Lazy feature implementation provided via `FeatureRegistry` with a unique local token.
+  ProvidedLazyFeature(token: Int, handle: Erased)
 }
 
 /// Specification for a mounted child component (`Normal`, `Lazy`, or `Feature`).
@@ -347,7 +352,10 @@ pub fn read_or(
   key: SharedKey(value, owner_msg),
   default: value,
 ) -> value {
-  option.unwrap(read(ctx, key), default)
+  case ctx.read_shared(step.shared_key_id(key)) {
+    None -> default
+    Some(raw) -> ffi.unsafe_coerce(raw)
+  }
 }
 
 /// Return `True` if any run of command `name` is currently in flight in this instance.
@@ -587,7 +595,7 @@ pub fn when(cond: Bool, render: fn() -> Node(msg)) -> Node(msg) {
   }
 }
 
-/// Memoize a subtree by 1 argument using O(1) `Object.is` identity comparison.
+/// Memoize a subtree by 1 argument using fast identity + structural comparison (`identical` fast path with Gleam `==`).
 pub fn lazy(key: String, arg: a, render: fn(a) -> Node(msg)) -> Node(msg) {
   let zero = ffi.unsafe_coerce(Nil)
   Lazy(
@@ -600,7 +608,7 @@ pub fn lazy(key: String, arg: a, render: fn(a) -> Node(msg)) -> Node(msg) {
   )
 }
 
-/// Memoize a subtree by 2 arguments using O(1) `Object.is` identity comparison (no tuple allocation).
+/// Memoize a subtree by 2 arguments using fast identity + structural comparison (`identical` fast path with Gleam `==`, no tuple allocation).
 pub fn lazy2(
   key: String,
   a: a,
@@ -617,7 +625,7 @@ pub fn lazy2(
   )
 }
 
-/// Memoize a subtree by 3 arguments using O(1) `Object.is` identity comparison.
+/// Memoize a subtree by 3 arguments using fast identity + structural comparison (`identical` fast path with Gleam `==`).
 pub fn lazy3(
   key: String,
   a: a,
@@ -650,6 +658,20 @@ pub fn register_keep_alive() -> Nil {
 pub fn keep_alive(key: String, child: Node(msg)) -> Node(msg) {
   register_keep_alive()
   KeepAlive(key: key, policy: KeepAlways, child: child)
+}
+
+/// Park a child subtree off-screen conditionally while `keep(key)` returns `True`.
+pub fn keep_alive_when(
+  key: String,
+  keep: fn(String) -> Bool,
+  child: Node(msg),
+) -> Node(msg) {
+  register_keep_alive()
+  KeepAlive(
+    key: key,
+    policy: KeepWhen(fn(k, _model, _props) { keep(k) }),
+    child: child,
+  )
 }
 
 /// Set reconciliation key on an `Element`.

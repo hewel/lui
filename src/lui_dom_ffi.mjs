@@ -1,60 +1,108 @@
-import { Ok, Error as GleamError, NonEmpty, toList } from "./gleam.mjs";
-import { Some, None } from "../gleam_stdlib/gleam/option.mjs";
 import {
-  ElementNode,
-  TextNode,
-  CommentNode,
-  OtherNode,
+  List$Empty,
+  List$NonEmpty,
+  List$isNonEmpty,
+  List$NonEmpty$first,
+  List$NonEmpty$rest,
+  Result$Ok,
+  Result$Error,
+} from "./gleam.mjs";
+import {
+  Option$Some,
+  Option$None,
+  Option$isSome,
+  Option$isNone,
+  Option$Some$0,
+} from "../gleam_stdlib/gleam/option.mjs";
+import {
+  NodeType$ElementNode,
+  NodeType$TextNode,
+  NodeType$CommentNode,
+  NodeType$OtherNode,
+  EventDispatchResult$EventDispatchResult$handled,
+  EventDispatchResult$EventDispatchResult$prevent_default,
+  EventDispatchResult$EventDispatchResult$capture_pointer,
+  HostEventRecord$HostEventRecord$event_names,
+  HostEventRecord$HostEventRecord$dispatch,
+  HostEventRecord$HostEventRecord$options_for,
 } from "./lui/renderer.mjs";
 import {
-  StringProp,
-  BoolProp,
-  IntProp,
-  FloatProp,
-  ModalProp,
-  ErasedProp,
-  PreventOnHandled,
-  PreventAlways,
-  EmptyPayload,
-  PointerPayload,
-  KeyPayload,
-  InputPayload,
-  CheckedPayload,
-  ValuePayload,
-  FocusPayload,
-  ScrollPayload,
-  SubmitPayload,
-  TogglePayload,
-  DragPayload,
-  PastePayload,
-  CustomPayload,
+  PropValue$isStringProp,
+  PropValue$StringProp$0,
+  PropValue$isBoolProp,
+  PropValue$BoolProp$0,
+  PropValue$isIntProp,
+  PropValue$IntProp$0,
+  PropValue$isFloatProp,
+  PropValue$FloatProp$0,
+  PropValue$isModalProp,
+  PropValue$isErasedProp,
+  PropValue$ErasedProp$0,
+  Attr$isAttribute,
+  Attr$Attribute$name,
+  Attr$Attribute$value,
+  Attr$isProperty,
+  Attr$Property$name,
+  Attr$Property$value,
+  PreventDefault$isPreventAlways,
+  PreventDefault$isPreventOnHandled,
+  EventOptions$EventOptions$prevent_default,
+  EventOptions$EventOptions$drag_data,
+  EventOptions$EventOptions$effect_allowed,
+  EventOptions$EventOptions$drop_accepts,
+  EventOptions$EventOptions$drop_effect,
+  EventPayload$EmptyPayload,
+  EventPayload$PointerPayload,
+  EventPayload$KeyPayload,
+  EventPayload$InputPayload,
+  EventPayload$CheckedPayload,
+  EventPayload$ValuePayload,
+  EventPayload$FocusPayload,
+  EventPayload$ScrollPayload,
+  EventPayload$SubmitPayload,
+  EventPayload$TogglePayload,
+  EventPayload$DragPayload,
+  EventPayload$PastePayload,
+  EventPayload$CustomPayload,
 } from "./lui/view.mjs";
-import { Ltr } from "./lui/head.mjs";
-import { is_blocked_url, escape_json_for_script } from "./lui_ffi.mjs";
-
-const NONE = /*#__PURE__*/ new None();
-const ELEMENT_NODE = /*#__PURE__*/ new ElementNode();
-const TEXT_NODE = /*#__PURE__*/ new TextNode();
-const COMMENT_NODE = /*#__PURE__*/ new CommentNode();
-const OTHER_NODE = /*#__PURE__*/ new OtherNode();
-const EMPTY_PAYLOAD = /*#__PURE__*/ new EmptyPayload();
+import {
+  Direction$isLtr,
+  ResolvedHead$ResolvedHead$title,
+  ResolvedHead$ResolvedHead$lang,
+  ResolvedHead$ResolvedHead$dir,
+  ResolvedHead$ResolvedHead$metas,
+  ResolvedHead$ResolvedHead$links,
+  ResolvedHead$ResolvedHead$json_lds,
+  ResolvedHead$ResolvedHead$html_classes,
+  ResolvedHead$ResolvedHead$body_classes,
+  ResolvedHead$ResolvedHead$html_data,
+  ResolvedHead$ResolvedHead$body_data,
+  MetaTag$MetaTag$identity,
+  MetaTag$MetaTag$name,
+  MetaTag$MetaTag$property,
+  MetaTag$MetaTag$content,
+  LinkTag$LinkTag$identity,
+  LinkTag$LinkTag$rel,
+  LinkTag$LinkTag$href,
+  LinkTag$LinkTag$attrs,
+  JsonLdTag$JsonLdTag$identity,
+  JsonLdTag$JsonLdTag$json,
+} from "./lui/head.mjs";
+import {
+  Namespace$Html,
+  Namespace$Svg,
+  Namespace$isSvg,
+  valid_tag_name,
+  valid_attribute_name,
+  valid_style_name,
+  valid_data_attribute,
+  url_attribute,
+} from "./lui/internal/attribute.mjs";
+import { is_blocked_url } from "./lui_ffi.mjs";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const XLINK_NS = "http://www.w3.org/1999/xlink";
 const MODAL_SENTINEL = /*#__PURE__*/ Symbol("lui.modal");
-
-const BLOCKED_URL_ATTRS = /*#__PURE__*/ new Set([
-  "href",
-  "src",
-  "action",
-  "formaction",
-  "xlink:href",
-  "data",
-  "to",
-  "from",
-  "by",
-  "values",
-]);
 
 const CONTROLLED_PROPS = /*#__PURE__*/ new Set([
   "value",
@@ -118,35 +166,55 @@ const DRAG_EVENTS = /*#__PURE__*/ new Set([
   "dragend",
 ]);
 
+function arrayToList(arr) {
+  let list = List$Empty();
+  for (let i = arr.length - 1; i >= 0; i--) {
+    list = List$NonEmpty(arr[i], list);
+  }
+  return list;
+}
+
 function listToArray(list) {
   const out = [];
   let cur = list;
-  while (cur instanceof NonEmpty) {
-    out.push(cur.head);
-    cur = cur.tail;
+  while (List$isNonEmpty(cur)) {
+    out.push(List$NonEmpty$first(cur));
+    cur = List$NonEmpty$rest(cur);
   }
   return out;
 }
 
-function isBlockedUrlAttr(name) {
-  return BLOCKED_URL_ATTRS.has(name.toLowerCase());
+export function node_namespace(node) {
+  return node && node.namespaceURI === SVG_NS
+    ? Namespace$Svg()
+    : Namespace$Html();
 }
 
 function unwrapPropValue(propValue) {
-  if (propValue instanceof StringProp) return propValue[0];
-  if (propValue instanceof BoolProp) return propValue[0];
-  if (propValue instanceof IntProp) return propValue[0];
-  if (propValue instanceof FloatProp) return propValue[0];
-  if (propValue instanceof ModalProp) return MODAL_SENTINEL;
-  if (propValue instanceof ErasedProp) return propValue[0];
+  if (PropValue$isStringProp(propValue)) return PropValue$StringProp$0(propValue);
+  if (PropValue$isBoolProp(propValue)) return PropValue$BoolProp$0(propValue);
+  if (PropValue$isIntProp(propValue)) return PropValue$IntProp$0(propValue);
+  if (PropValue$isFloatProp(propValue)) return PropValue$FloatProp$0(propValue);
+  if (PropValue$isModalProp(propValue)) return MODAL_SENTINEL;
+  if (PropValue$isErasedProp(propValue)) return PropValue$ErasedProp$0(propValue);
   return propValue;
 }
 
 function perfNow() {
-  if (globalThis.performance && typeof globalThis.performance.now === "function") {
+  if (
+    globalThis.performance &&
+    typeof globalThis.performance.now === "function"
+  ) {
     return globalThis.performance.now();
   }
   return Date.now();
+}
+
+function formatError(err) {
+  if (err instanceof Error) {
+    return err.message || String(err);
+  }
+  return String(err);
 }
 
 // =============================================================================
@@ -154,11 +222,11 @@ function perfNow() {
 // =============================================================================
 
 export function extract_event_payload(evType, ev, currentNode) {
-  if (!ev) return EMPTY_PAYLOAD;
+  if (!ev) return EventPayload$EmptyPayload();
   const target = ev.target || currentNode;
 
   if (POINTER_EVENTS.has(evType)) {
-    return new PointerPayload(
+    return EventPayload$PointerPayload(
       Number(ev.clientX || 0),
       Number(ev.clientY || 0),
       Number(ev.pageX || 0),
@@ -176,7 +244,7 @@ export function extract_event_payload(evType, ev, currentNode) {
   }
 
   if (KEY_EVENTS.has(evType)) {
-    return new KeyPayload(
+    return EventPayload$KeyPayload(
       String(ev.key ?? ""),
       String(ev.code ?? ""),
       Boolean(ev.repeat),
@@ -190,9 +258,15 @@ export function extract_event_payload(evType, ev, currentNode) {
 
   if (evType === "input" || evType === "beforeinput") {
     const val = target && target.value != null ? String(target.value) : "";
-    const data = ev.data != null ? new Some(String(ev.data)) : NONE;
+    const data =
+      ev.data != null ? Option$Some(String(ev.data)) : Option$None();
     const inputType = typeof ev.inputType === "string" ? ev.inputType : "";
-    return new InputPayload(val, data, inputType, Boolean(ev.isComposing));
+    return EventPayload$InputPayload(
+      val,
+      data,
+      inputType,
+      Boolean(ev.isComposing),
+    );
   }
 
   if (evType === "change") {
@@ -201,12 +275,12 @@ export function extract_event_payload(evType, ev, currentNode) {
       target.tagName === "INPUT" &&
       (target.type === "checkbox" || target.type === "radio")
     ) {
-      return new CheckedPayload(
+      return EventPayload$CheckedPayload(
         Boolean(target.checked),
         target.value != null ? String(target.value) : "",
       );
     }
-    return new ValuePayload(
+    return EventPayload$ValuePayload(
       target && target.value != null ? String(target.value) : "",
     );
   }
@@ -218,7 +292,7 @@ export function extract_event_payload(evType, ev, currentNode) {
         typeof currentNode.contains === "function" &&
         currentNode.contains(ev.relatedTarget),
     );
-    return new FocusPayload(inside);
+    return EventPayload$FocusPayload(inside);
   }
 
   if (evType === "scroll" || evType === "scrollend") {
@@ -228,7 +302,7 @@ export function extract_event_payload(evType, ev, currentNode) {
         : typeof document !== "undefined" && document.documentElement
           ? document.documentElement
           : target || {};
-    return new ScrollPayload(
+    return EventPayload$ScrollPayload(
       Number(el.scrollTop || 0),
       Number(el.scrollLeft || 0),
       Number(el.scrollHeight || 0),
@@ -241,15 +315,17 @@ export function extract_event_payload(evType, ev, currentNode) {
   if (evType === "submit") {
     const submitter = ev.submitter || null;
     const subName =
-      submitter && submitter.name ? new Some(String(submitter.name)) : NONE;
+      submitter && submitter.name
+        ? Option$Some(String(submitter.name))
+        : Option$None();
     const subVal =
       submitter &&
       submitter.value !== undefined &&
       (submitter.name ||
         (typeof submitter.hasAttribute === "function" &&
           submitter.hasAttribute("value")))
-        ? new Some(String(submitter.value))
-        : NONE;
+        ? Option$Some(String(submitter.value))
+        : Option$None();
     const pairs = [];
     const form =
       currentNode && currentNode.tagName === "FORM"
@@ -269,7 +345,7 @@ export function extract_event_payload(evType, ev, currentNode) {
         // Fallback ignored for non-form targets
       }
     }
-    return new SubmitPayload(subName, subVal, toList(pairs));
+    return EventPayload$SubmitPayload(subName, subVal, arrayToList(pairs));
   }
 
   if (evType === "toggle" || evType === "beforetoggle") {
@@ -283,7 +359,7 @@ export function extract_event_payload(evType, ev, currentNode) {
     const isOpen = hasNew
       ? ev.newState === "open"
       : Boolean(currentNode && currentNode.open);
-    return new TogglePayload(isOpen, newState, oldState);
+    return EventPayload$TogglePayload(isOpen, newState, oldState);
   }
 
   if (DRAG_EVENTS.has(evType)) {
@@ -312,15 +388,15 @@ export function extract_event_payload(evType, ev, currentNode) {
         dt != null &&
         typeof dt.dropEffect === "string" &&
         dt.dropEffect !== "none");
-    return new DragPayload(
+    return EventPayload$DragPayload(
       cx,
       cy,
       cx - Number(rect.left || 0),
       cy - Number(rect.top || 0),
       Number(rect.width || 0),
       Number(rect.height || 0),
-      toList(typesArr),
-      toList(dataPairs),
+      arrayToList(typesArr),
+      arrayToList(dataPairs),
       dropped,
     );
   }
@@ -330,25 +406,31 @@ export function extract_event_payload(evType, ev, currentNode) {
       ev.clipboardData && typeof ev.clipboardData.getData === "function"
         ? String(ev.clipboardData.getData("text/plain") ?? "")
         : "";
-    return new PastePayload(text);
+    return EventPayload$PastePayload(text);
   }
 
   if (ev.detail !== undefined) {
-    return new CustomPayload(ev.detail);
+    return EventPayload$CustomPayload(ev.detail);
   }
 
-  return EMPTY_PAYLOAD;
+  return EventPayload$EmptyPayload();
 }
 
 // =============================================================================
-// Direct Minimal DOM Operations
+// Direct Minimal DOM Operations (Validated via lui/internal/attribute)
 // =============================================================================
 
 export function create_element(tag) {
+  if (!valid_tag_name(Namespace$Html(), tag)) {
+    throw new Error("Invalid HTML tag name: " + tag);
+  }
   return document.createElement(tag);
 }
 
 export function create_svg_element(tag) {
+  if (!valid_tag_name(Namespace$Svg(), tag)) {
+    throw new Error("Invalid SVG tag name: " + tag);
+  }
   return document.createElementNS(SVG_NS, tag);
 }
 
@@ -399,7 +481,17 @@ export function set_attr(node, name, value) {
   if (name === "class") {
     return set_class(node, value);
   }
-  if (isBlockedUrlAttr(name) && is_blocked_url(value)) {
+  const ns = node_namespace(node);
+  if (!valid_attribute_name(ns, name)) {
+    return undefined;
+  }
+  if (url_attribute(ns, name) && is_blocked_url(value)) {
+    if (
+      name.toLowerCase() === "xlink:href" &&
+      typeof node.removeAttributeNS === "function"
+    ) {
+      node.removeAttributeNS(XLINK_NS, "href");
+    }
     if (node.hasAttribute(name)) {
       node.removeAttribute(name);
     }
@@ -417,12 +509,30 @@ export function remove_attr(node, name) {
   if (name === "class") {
     return set_class(node, "");
   }
+  const ns = node_namespace(node);
+  if (!valid_attribute_name(ns, name)) {
+    return undefined;
+  }
+  if (
+    name === "xlink:href" &&
+    typeof node.removeAttributeNS === "function"
+  ) {
+    node.removeAttributeNS(XLINK_NS, "href");
+  }
   node.removeAttribute(name);
   return undefined;
 }
 
 export function set_style(node, name, value) {
-  if (name.charCodeAt(0) === 45 || name.indexOf("-") !== -1) {
+  if (!valid_style_name(name) || !node.style) {
+    return undefined;
+  }
+  if (
+    typeof node.style.setProperty === "function" &&
+    (name.charCodeAt(0) === 45 ||
+      name.indexOf("-") !== -1 ||
+      name === name.toLowerCase())
+  ) {
     node.style.setProperty(name, value);
   } else {
     node.style[name] = value;
@@ -431,7 +541,15 @@ export function set_style(node, name, value) {
 }
 
 export function remove_style(node, name) {
-  if (name.charCodeAt(0) === 45 || name.indexOf("-") !== -1) {
+  if (!valid_style_name(name) || !node.style) {
+    return undefined;
+  }
+  if (
+    typeof node.style.removeProperty === "function" &&
+    (name.charCodeAt(0) === 45 ||
+      name.indexOf("-") !== -1 ||
+      name === name.toLowerCase())
+  ) {
     node.style.removeProperty(name);
   } else {
     node.style[name] = "";
@@ -443,13 +561,17 @@ export function set_prop(node, name, propValue) {
   const raw = unwrapPropValue(propValue);
   if (
     typeof raw === "string" &&
-    isBlockedUrlAttr(name) &&
+    url_attribute(node_namespace(node), name) &&
     is_blocked_url(raw)
   ) {
     return undefined;
   }
   if (name === "open" && raw === MODAL_SENTINEL) {
-    if (node.tagName === "DIALOG" && !node.open && typeof node.showModal === "function") {
+    if (
+      node.tagName === "DIALOG" &&
+      !node.open &&
+      typeof node.showModal === "function"
+    ) {
       try {
         node.showModal();
       } catch (_) {
@@ -486,8 +608,18 @@ export function remove_prop(node, name) {
   if (node.__lui_ctrl) {
     node.__lui_ctrl.delete(name);
   }
+  if (node.__lui_prehydrate_dirty) {
+    node.__lui_prehydrate_dirty.delete(name);
+  }
+  if (node.__lui_prehydrate_baseline) {
+    node.__lui_prehydrate_baseline.delete(name);
+  }
   if (name === "open") {
-    if (node.tagName === "DIALOG" && node.open && typeof node.close === "function") {
+    if (
+      node.tagName === "DIALOG" &&
+      node.open &&
+      typeof node.close === "function"
+    ) {
       node.close();
     } else {
       node.open = false;
@@ -515,7 +647,7 @@ export function remove_prop(node, name) {
 }
 
 export function insert_before(parent, node, refOpt) {
-  const ref = refOpt instanceof Some ? refOpt[0] : null;
+  const ref = Option$isSome(refOpt) ? Option$Some$0(refOpt) : null;
   // Move path (node already has a parent): preserve focus / use moveBefore when available
   if (node.parentNode !== null) {
     if (
@@ -530,7 +662,9 @@ export function insert_before(parent, node, refOpt) {
         // Fallback to standard insertBefore
       }
     }
-    const doc = parent.ownerDocument || (typeof document !== "undefined" ? document : null);
+    const doc =
+      parent.ownerDocument ||
+      (typeof document !== "undefined" ? document : null);
     const active = doc ? doc.activeElement : null;
     const shouldRestoreFocus =
       active != null &&
@@ -539,7 +673,11 @@ export function insert_before(parent, node, refOpt) {
       typeof node.contains === "function" &&
       node.contains(active);
     parent.insertBefore(node, ref);
-    if (shouldRestoreFocus && doc.activeElement !== active && typeof active.focus === "function") {
+    if (
+      shouldRestoreFocus &&
+      doc.activeElement !== active &&
+      typeof active.focus === "function"
+    ) {
       try {
         active.focus({ preventScroll: true });
       } catch (_) {
@@ -559,7 +697,11 @@ export function append_child(parent, node) {
 
 export function remove_node(parent, node) {
   if (!node) return undefined;
-  if (node.tagName === "DIALOG" && node.open && typeof node.close === "function") {
+  if (
+    node.tagName === "DIALOG" &&
+    node.open &&
+    typeof node.close === "function"
+  ) {
     try {
       node.close();
     } catch (_) {
@@ -568,6 +710,7 @@ export function remove_node(parent, node) {
   }
   clearDirectListenersOnNode(null, node);
   node.__lui_ev = null;
+  node.__lui_ev_owner = null;
   if (parent && node.parentNode === parent) {
     parent.removeChild(node);
   } else if (node.parentNode) {
@@ -584,32 +727,32 @@ export function clear_children(parent) {
 
 export function first_child(node) {
   if (node && node.firstChild) {
-    return new Some(node.firstChild);
+    return Option$Some(node.firstChild);
   }
-  return NONE;
+  return Option$None();
 }
 
 export function next_sibling(node) {
   if (node && node.nextSibling) {
-    return new Some(node.nextSibling);
+    return Option$Some(node.nextSibling);
   }
-  return NONE;
+  return Option$None();
 }
 
 export function parent_node(node) {
   if (node && node.parentNode) {
-    return new Some(node.parentNode);
+    return Option$Some(node.parentNode);
   }
-  return NONE;
+  return Option$None();
 }
 
 export function node_type(node) {
-  if (!node) return OTHER_NODE;
+  if (!node) return NodeType$OtherNode();
   const t = node.nodeType;
-  if (t === 1) return ELEMENT_NODE;
-  if (t === 3) return TEXT_NODE;
-  if (t === 8) return COMMENT_NODE;
-  return OTHER_NODE;
+  if (t === 1) return NodeType$ElementNode();
+  if (t === 3) return NodeType$TextNode();
+  if (t === 8) return NodeType$CommentNode();
+  return NodeType$OtherNode();
 }
 
 export function tag_name(node) {
@@ -629,20 +772,285 @@ export function text_content(node) {
 }
 
 export function query_selector(selector) {
-  if (typeof document === "undefined") return NONE;
+  if (typeof document === "undefined") return Option$None();
   const el = document.querySelector(selector);
-  return el ? new Some(el) : NONE;
+  return el ? Option$Some(el) : Option$None();
 }
 
 export function get_element_by_id(id) {
-  if (typeof document === "undefined") return NONE;
+  if (typeof document === "undefined") return Option$None();
   const el = document.getElementById(id);
-  return el ? new Some(el) : NONE;
+  return el ? Option$Some(el) : Option$None();
 }
 
 export function get_document_body() {
-  if (typeof document === "undefined" || !document.body) return NONE;
-  return new Some(document.body);
+  if (typeof document === "undefined" || !document.body) return Option$None();
+  return Option$Some(document.body);
+}
+
+// =============================================================================
+// Browser Hydration Adoption Helpers (Stale Attr/Style Cleanup & Dirty Controls)
+// =============================================================================
+
+function collectSelectOptions(root, out) {
+  const kids = root && root.childNodes ? root.childNodes : null;
+  if (!kids) return;
+  for (let i = 0; i < kids.length; i++) {
+    const child = kids[i];
+    if (!child || child.nodeType !== 1) continue;
+    const t = tag_name(child).toLowerCase();
+    if (t === "option") {
+      out.push(child);
+    } else if (t === "optgroup") {
+      collectSelectOptions(child, out);
+    }
+  }
+}
+
+function recordPrehydrateDirty(node, propName, value) {
+  if (!node.__lui_prehydrate_dirty) {
+    node.__lui_prehydrate_dirty = new Map();
+  }
+  node.__lui_prehydrate_dirty.set(propName, value);
+}
+
+export function host_capture_dirty_control(_state, node, tag) {
+  if (!node || node.nodeType !== 1) return undefined;
+  const lowerTag = tag.toLowerCase();
+
+  if (lowerTag === "input") {
+    const inputType = String(
+      node.type ||
+        (typeof node.getAttribute === "function"
+          ? node.getAttribute("type")
+          : "") ||
+        "text",
+    ).toLowerCase();
+    if (inputType === "checkbox" || inputType === "radio") {
+      const defChecked =
+        "defaultChecked" in node
+          ? Boolean(node.defaultChecked)
+          : typeof node.hasAttribute === "function" &&
+            node.hasAttribute("checked");
+      const curChecked = Boolean(node.checked);
+      if (curChecked !== defChecked) {
+        recordPrehydrateDirty(node, "checked", curChecked);
+      }
+    } else {
+      const defVal =
+        "defaultValue" in node
+          ? String(node.defaultValue ?? "")
+          : String(
+              (typeof node.getAttribute === "function"
+                ? node.getAttribute("value")
+                : "") ?? "",
+            );
+      const curVal = String(node.value ?? "");
+      if (curVal !== defVal) {
+        recordPrehydrateDirty(node, "value", curVal);
+      }
+    }
+    return undefined;
+  }
+
+  if (lowerTag === "textarea") {
+    const defVal =
+      "defaultValue" in node
+        ? String(node.defaultValue ?? "")
+        : String(node.textContent ?? "");
+    const curVal = String(node.value ?? "");
+    if (curVal !== defVal) {
+      recordPrehydrateDirty(node, "value", curVal);
+    }
+    return undefined;
+  }
+
+  if (lowerTag === "option") {
+    const defSel =
+      "defaultSelected" in node
+        ? Boolean(node.defaultSelected)
+        : typeof node.hasAttribute === "function" &&
+          node.hasAttribute("selected");
+    const curSel = Boolean(node.selected);
+    if (curSel !== defSel) {
+      recordPrehydrateDirty(node, "selected", curSel);
+    }
+    return undefined;
+  }
+
+  if (lowerTag === "select") {
+    const opts = [];
+    if (node.options && typeof node.options.length === "number") {
+      for (let i = 0; i < node.options.length; i++) {
+        opts.push(node.options[i]);
+      }
+    } else {
+      collectSelectOptions(node, opts);
+    }
+    let anyOptionDirty = false;
+    let defaultVal = null;
+    for (let i = 0; i < opts.length; i++) {
+      const opt = opts[i];
+      const defSel =
+        "defaultSelected" in opt
+          ? Boolean(opt.defaultSelected)
+          : typeof opt.hasAttribute === "function" &&
+            opt.hasAttribute("selected");
+      const curSel = Boolean(opt.selected);
+      if (curSel !== defSel) {
+        anyOptionDirty = true;
+      }
+      if (defSel && defaultVal === null) {
+        defaultVal =
+          opt.value !== undefined
+            ? String(opt.value)
+            : typeof opt.getAttribute === "function" &&
+                opt.hasAttribute("value")
+              ? String(opt.getAttribute("value"))
+              : String(opt.textContent ?? "");
+      }
+    }
+    if (defaultVal === null && opts.length > 0) {
+      const first = opts[0];
+      defaultVal =
+        first.value !== undefined
+          ? String(first.value)
+          : typeof first.getAttribute === "function" &&
+              first.hasAttribute("value")
+            ? String(first.getAttribute("value"))
+            : String(first.textContent ?? "");
+    }
+    const curVal = String(node.value ?? "");
+    if (anyOptionDirty || (defaultVal !== null && curVal !== defaultVal)) {
+      recordPrehydrateDirty(node, "value", curVal);
+    }
+  }
+
+  return undefined;
+}
+
+export function host_reconcile_adopted_attrs(
+  node,
+  ns,
+  className,
+  attrsList,
+  stylesList,
+) {
+  if (!node || node.nodeType !== 1) return undefined;
+  const isSvg = Namespace$isSvg(ns);
+  const tName = tag_name(node);
+
+  // Preserve custom-element widget-owned attributes/styles on HTML custom elements.
+  if (!isSvg && tName.indexOf("-") !== -1) {
+    return undefined;
+  }
+
+  const desiredAttrs = new Set();
+  if (className !== "") {
+    desiredAttrs.add("class");
+  }
+
+  let curAttr = attrsList;
+  while (List$isNonEmpty(curAttr)) {
+    const a = List$NonEmpty$first(curAttr);
+    if (Attr$isAttribute(a)) {
+      const name = Attr$Attribute$name(a);
+      const val = Attr$Attribute$value(a);
+      if (name === "class") {
+        if (val !== "") desiredAttrs.add("class");
+      } else if (
+        valid_attribute_name(ns, name) &&
+        !(url_attribute(ns, name) && is_blocked_url(val))
+      ) {
+        desiredAttrs.add(isSvg ? name : name.toLowerCase());
+      }
+    } else if (Attr$isProperty(a)) {
+      const propName = Attr$Property$name(a);
+      const raw = unwrapPropValue(Attr$Property$value(a));
+      if (propName === "value") {
+        desiredAttrs.add("value");
+      } else if (propName === "checked" && Boolean(raw)) {
+        desiredAttrs.add("checked");
+      } else if (propName === "selected" && Boolean(raw)) {
+        desiredAttrs.add("selected");
+      } else if (propName === "open" && raw !== MODAL_SENTINEL && Boolean(raw)) {
+        desiredAttrs.add("open");
+      }
+    }
+    curAttr = List$NonEmpty$rest(curAttr);
+  }
+
+  const desiredStyles = new Set();
+  let curStyle = stylesList;
+  while (List$isNonEmpty(curStyle)) {
+    const pair = List$NonEmpty$first(curStyle);
+    const sName = pair[0];
+    if (valid_style_name(sName)) {
+      desiredStyles.add(sName.startsWith("--") ? sName : sName.toLowerCase());
+    }
+    curStyle = List$NonEmpty$rest(curStyle);
+  }
+  if (desiredStyles.size > 0) {
+    desiredAttrs.add("style");
+  }
+
+  if (node.attributes) {
+    const staleAttrs = [];
+    for (let i = 0; i < node.attributes.length; i++) {
+      const rawName = node.attributes[i].name;
+      const checkName = isSvg ? rawName : rawName.toLowerCase();
+      if (!desiredAttrs.has(checkName)) {
+        staleAttrs.push(rawName);
+      }
+    }
+    for (let i = 0; i < staleAttrs.length; i++) {
+      const rawName = staleAttrs[i];
+      if (
+        rawName === "xlink:href" &&
+        typeof node.removeAttributeNS === "function"
+      ) {
+        node.removeAttributeNS(XLINK_NS, "href");
+      }
+      node.removeAttribute(rawName);
+    }
+  }
+
+  if (desiredStyles.size > 0 && node.style) {
+    if (typeof node.style.length === "number" && node.style.length > 0) {
+      const staleStyles = [];
+      for (let i = 0; i < node.style.length; i++) {
+        const prop = node.style[i];
+        const key = prop.startsWith("--") ? prop : prop.toLowerCase();
+        if (!desiredStyles.has(key)) {
+          staleStyles.push(prop);
+        }
+      }
+      for (let i = 0; i < staleStyles.length; i++) {
+        node.style.removeProperty(staleStyles[i]);
+      }
+    } else if (
+      typeof node.getAttribute === "function" &&
+      node.hasAttribute("style")
+    ) {
+      const rawStyle = node.getAttribute("style") || "";
+      const decls = rawStyle.split(";");
+      for (let i = 0; i < decls.length; i++) {
+        const colon = decls[i].indexOf(":");
+        if (colon <= 0) continue;
+        const prop = decls[i].slice(0, colon).trim();
+        if (!prop) continue;
+        const key = prop.startsWith("--") ? prop : prop.toLowerCase();
+        if (
+          !desiredStyles.has(key) &&
+          typeof node.style.removeProperty === "function"
+        ) {
+          node.style.removeProperty(prop);
+        }
+      }
+    }
+  }
+
+  return undefined;
 }
 
 // =============================================================================
@@ -652,10 +1060,16 @@ export function get_document_body() {
 function applyPopoverState(node, shouldOpen) {
   try {
     const isOpen =
-      typeof node.matches === "function" ? node.matches(":popover-open") : false;
+      typeof node.matches === "function"
+        ? node.matches(":popover-open")
+        : false;
     if (shouldOpen && !isOpen && typeof node.showPopover === "function") {
       node.showPopover();
-    } else if (!shouldOpen && isOpen && typeof node.hidePopover === "function") {
+    } else if (
+      !shouldOpen &&
+      isOpen &&
+      typeof node.hidePopover === "function"
+    ) {
       node.hidePopover();
     }
   } catch (_) {
@@ -667,20 +1081,22 @@ function mapCaretPosition(prevVal, nextVal, prevPos) {
   if (prevPos == null) return nextVal.length;
   const oldLen = prevVal.length;
   const newLen = nextVal.length;
-  // Longest common prefix
   let prefix = 0;
   const minLen = oldLen < newLen ? oldLen : newLen;
-  while (prefix < minLen && prevVal.charCodeAt(prefix) === nextVal.charCodeAt(prefix)) {
+  while (
+    prefix < minLen &&
+    prevVal.charCodeAt(prefix) === nextVal.charCodeAt(prefix)
+  ) {
     prefix++;
   }
   if (prevPos <= prefix) {
     return prevPos;
   }
-  // Longest common suffix
   let suffix = 0;
   while (
     suffix < minLen - prefix &&
-    prevVal.charCodeAt(oldLen - 1 - suffix) === nextVal.charCodeAt(newLen - 1 - suffix)
+    prevVal.charCodeAt(oldLen - 1 - suffix) ===
+      nextVal.charCodeAt(newLen - 1 - suffix)
   ) {
     suffix++;
   }
@@ -696,7 +1112,8 @@ function writeControlledValue(node, nextVal) {
   const prevVal = String(node.value ?? "");
   if (prevVal === str) return;
 
-  const doc = node.ownerDocument || (typeof document !== "undefined" ? document : null);
+  const doc =
+    node.ownerDocument || (typeof document !== "undefined" ? document : null);
   const isFocused = doc && doc.activeElement === node;
   if (isFocused && typeof node.selectionStart === "number") {
     const start = node.selectionStart;
@@ -705,7 +1122,8 @@ function writeControlledValue(node, nextVal) {
     node.value = str;
     try {
       const nextStart = mapCaretPosition(prevVal, str, start);
-      const nextEnd = start === end ? nextStart : mapCaretPosition(prevVal, str, end);
+      const nextEnd =
+        start === end ? nextStart : mapCaretPosition(prevVal, str, end);
       node.setSelectionRange(nextStart, nextEnd, dir);
     } catch (_) {
       // Some input types (email/number/date) do not support setSelectionRange
@@ -733,7 +1151,12 @@ function scheduleControlledRestore(state, node) {
         return;
       }
       for (const target of state.pendingRestore) {
-        if (!target.isConnected || !target.__lui_ctrl || target.__lui_composing) {
+        if (
+          !target.isConnected ||
+          !target.__lui_ctrl ||
+          target.__lui_ctrl_owner !== state ||
+          target.__lui_composing
+        ) {
           continue;
         }
         const ctrl = target.__lui_ctrl;
@@ -763,20 +1186,24 @@ const queueMicro =
       };
 
 function ensureControlledListeners(state) {
-  if (state.controlledAttached || !state.container || typeof state.container.addEventListener !== "function") {
+  if (
+    state.controlledAttached ||
+    !state.container ||
+    typeof state.container.addEventListener !== "function"
+  ) {
     return;
   }
   state.controlledAttached = true;
 
   const onCompStart = (ev) => {
     const t = ev.target;
-    if (t && t.__lui_ctrl) {
+    if (t && t.__lui_ctrl && t.__lui_ctrl_owner === state) {
       t.__lui_composing = true;
     }
   };
   const onCompEnd = (ev) => {
     const t = ev.target;
-    if (t && t.__lui_ctrl) {
+    if (t && t.__lui_ctrl && t.__lui_ctrl_owner === state) {
       t.__lui_composing = false;
       if (t.__lui_ctrl.has("value")) {
         scheduleControlledRestore(state, t);
@@ -785,7 +1212,17 @@ function ensureControlledListeners(state) {
   };
   const onInputOrChange = (ev) => {
     const t = ev.target;
-    if (t && t.__lui_ctrl && !t.__lui_composing) {
+    if (t && t.__lui_ctrl && t.__lui_ctrl_owner === state && !t.__lui_composing) {
+      if (t.__lui_prehydrate_dirty) {
+        // Post-hydration user interaction yields back to standard controlled-input semantics.
+        if (t.__lui_prehydrate_baseline) {
+          for (const [k, baseline] of t.__lui_prehydrate_baseline.entries()) {
+            t.__lui_ctrl.set(k, baseline);
+          }
+          t.__lui_prehydrate_baseline.clear();
+        }
+        t.__lui_prehydrate_dirty.clear();
+      }
       scheduleControlledRestore(state, t);
     }
   };
@@ -804,114 +1241,72 @@ function ensureControlledListeners(state) {
 }
 
 // =============================================================================
-// Delegated Event Engine & Host Controller
+// Delegated Event Engine & Host Controller (Nested-Root Isolated)
 // =============================================================================
 
 function applyDragDropOptions(evType, domEvent, opts) {
   if (!opts || !domEvent || !domEvent.dataTransfer) return;
   const dt = domEvent.dataTransfer;
   if (evType === "dragstart") {
-    let cur = opts.drag_data;
-    while (cur instanceof NonEmpty) {
-      const pair = cur.head;
+    let cur = EventOptions$EventOptions$drag_data(opts);
+    while (List$isNonEmpty(cur)) {
+      const pair = List$NonEmpty$first(cur);
       try {
         dt.setData(pair[0], pair[1]);
       } catch (_) {
         // Ignore invalid drag type
       }
-      cur = cur.tail;
+      cur = List$NonEmpty$rest(cur);
     }
-    if (opts.effect_allowed) {
-      dt.effectAllowed = opts.effect_allowed;
+    const effectAllowed = EventOptions$EventOptions$effect_allowed(opts);
+    if (effectAllowed) {
+      dt.effectAllowed = effectAllowed;
     }
-  } else if (evType === "dragover" || evType === "dragenter" || evType === "drop") {
-    let cur = opts.drop_accepts;
-    if (cur instanceof NonEmpty) {
+  } else if (
+    evType === "dragover" ||
+    evType === "dragenter" ||
+    evType === "drop"
+  ) {
+    let cur = EventOptions$EventOptions$drop_accepts(opts);
+    if (List$isNonEmpty(cur)) {
       const types = dt.types ? Array.from(dt.types) : [];
       let accepted = false;
-      while (cur instanceof NonEmpty) {
-        const want = cur.head;
+      while (List$isNonEmpty(cur)) {
+        const want = List$NonEmpty$first(cur);
         if (want === "*" || types.includes(want)) {
           accepted = true;
           break;
         }
-        cur = cur.tail;
+        cur = List$NonEmpty$rest(cur);
       }
       if (accepted) {
         domEvent.preventDefault();
-        if (opts.drop_effect) {
-          dt.dropEffect = opts.drop_effect;
+        const dropEffect = EventOptions$EventOptions$drop_effect(opts);
+        if (dropEffect) {
+          dt.dropEffect = dropEffect;
         }
       }
     }
   }
 }
 
-function invokeNodeHandler(node, evType, domEvent) {
-  const evStore = node.__lui_ev;
-  if (!evStore) return false;
-
-  // Fast path A: HostEventRecord (from host.set_event_record)
-  if (typeof evStore.dispatch === "function") {
-    const optOpts = evStore.options_for(evType);
-    if (optOpts instanceof None) {
-      return false;
-    }
-    const opts = optOpts[0];
-    if (opts.prevent_default instanceof PreventAlways) {
-      domEvent.preventDefault();
-    }
-    applyDragDropOptions(evType, domEvent, opts);
-
-    const payload =
-      typeof evStore._isStatic === "function" && evStore._isStatic(evType)
-        ? EMPTY_PAYLOAD
-        : extract_event_payload(evType, domEvent, node);
-    const res = evStore.dispatch(evType, payload);
-    if (
-      res.prevent_default instanceof PreventAlways ||
-      (res.handled && res.prevent_default instanceof PreventOnHandled) ||
-      (evType === "submit" && res.handled)
-    ) {
-      domEvent.preventDefault();
-    }
-    if (
-      res.handled &&
-      res.capture_pointer &&
-      domEvent.pointerId != null &&
-      typeof node.setPointerCapture === "function"
-    ) {
-      try {
-        node.setPointerCapture(domEvent.pointerId);
-      } catch (_) {
-        // Ignore if pointer already released
-      }
-    }
-    return Boolean(res.handled);
-  }
-
-  // Path B: Map-based per-event entries (from host.set_event)
-  const entry = evStore[evType];
-  if (!entry) return false;
-
-  const opts = entry.options;
-  if (opts && opts.prevent_default instanceof PreventAlways) {
-    domEvent.preventDefault();
-  }
-  applyDragDropOptions(evType, domEvent, opts);
-
-  const payload = extract_event_payload(evType, domEvent, node);
-  const res = entry.handler(payload);
+function applyDispatchOutcome(node, evType, domEvent, res) {
+  const handled = Boolean(EventDispatchResult$EventDispatchResult$handled(res));
+  const preventDefault =
+    EventDispatchResult$EventDispatchResult$prevent_default(res);
+  const capturePointer = Boolean(
+    EventDispatchResult$EventDispatchResult$capture_pointer(res),
+  );
   if (
-    res.prevent_default instanceof PreventAlways ||
-    (res.handled && res.prevent_default instanceof PreventOnHandled) ||
-    (evType === "submit" && res.handled)
+    PreventDefault$isPreventAlways(preventDefault) ||
+    (handled && PreventDefault$isPreventOnHandled(preventDefault)) ||
+    (evType === "submit" && handled)
   ) {
     domEvent.preventDefault();
   }
   if (
-    res.handled &&
-    res.capture_pointer &&
+    handled &&
+    capturePointer &&
     domEvent.pointerId != null &&
     typeof node.setPointerCapture === "function"
   ) {
@@ -921,7 +1316,55 @@ function invokeNodeHandler(node, evType, domEvent) {
       // Ignore if pointer already released
     }
   }
-  return Boolean(res.handled);
+  return handled;
+}
+
+function invokeNodeHandler(state, node, evType, domEvent) {
+  if (node.__lui_ev_owner !== state) return false;
+  const evStore = node.__lui_ev;
+  if (!evStore) return false;
+
+  // Fast path A: Genuine Gleam HostEventRecord (from host.set_event_record)
+  if (node.__lui_ev_is_record === true) {
+    const optionsFor = HostEventRecord$HostEventRecord$options_for(evStore);
+    const optOpts = optionsFor(evType);
+    if (Option$isNone(optOpts)) {
+      return false;
+    }
+    const opts = Option$Some$0(optOpts);
+    if (
+      PreventDefault$isPreventAlways(
+        EventOptions$EventOptions$prevent_default(opts),
+      )
+    ) {
+      domEvent.preventDefault();
+    }
+    applyDragDropOptions(evType, domEvent, opts);
+
+    const payload = extract_event_payload(evType, domEvent, node);
+    const dispatch = HostEventRecord$HostEventRecord$dispatch(evStore);
+    const res = dispatch(evType, payload);
+    return applyDispatchOutcome(node, evType, domEvent, res);
+  }
+
+  // Path B: Map-based per-event entries (from host.set_event)
+  const entry = evStore[evType];
+  if (!entry) return false;
+
+  const opts = entry.options;
+  if (
+    opts &&
+    PreventDefault$isPreventAlways(
+      EventOptions$EventOptions$prevent_default(opts),
+    )
+  ) {
+    domEvent.preventDefault();
+  }
+  applyDragDropOptions(evType, domEvent, opts);
+
+  const payload = extract_event_payload(evType, domEvent, node);
+  const res = entry.handler(payload);
+  return applyDispatchOutcome(node, evType, domEvent, res);
 }
 
 function dispatchDelegatedEvent(state, evType, domEvent) {
@@ -933,12 +1376,16 @@ function dispatchDelegatedEvent(state, evType, domEvent) {
   }
 
   // Shadow DOM fallback only when target is a shadow host; avoids array allocation on hot path
-  if (target && target.shadowRoot && typeof domEvent.composedPath === "function") {
+  if (
+    target &&
+    target.shadowRoot &&
+    typeof domEvent.composedPath === "function"
+  ) {
     const path = domEvent.composedPath();
     for (let i = 0; i < path.length; i++) {
       const node = path[i];
-      if (node && node.__lui_ev) {
-        if (invokeNodeHandler(node, evType, domEvent)) {
+      if (node && node.__lui_ev && node.__lui_ev_owner === state) {
+        if (invokeNodeHandler(state, node, evType, domEvent)) {
           return;
         }
       }
@@ -947,11 +1394,11 @@ function dispatchDelegatedEvent(state, evType, domEvent) {
     return;
   }
 
-  // Zero-allocation walk from target up to container
+  // Zero-allocation walk from target up to container, ignoring nodes owned by nested roots.
   let cur = target;
   while (cur) {
-    if (cur.__lui_ev) {
-      if (invokeNodeHandler(cur, evType, domEvent)) {
+    if (cur.__lui_ev && cur.__lui_ev_owner === state) {
+      if (invokeNodeHandler(state, cur, evType, domEvent)) {
         return;
       }
     }
@@ -962,14 +1409,16 @@ function dispatchDelegatedEvent(state, evType, domEvent) {
 
 function ensureDelegated(state, evType) {
   if (state.listening.has(evType)) return;
-  if (!state.container || typeof state.container.addEventListener !== "function") {
+  if (
+    !state.container ||
+    typeof state.container.addEventListener !== "function"
+  ) {
     return;
   }
   state.listening.add(evType);
 
   let listener;
   if (evType === "pointermove") {
-    // Leading + trailing rAF coalescing for high-frequency pointermove
     listener = (domEvent) => {
       if (state.disposed) return;
       if (typeof globalThis.requestAnimationFrame !== "function") {
@@ -997,21 +1446,25 @@ function ensureDelegated(state, evType) {
   }
 
   state.delegatedListeners.set(evType, listener);
-  // Capture phase on container ensures even non-bubbling synthetic events and
-  // nested third-party elements dispatch cleanly in target-to-container order.
   state.container.addEventListener(evType, listener, true);
 }
 
 function attachDirectListener(state, node, evType) {
   let map = node.__lui_direct;
+  if (map && node.__lui_direct_owner && node.__lui_direct_owner !== state) {
+    clearDirectListenersOnNode(node.__lui_direct_owner, node);
+    map = null;
+  }
   if (!map) {
     map = new Map();
     node.__lui_direct = map;
+    node.__lui_direct_owner = state;
   }
   if (map.has(evType)) return;
   const listener = (domEvent) => {
     if (state && state.disposed) return;
-    invokeNodeHandler(node, evType, domEvent);
+    if (node.__lui_ev_owner !== state) return;
+    invokeNodeHandler(state, node, evType, domEvent);
   };
   map.set(evType, listener);
   node.addEventListener(evType, listener, false);
@@ -1029,6 +1482,7 @@ function detachDirectListener(state, node, evType) {
     map.delete(evType);
     if (map.size === 0) {
       node.__lui_direct = null;
+      node.__lui_direct_owner = null;
       if (state) state.directNodes.delete(node);
     }
   }
@@ -1038,12 +1492,14 @@ function clearDirectListenersOnNode(state, node) {
   if (!node) return;
   const map = node.__lui_direct;
   if (map) {
+    const owner = state || node.__lui_direct_owner || null;
     for (const [evType, listener] of map.entries()) {
       node.removeEventListener(evType, listener, false);
     }
     map.clear();
     node.__lui_direct = null;
-    if (state) state.directNodes.delete(node);
+    node.__lui_direct_owner = null;
+    if (owner) owner.directNodes.delete(node);
   }
 }
 
@@ -1129,7 +1585,7 @@ function releaseHeadBaseline() {
   }
 }
 
-export function apply_document_head(head) {
+function applyDocumentHeadImpl(head, adoptExistingSsrClasses) {
   if (typeof document === "undefined" || !head) return undefined;
   if (headBaseline === null) {
     const htmlEl = document.documentElement;
@@ -1141,33 +1597,43 @@ export function apply_document_head(head) {
   }
 
   // Title
-  if (head.title instanceof Some) {
-    if (document.title !== head.title[0]) {
-      document.title = head.title[0];
+  const titleOpt = ResolvedHead$ResolvedHead$title(head);
+  if (Option$isSome(titleOpt)) {
+    const nextTitle = Option$Some$0(titleOpt);
+    if (document.title !== nextTitle) {
+      document.title = nextTitle;
     }
   } else if (headBaseline && document.title !== headBaseline.title) {
     document.title = headBaseline.title;
   }
 
-  // html lang & dir
+  // html lang, dir, classes & data-*
   const htmlEl = document.documentElement;
   if (htmlEl) {
-    if (head.lang instanceof Some) {
-      htmlEl.setAttribute("lang", head.lang[0]);
+    const langOpt = ResolvedHead$ResolvedHead$lang(head);
+    if (Option$isSome(langOpt)) {
+      htmlEl.setAttribute("lang", Option$Some$0(langOpt));
     } else if (headBaseline) {
       if (headBaseline.lang === null) htmlEl.removeAttribute("lang");
       else htmlEl.setAttribute("lang", headBaseline.lang);
     }
 
-    if (head.dir instanceof Some) {
-      htmlEl.setAttribute("dir", head.dir[0] instanceof Ltr ? "ltr" : "rtl");
+    const dirOpt = ResolvedHead$ResolvedHead$dir(head);
+    if (Option$isSome(dirOpt)) {
+      htmlEl.setAttribute(
+        "dir",
+        Direction$isLtr(Option$Some$0(dirOpt)) ? "ltr" : "rtl",
+      );
     } else if (headBaseline) {
       if (headBaseline.dir === null) htmlEl.removeAttribute("dir");
       else htmlEl.setAttribute("dir", headBaseline.dir);
     }
 
-    // html classes
-    const nextHtmlClasses = new Set(listToArray(head.html_classes));
+    // html classes: only mark classes as managed when lui added them (or adopted
+    // from initial SSR head on a hydrating host), preserving pre-existing shell classes.
+    const nextHtmlClasses = new Set(
+      listToArray(ResolvedHead$ResolvedHead$html_classes(head)),
+    );
     for (const cls of managedHtmlClasses) {
       if (!nextHtmlClasses.has(cls)) {
         htmlEl.classList.remove(cls);
@@ -1175,14 +1641,23 @@ export function apply_document_head(head) {
       }
     }
     for (const cls of nextHtmlClasses) {
+      if (!cls) continue;
       if (!htmlEl.classList.contains(cls)) {
         htmlEl.classList.add(cls);
+        managedHtmlClasses.add(cls);
+      } else if (adoptExistingSsrClasses) {
+        managedHtmlClasses.add(cls);
       }
-      managedHtmlClasses.add(cls);
     }
 
     // html data-*
-    const nextHtmlData = new Map(listToArray(head.html_data));
+    const rawHtmlData = listToArray(ResolvedHead$ResolvedHead$html_data(head));
+    const nextHtmlData = new Map();
+    for (let i = 0; i < rawHtmlData.length; i++) {
+      const [k, v] = rawHtmlData[i];
+      if (!valid_data_attribute(k)) continue;
+      nextHtmlData.set(k.toLowerCase(), v);
+    }
     for (const [k, prev] of managedHtmlData.entries()) {
       if (!nextHtmlData.has(k)) {
         if (prev === null) htmlEl.removeAttribute(k);
@@ -1191,7 +1666,6 @@ export function apply_document_head(head) {
       }
     }
     for (const [k, v] of nextHtmlData.entries()) {
-      if (k === "data-eui" || !k.startsWith("data-")) continue;
       if (!managedHtmlData.has(k)) {
         managedHtmlData.set(k, htmlEl.getAttribute(k));
       }
@@ -1202,7 +1676,9 @@ export function apply_document_head(head) {
   // body classes & data-*
   const bodyEl = document.body;
   if (bodyEl) {
-    const nextBodyClasses = new Set(listToArray(head.body_classes));
+    const nextBodyClasses = new Set(
+      listToArray(ResolvedHead$ResolvedHead$body_classes(head)),
+    );
     for (const cls of managedBodyClasses) {
       if (!nextBodyClasses.has(cls)) {
         bodyEl.classList.remove(cls);
@@ -1210,13 +1686,22 @@ export function apply_document_head(head) {
       }
     }
     for (const cls of nextBodyClasses) {
+      if (!cls) continue;
       if (!bodyEl.classList.contains(cls)) {
         bodyEl.classList.add(cls);
+        managedBodyClasses.add(cls);
+      } else if (adoptExistingSsrClasses) {
+        managedBodyClasses.add(cls);
       }
-      managedBodyClasses.add(cls);
     }
 
-    const nextBodyData = new Map(listToArray(head.body_data));
+    const rawBodyData = listToArray(ResolvedHead$ResolvedHead$body_data(head));
+    const nextBodyData = new Map();
+    for (let i = 0; i < rawBodyData.length; i++) {
+      const [k, v] = rawBodyData[i];
+      if (!valid_data_attribute(k)) continue;
+      nextBodyData.set(k.toLowerCase(), v);
+    }
     for (const [k, prev] of managedBodyData.entries()) {
       if (!nextBodyData.has(k)) {
         if (prev === null) bodyEl.removeAttribute(k);
@@ -1225,7 +1710,6 @@ export function apply_document_head(head) {
       }
     }
     for (const [k, v] of nextBodyData.entries()) {
-      if (k === "data-eui" || !k.startsWith("data-")) continue;
       if (!managedBodyData.has(k)) {
         managedBodyData.set(k, bodyEl.getAttribute(k));
       }
@@ -1246,53 +1730,66 @@ export function apply_document_head(head) {
   const seenIds = new Set();
 
   // Metas
-  const metas = listToArray(head.metas);
+  const metas = listToArray(ResolvedHead$ResolvedHead$metas(head));
   for (let i = 0; i < metas.length; i++) {
     const m = metas[i];
-    seenIds.add(m.identity);
-    let el = existingById.get(m.identity);
+    const mIdentity = MetaTag$MetaTag$identity(m);
+    const mName = MetaTag$MetaTag$name(m);
+    const mProperty = MetaTag$MetaTag$property(m);
+    const mContent = MetaTag$MetaTag$content(m);
+    seenIds.add(mIdentity);
+    let el = existingById.get(mIdentity);
     if (!el || el.tagName !== "META") {
       if (el) el.remove();
       el = document.createElement("meta");
-      el.setAttribute("data-eui", m.identity);
+      el.setAttribute("data-eui", mIdentity);
       headEl.appendChild(el);
     }
-    if (m.name instanceof Some) el.setAttribute("name", m.name[0]);
+    if (Option$isSome(mName)) el.setAttribute("name", Option$Some$0(mName));
     else el.removeAttribute("name");
-    if (m.property instanceof Some) el.setAttribute("property", m.property[0]);
+    if (Option$isSome(mProperty))
+      el.setAttribute("property", Option$Some$0(mProperty));
     else el.removeAttribute("property");
-    el.setAttribute("content", m.content);
+    el.setAttribute("content", mContent);
   }
 
   // Links
-  const links = listToArray(head.links);
+  const links = listToArray(ResolvedHead$ResolvedHead$links(head));
+  const htmlNs = Namespace$Html();
   for (let i = 0; i < links.length; i++) {
     const l = links[i];
-    if (is_blocked_url(l.href)) continue;
-    seenIds.add(l.identity);
-    let el = existingById.get(l.identity);
+    const lHref = LinkTag$LinkTag$href(l);
+    if (is_blocked_url(lHref)) continue;
+    const lIdentity = LinkTag$LinkTag$identity(l);
+    const lRel = LinkTag$LinkTag$rel(l);
+    seenIds.add(lIdentity);
+    let el = existingById.get(lIdentity);
     if (!el || el.tagName !== "LINK") {
       if (el) el.remove();
       el = document.createElement("link");
-      el.setAttribute("data-eui", l.identity);
+      el.setAttribute("data-eui", lIdentity);
       headEl.appendChild(el);
     }
-    el.setAttribute("rel", l.rel);
-    el.setAttribute("href", l.href);
-    const attrs = listToArray(l.attrs);
+    el.setAttribute("rel", lRel);
+    el.setAttribute("href", lHref);
+    const attrs = listToArray(LinkTag$LinkTag$attrs(l));
     const nextAttrNames = new Set(["rel", "href", "data-eui"]);
     for (let j = 0; j < attrs.length; j++) {
       const [k, v] = attrs[j];
-      if (k === "data-eui") continue;
-      if (isBlockedUrlAttr(k) && is_blocked_url(v)) continue;
-      nextAttrNames.add(k);
+      const lowerK = k.toLowerCase();
+      if (lowerK === "rel" || lowerK === "href" || lowerK === "data-eui") {
+        continue;
+      }
+      if (!valid_attribute_name(htmlNs, k)) continue;
+      if (url_attribute(htmlNs, k) && is_blocked_url(v)) continue;
+      nextAttrNames.add(lowerK);
       el.setAttribute(k, v);
     }
     if (el.attributes) {
       const existingNames = [];
       for (let j = 0; j < el.attributes.length; j++) {
         const attrName = el.attributes[j].name;
-        if (!nextAttrNames.has(attrName)) {
+        if (!nextAttrNames.has(attrName.toLowerCase())) {
           existingNames.push(attrName);
         }
       }
@@ -1303,20 +1800,22 @@ export function apply_document_head(head) {
   }
 
   // JSON-LD scripts
-  const jsonLds = listToArray(head.json_lds);
+  const jsonLds = listToArray(ResolvedHead$ResolvedHead$json_lds(head));
   for (let i = 0; i < jsonLds.length; i++) {
     const j = jsonLds[i];
-    seenIds.add(j.identity);
-    let el = existingById.get(j.identity);
+    const jIdentity = JsonLdTag$JsonLdTag$identity(j);
+    const jJson = JsonLdTag$JsonLdTag$json(j);
+    seenIds.add(jIdentity);
+    let el = existingById.get(jIdentity);
     if (!el || el.tagName !== "SCRIPT") {
       if (el) el.remove();
       el = document.createElement("script");
       el.setAttribute("type", "application/ld+json");
-      el.setAttribute("data-eui", j.identity);
+      el.setAttribute("data-eui", jIdentity);
       headEl.appendChild(el);
     }
-    if (el.textContent !== j.json) {
-      el.textContent = j.json;
+    if (el.textContent !== jJson) {
+      el.textContent = jJson;
     }
   }
 
@@ -1330,6 +1829,18 @@ export function apply_document_head(head) {
   return undefined;
 }
 
+export function apply_document_head(head) {
+  return applyDocumentHeadImpl(head, false);
+}
+
+export function apply_document_head_for_host(state, head) {
+  const adoptSsr = Boolean(state && state.hydrating && !state.headApplied);
+  if (state) {
+    state.headApplied = true;
+  }
+  return applyDocumentHeadImpl(head, adoptSsr);
+}
+
 // =============================================================================
 // BrowserHost State Lifecycle API (called from lui/html/browser_host.gleam)
 // =============================================================================
@@ -1339,6 +1850,8 @@ export function create_host_state(container) {
   if (headRetainHook !== undefined) headRetainHook();
   return {
     container,
+    hydrating: false,
+    headApplied: false,
     listening: new Set(),
     delegatedListeners: new Map(),
     directNodes: new Set(),
@@ -1354,11 +1867,18 @@ export function create_host_state(container) {
   };
 }
 
+export function set_host_hydrating(state) {
+  if (state) {
+    state.hydrating = true;
+  }
+  return undefined;
+}
+
 export function host_set_prop(state, node, name, propValue) {
   const raw = unwrapPropValue(propValue);
   if (
     typeof raw === "string" &&
-    isBlockedUrlAttr(name) &&
+    url_attribute(node_namespace(node), name) &&
     is_blocked_url(raw)
   ) {
     return undefined;
@@ -1369,6 +1889,31 @@ export function host_set_prop(state, node, name, propValue) {
     if (!node.__lui_ctrl) {
       node.__lui_ctrl = new Map();
     }
+    node.__lui_ctrl_owner = state;
+
+    if (
+      node.__lui_prehydrate_dirty &&
+      node.__lui_prehydrate_dirty.has(name)
+    ) {
+      if (!node.__lui_prehydrate_baseline) {
+        node.__lui_prehydrate_baseline = new Map();
+      }
+      if (!node.__lui_prehydrate_baseline.has(name)) {
+        // First hydration write: record SSR baseline and preserve user's dirty edit.
+        node.__lui_prehydrate_baseline.set(name, raw);
+        const dirtyVal = node.__lui_prehydrate_dirty.get(name);
+        node.__lui_ctrl.set(name, dirtyVal);
+        return undefined;
+      }
+      const baseline = node.__lui_prehydrate_baseline.get(name);
+      if (Object.is(raw, baseline)) {
+        return undefined;
+      }
+      // Explicit subsequent model update: yield to the model and clear dirty preservation.
+      node.__lui_prehydrate_dirty.delete(name);
+      node.__lui_prehydrate_baseline.delete(name);
+    }
+
     node.__lui_ctrl.set(name, raw);
 
     if (name === "value") {
@@ -1385,10 +1930,18 @@ export function host_set_prop(state, node, name, propValue) {
     if (name === "open") {
       if (node.tagName === "DIALOG") {
         if (raw === MODAL_SENTINEL) {
-          state.pendingTopLayer.set(node, { kind: "dialog", modal: true, open: true });
+          state.pendingTopLayer.set(node, {
+            kind: "dialog",
+            modal: true,
+            open: true,
+          });
           state.openDialogs.add(node);
         } else if (Boolean(raw)) {
-          state.pendingTopLayer.set(node, { kind: "dialog", modal: false, open: true });
+          state.pendingTopLayer.set(node, {
+            kind: "dialog",
+            modal: false,
+            open: true,
+          });
           state.openDialogs.add(node);
         } else {
           state.pendingTopLayer.delete(node);
@@ -1406,7 +1959,10 @@ export function host_set_prop(state, node, name, propValue) {
       return undefined;
     }
     if (name === "popoverOpen") {
-      state.pendingTopLayer.set(node, { kind: "popover", open: Boolean(raw) });
+      state.pendingTopLayer.set(node, {
+        kind: "popover",
+        open: Boolean(raw),
+      });
       return undefined;
     }
   }
@@ -1427,23 +1983,31 @@ export function host_remove_prop(state, node, name) {
 
 export function host_set_event(state, node, evType, options, handler) {
   let evStore = node.__lui_ev;
-  if (!evStore || typeof evStore.dispatch === "function") {
+  if (
+    !evStore ||
+    node.__lui_ev_is_record === true ||
+    node.__lui_ev_owner !== state
+  ) {
     evStore = Object.create(null);
     node.__lui_ev = evStore;
+    node.__lui_ev_is_record = false;
+    node.__lui_ev_owner = state;
   }
   evStore[evType] = { options, handler };
   if (NON_BUBBLING_EVENTS.has(evType)) {
     attachDirectListener(state, node, evType);
-  } else {
+  } else if (!state.listening.has(evType)) {
     ensureDelegated(state, evType);
   }
   return undefined;
 }
 
 export function host_remove_event(state, node, evType) {
-  const evStore = node.__lui_ev;
-  if (evStore && typeof evStore.dispatch !== "function") {
-    delete evStore[evType];
+  if (node.__lui_ev_owner === state) {
+    const evStore = node.__lui_ev;
+    if (evStore && node.__lui_ev_is_record !== true) {
+      delete evStore[evType];
+    }
   }
   if (NON_BUBBLING_EVENTS.has(evType)) {
     detachDirectListener(state, node, evType);
@@ -1453,24 +2017,34 @@ export function host_remove_event(state, node, evType) {
 
 export function host_clear_events(state, node) {
   if (!node) return undefined;
-  node.__lui_ev = null;
+  if (node.__lui_ev_owner === state || state === null) {
+    node.__lui_ev = null;
+    node.__lui_ev_is_record = false;
+    node.__lui_ev_owner = null;
+  }
   clearDirectListenersOnNode(state, node);
   return undefined;
 }
 
 export function host_set_event_record(state, node, optRecord, _isFirst) {
-  if (optRecord instanceof None) {
-    node.__lui_ev = null;
+  if (Option$isNone(optRecord)) {
+    if (node.__lui_ev_owner === state) {
+      node.__lui_ev = null;
+      node.__lui_ev_is_record = false;
+      node.__lui_ev_owner = null;
+    }
     clearDirectListenersOnNode(state, node);
     return undefined;
   }
-  const rec = optRecord[0];
+  const rec = Option$Some$0(optRecord);
   node.__lui_ev = rec;
+  node.__lui_ev_is_record = true;
+  node.__lui_ev_owner = state;
 
-  let cur = rec.event_names;
+  let cur = HostEventRecord$HostEventRecord$event_names(rec);
   let directNeeded = null;
-  while (cur instanceof NonEmpty) {
-    const evType = cur.head;
+  while (List$isNonEmpty(cur)) {
+    const evType = List$NonEmpty$first(cur);
     if (NON_BUBBLING_EVENTS.has(evType)) {
       if (directNeeded === null) directNeeded = new Set();
       directNeeded.add(evType);
@@ -1478,10 +2052,10 @@ export function host_set_event_record(state, node, optRecord, _isFirst) {
     } else if (!state.listening.has(evType)) {
       ensureDelegated(state, evType);
     }
-    cur = cur.tail;
+    cur = List$NonEmpty$rest(cur);
   }
 
-  // Clean up any previously attached direct listener that is no longer in event_names
+  // Clean up any previously attached direct listener no longer present in event_names
   const existingDirect = node.__lui_direct;
   if (existingDirect) {
     for (const evType of Array.from(existingDirect.keys())) {
@@ -1495,33 +2069,29 @@ export function host_set_event_record(state, node, optRecord, _isFirst) {
 
 export function host_remove_node(state, parent, node) {
   if (!node) return undefined;
-  if (state.openDialogs.size > 0) {
-    for (const dlg of Array.from(state.openDialogs)) {
-      if (dlg === node || (typeof node.contains === "function" && node.contains(dlg))) {
-        if (dlg.open && typeof dlg.close === "function") {
-          try {
-            dlg.close();
-          } catch (_) {
-            // Ignore
-          }
-        }
-        state.openDialogs.delete(dlg);
-        state.pendingTopLayer.delete(dlg);
+  // O(1) direct per-node cleanup (subtree direct listeners & open dialogs are released via kernel.release_node)
+  if (state.openDialogs.has(node)) {
+    if (node.open && typeof node.close === "function") {
+      try {
+        node.close();
+      } catch (_) {
+        // Ignore already closed
       }
     }
+    state.openDialogs.delete(node);
+    state.pendingTopLayer.delete(node);
   }
-  if (state.directNodes.size > 0) {
-    if (node.__lui_direct) {
-      clearDirectListenersOnNode(state, node);
-    }
-    for (const dn of Array.from(state.directNodes)) {
-      if (dn === node || (typeof node.contains === "function" && node.contains(dn))) {
-        clearDirectListenersOnNode(state, dn);
-        dn.__lui_ev = null;
-      }
-    }
+  if (node.__lui_direct) {
+    clearDirectListenersOnNode(state, node);
   }
-  node.__lui_ev = null;
+  if (node.__lui_ev_owner === state) {
+    node.__lui_ev = null;
+    node.__lui_ev_is_record = false;
+    node.__lui_ev_owner = null;
+  }
+  if (state.pendingRestore.size > 0) {
+    state.pendingRestore.delete(node);
+  }
   if (parent && node.parentNode === parent) {
     parent.removeChild(node);
   } else if (node.parentNode) {
@@ -1532,9 +2102,9 @@ export function host_remove_node(state, parent, node) {
 
 export function host_clear_children(state, parent) {
   if (!parent) return undefined;
-  if (state.openDialogs.size > 0) {
-    for (const dlg of Array.from(state.openDialogs)) {
-      if (typeof parent.contains === "function" && parent.contains(dlg)) {
+  if (parent === state.container) {
+    if (state.openDialogs.size > 0) {
+      for (const dlg of state.openDialogs) {
         if (dlg.open && typeof dlg.close === "function") {
           try {
             dlg.close();
@@ -1542,18 +2112,30 @@ export function host_clear_children(state, parent) {
             // Ignore
           }
         }
-        state.openDialogs.delete(dlg);
-        state.pendingTopLayer.delete(dlg);
       }
+      state.openDialogs.clear();
+      state.pendingTopLayer.clear();
     }
-  }
-  if (state.directNodes.size > 0) {
-    for (const dn of Array.from(state.directNodes)) {
-      if (typeof parent.contains === "function" && parent.contains(dn)) {
-        clearDirectListenersOnNode(state, dn);
-        dn.__lui_ev = null;
+    if (state.directNodes.size > 0) {
+      for (const dn of state.directNodes) {
+        const map = dn.__lui_direct;
+        if (map) {
+          for (const [evType, listener] of map.entries()) {
+            dn.removeEventListener(evType, listener, false);
+          }
+          map.clear();
+          dn.__lui_direct = null;
+          dn.__lui_direct_owner = null;
+        }
+        if (dn.__lui_ev_owner === state) {
+          dn.__lui_ev = null;
+          dn.__lui_ev_is_record = false;
+          dn.__lui_ev_owner = null;
+        }
       }
+      state.directNodes.clear();
     }
+    state.pendingRestore.clear();
   }
   parent.textContent = "";
   return undefined;
@@ -1564,7 +2146,6 @@ export function host_commit(state) {
   const scrollX = typeof window !== "undefined" ? window.scrollX || 0 : 0;
   const scrollY = typeof window !== "undefined" ? window.scrollY || 0 : 0;
 
-  // Sort pending top-layer ops in DOM document order
   const entries = Array.from(state.pendingTopLayer.entries());
   state.pendingTopLayer.clear();
   if (entries.length > 1) {
@@ -1583,7 +2164,11 @@ export function host_commit(state) {
     if (!node.isConnected) continue;
     if (op.kind === "dialog") {
       if (op.modal) {
-        if (node.open && typeof node.matches === "function" && !node.matches(":modal")) {
+        if (
+          node.open &&
+          typeof node.matches === "function" &&
+          !node.matches(":modal")
+        ) {
           if (typeof node.close === "function") node.close();
         }
         if (!node.open && typeof node.showModal === "function") {
@@ -1633,7 +2218,10 @@ export function host_dispose(state) {
     state.queuedPointerMove = null;
   }
 
-  if (state.container && typeof state.container.removeEventListener === "function") {
+  if (
+    state.container &&
+    typeof state.container.removeEventListener === "function"
+  ) {
     for (const [evType, listener] of state.delegatedListeners.entries()) {
       state.container.removeEventListener(evType, listener, true);
     }
@@ -1641,13 +2229,25 @@ export function host_dispose(state) {
   state.delegatedListeners.clear();
   state.listening.clear();
 
-  for (const node of Array.from(state.directNodes)) {
-    clearDirectListenersOnNode(state, node);
-    node.__lui_ev = null;
+  for (const node of state.directNodes) {
+    const map = node.__lui_direct;
+    if (map) {
+      for (const [evType, listener] of map.entries()) {
+        node.removeEventListener(evType, listener, false);
+      }
+      map.clear();
+      node.__lui_direct = null;
+      node.__lui_direct_owner = null;
+    }
+    if (node.__lui_ev_owner === state) {
+      node.__lui_ev = null;
+      node.__lui_ev_is_record = false;
+      node.__lui_ev_owner = null;
+    }
   }
   state.directNodes.clear();
 
-  for (const dlg of Array.from(state.openDialogs)) {
+  for (const dlg of state.openDialogs) {
     if (dlg.open && typeof dlg.close === "function") {
       try {
         dlg.close();
@@ -1675,7 +2275,10 @@ export function host_dispose(state) {
 // =============================================================================
 
 export function on_document_event(eventName, callback) {
-  if (typeof document === "undefined" || typeof document.addEventListener !== "function") {
+  if (
+    typeof document === "undefined" ||
+    typeof document.addEventListener !== "function"
+  ) {
     return () => undefined;
   }
   const listener = (ev) => {
@@ -1689,7 +2292,10 @@ export function on_document_event(eventName, callback) {
 }
 
 export function on_window_event(eventName, callback) {
-  if (typeof window === "undefined" || typeof window.addEventListener !== "function") {
+  if (
+    typeof window === "undefined" ||
+    typeof window.addEventListener !== "function"
+  ) {
     return () => undefined;
   }
   const listener = (ev) => {
@@ -1738,6 +2344,7 @@ export function on_animation_frame(callback) {
   };
 }
 
+// Legacy history exports preserved unchanged for unowned `src/lui/html/subscription.gleam`
 export function get_pathname() {
   if (typeof window === "undefined" || !window.location) return "/";
   return String(window.location.pathname || "/");
@@ -1749,26 +2356,39 @@ export function get_search() {
 }
 
 export function push_state(url) {
-  if (typeof window !== "undefined" && window.history && typeof window.history.pushState === "function") {
+  if (
+    typeof window !== "undefined" &&
+    window.history &&
+    typeof window.history.pushState === "function"
+  ) {
     window.history.pushState(null, "", url);
   }
   return undefined;
 }
 
 export function replace_state(url) {
-  if (typeof window !== "undefined" && window.history && typeof window.history.replaceState === "function") {
+  if (
+    typeof window !== "undefined" &&
+    window.history &&
+    typeof window.history.replaceState === "function"
+  ) {
     window.history.replaceState(null, "", url);
   }
   return undefined;
 }
 
 export function on_popstate(callback) {
-  if (typeof window === "undefined" || typeof window.addEventListener !== "function") {
+  if (
+    typeof window === "undefined" ||
+    typeof window.addEventListener !== "function"
+  ) {
     return () => undefined;
   }
   const listener = () => {
     const loc = window.location;
-    const url = loc ? String(loc.pathname || "/") + String(loc.search || "") : "/";
+    const url = loc
+      ? String(loc.pathname || "/") + String(loc.search || "")
+      : "/";
     callback(url);
   };
   window.addEventListener("popstate", listener, false);
@@ -1778,107 +2398,289 @@ export function on_popstate(callback) {
   };
 }
 
+// --- Native Versioned Browser History API (Seam 2 for lui/router) ---
+
+const LUI_HISTORY_KEY = "__lui_history";
+const LUI_HISTORY_VERSION = 1;
+let historySeqCounter = 0;
+let activeHistoryLineage = null;
+let activeHistoryKey = null;
+let activeHistoryIndex = 0;
+
+function makeHistoryToken(prefix) {
+  historySeqCounter += 1;
+  if (
+    typeof globalThis.crypto !== "undefined" &&
+    typeof globalThis.crypto.randomUUID === "function"
+  ) {
+    return prefix + "_" + globalThis.crypto.randomUUID();
+  }
+  const rand = Math.random().toString(36).slice(2, 10);
+  return (
+    prefix +
+    "_" +
+    Date.now().toString(36) +
+    "_" +
+    historySeqCounter.toString(36) +
+    "_" +
+    rand
+  );
+}
+
+function currentFullHistoryUrl() {
+  const loc = window.location;
+  const pathname =
+    typeof loc.pathname === "string" && loc.pathname.length > 0
+      ? loc.pathname
+      : "/";
+  const search = typeof loc.search === "string" ? loc.search : "";
+  const hash = typeof loc.hash === "string" ? loc.hash : "";
+  return pathname + search + hash;
+}
+
+function readHistoryStamp(rawState) {
+  if (
+    rawState === null ||
+    rawState === undefined ||
+    typeof rawState !== "object" ||
+    Array.isArray(rawState)
+  ) {
+    return null;
+  }
+  const meta = rawState[LUI_HISTORY_KEY];
+  if (
+    !meta ||
+    typeof meta !== "object" ||
+    Array.isArray(meta) ||
+    meta.v !== LUI_HISTORY_VERSION ||
+    typeof meta.lineage !== "string" ||
+    meta.lineage.length === 0 ||
+    typeof meta.key !== "string" ||
+    meta.key.length === 0 ||
+    typeof meta.index !== "number" ||
+    !Number.isSafeInteger(meta.index)
+  ) {
+    return null;
+  }
+  return [meta.lineage, meta.key, meta.index];
+}
+
+function isAugmentablePlainState(rawState) {
+  if (rawState === null || rawState === undefined) return true;
+  if (typeof rawState !== "object" || Array.isArray(rawState)) return false;
+  const proto = Object.getPrototypeOf(rawState);
+  return proto === Object.prototype || proto === null;
+}
+
+function buildStampedState(existingState, lineage, key, index) {
+  const meta = {
+    v: LUI_HISTORY_VERSION,
+    lineage,
+    key,
+    index,
+  };
+  if (existingState === null || existingState === undefined) {
+    return { [LUI_HISTORY_KEY]: meta };
+  }
+  if (!isAugmentablePlainState(existingState)) {
+    return null;
+  }
+  return Object.assign({}, existingState, { [LUI_HISTORY_KEY]: meta });
+}
+
+export function history_open() {
+  if (
+    typeof window === "undefined" ||
+    !window.location ||
+    !window.history ||
+    typeof window.history.replaceState !== "function"
+  ) {
+    return Result$Error("Browser history API unavailable");
+  }
+  try {
+    const existingState = window.history.state;
+    const existingStamp = readHistoryStamp(existingState);
+    if (existingStamp !== null) {
+      activeHistoryLineage = existingStamp[0];
+      activeHistoryKey = existingStamp[1];
+      activeHistoryIndex = existingStamp[2];
+      return Result$Ok([currentFullHistoryUrl(), existingStamp]);
+    }
+    const lineage = makeHistoryToken("lin");
+    const key = makeHistoryToken("ent");
+    const index = 0;
+    const nextState = buildStampedState(existingState, lineage, key, index);
+    if (nextState === null) {
+      return Result$Error(
+        "Cannot augment non-plain foreign history.state without clobbering it",
+      );
+    }
+    const url = currentFullHistoryUrl();
+    window.history.replaceState(nextState, "", url);
+    activeHistoryLineage = lineage;
+    activeHistoryKey = key;
+    activeHistoryIndex = index;
+    return Result$Ok([currentFullHistoryUrl(), [lineage, key, index]]);
+  } catch (err) {
+    return Result$Error(formatError(err));
+  }
+}
+
+export function history_current() {
+  if (
+    typeof window === "undefined" ||
+    !window.location ||
+    !window.history
+  ) {
+    return Result$Error("Browser history API unavailable");
+  }
+  try {
+    const stamp = readHistoryStamp(window.history.state);
+    return Result$Ok([
+      currentFullHistoryUrl(),
+      stamp === null ? Option$None() : Option$Some(stamp),
+    ]);
+  } catch (err) {
+    return Result$Error(formatError(err));
+  }
+}
+
+export function history_push(url) {
+  if (
+    typeof window === "undefined" ||
+    !window.location ||
+    !window.history ||
+    typeof window.history.pushState !== "function"
+  ) {
+    return Result$Error("Browser history.pushState API unavailable");
+  }
+  try {
+    const existingStamp = readHistoryStamp(window.history.state);
+    const lineage =
+      existingStamp !== null
+        ? existingStamp[0]
+        : activeHistoryLineage || makeHistoryToken("lin");
+    const nextIndex =
+      existingStamp !== null ? existingStamp[2] + 1 : activeHistoryIndex + 1;
+    const newKey = makeHistoryToken("ent");
+    const nextState = {
+      [LUI_HISTORY_KEY]: {
+        v: LUI_HISTORY_VERSION,
+        lineage,
+        key: newKey,
+        index: nextIndex,
+      },
+    };
+    window.history.pushState(nextState, "", url);
+    // Update module lineage tracking only AFTER pushState succeeds.
+    activeHistoryLineage = lineage;
+    activeHistoryKey = newKey;
+    activeHistoryIndex = nextIndex;
+    return Result$Ok([currentFullHistoryUrl(), [lineage, newKey, nextIndex]]);
+  } catch (err) {
+    return Result$Error(formatError(err));
+  }
+}
+
+export function history_replace(url) {
+  if (
+    typeof window === "undefined" ||
+    !window.location ||
+    !window.history ||
+    typeof window.history.replaceState !== "function"
+  ) {
+    return Result$Error("Browser history.replaceState API unavailable");
+  }
+  try {
+    const existingState = window.history.state;
+    const existingStamp = readHistoryStamp(existingState);
+    const lineage =
+      existingStamp !== null
+        ? existingStamp[0]
+        : activeHistoryLineage || makeHistoryToken("lin");
+    const key =
+      existingStamp !== null
+        ? existingStamp[1]
+        : activeHistoryKey || makeHistoryToken("ent");
+    const index =
+      existingStamp !== null ? existingStamp[2] : activeHistoryIndex;
+    const nextState = buildStampedState(existingState, lineage, key, index);
+    if (nextState === null) {
+      return Result$Error(
+        "Cannot replace non-plain foreign history.state without clobbering it",
+      );
+    }
+    window.history.replaceState(nextState, "", url);
+    activeHistoryLineage = lineage;
+    activeHistoryKey = key;
+    activeHistoryIndex = index;
+    return Result$Ok([currentFullHistoryUrl(), [lineage, key, index]]);
+  } catch (err) {
+    return Result$Error(formatError(err));
+  }
+}
+
+export function history_go(delta) {
+  if (typeof delta !== "number" || !Number.isSafeInteger(delta) || delta === 0) {
+    return Result$Error("History delta must be a non-zero safe integer");
+  }
+  if (
+    typeof window === "undefined" ||
+    !window.history ||
+    typeof window.history.go !== "function"
+  ) {
+    return Result$Error("Browser history.go API unavailable");
+  }
+  try {
+    window.history.go(delta);
+    return Result$Ok(undefined);
+  } catch (err) {
+    return Result$Error(formatError(err));
+  }
+}
+
+export function history_listen(onPop) {
+  if (
+    typeof window === "undefined" ||
+    !window.location ||
+    !window.history ||
+    typeof window.addEventListener !== "function" ||
+    typeof window.removeEventListener !== "function"
+  ) {
+    return Result$Error("Browser popstate API unavailable");
+  }
+  let active = true;
+  const listener = (ev) => {
+    if (!active) return;
+    const rawState =
+      ev && "state" in ev && ev.state !== undefined
+        ? ev.state
+        : window.history.state;
+    const stamp = readHistoryStamp(rawState);
+    if (stamp !== null) {
+      activeHistoryLineage = stamp[0];
+      activeHistoryKey = stamp[1];
+      activeHistoryIndex = stamp[2];
+    }
+    onPop([
+      currentFullHistoryUrl(),
+      stamp === null ? Option$None() : Option$Some(stamp),
+    ]);
+  };
+  window.addEventListener("popstate", listener, false);
+  return Result$Ok(() => {
+    if (!active) return undefined;
+    active = false;
+    window.removeEventListener("popstate", listener, false);
+    return undefined;
+  });
+}
+
 export function set_title(title) {
   if (typeof document !== "undefined") {
     document.title = title;
   }
   return undefined;
-}
-
-// =============================================================================
-// Fast Pure HTML Escaping & SSR State JSON Serialization (DOM-free / Node-safe)
-// =============================================================================
-
-const HTML_TEXT_ESCAPE_RE = /[&<>]/;
-const HTML_ATTR_ESCAPE_RE = /[&"<>]/;
-
-export function escape_html_text(str) {
-  if (!HTML_TEXT_ESCAPE_RE.test(str)) return str;
-  let out = "";
-  let last = 0;
-  for (let i = 0; i < str.length; i++) {
-    const c = str.charCodeAt(i);
-    let rep = null;
-    if (c === 38) rep = "&amp;";
-    else if (c === 60) rep = "&lt;";
-    else if (c === 62) rep = "&gt;";
-    if (rep !== null) {
-      if (last !== i) out += str.slice(last, i);
-      out += rep;
-      last = i + 1;
-    }
-  }
-  return last === 0 ? str : out + str.slice(last);
-}
-
-export function escape_html_attr(str) {
-  if (!HTML_ATTR_ESCAPE_RE.test(str)) return str;
-  let out = "";
-  let last = 0;
-  for (let i = 0; i < str.length; i++) {
-    const c = str.charCodeAt(i);
-    let rep = null;
-    if (c === 38) rep = "&amp;";
-    else if (c === 34) rep = "&quot;";
-    else if (c === 60) rep = "&lt;";
-    else if (c === 62) rep = "&gt;";
-    if (rep !== null) {
-      if (last !== i) out += str.slice(last, i);
-      out += rep;
-      last = i + 1;
-    }
-  }
-  return last === 0 ? str : out + str.slice(last);
-}
-
-export function encode_ssr_state(rootKey, isStatic, statesMap, deferredVec) {
-  const statesObj = Object.create(null);
-  if (statesMap && statesMap.size > 0) {
-    for (const [k, v] of statesMap.entries()) {
-      statesObj[k] = v;
-    }
-  }
-  const payload = {
-    v: 1,
-    rootKey: String(rootKey ?? ""),
-    static: Boolean(isStatic),
-    states: statesObj,
-    deferred: Array.isArray(deferredVec) ? deferredVec : [],
-  };
-  return escape_json_for_script(JSON.stringify(payload));
-}
-
-export function decode_ssr_state(rawJson) {
-  if (!rawJson || rawJson.trim() === "") {
-    return new Ok(["", false, new Map(), new Set()]);
-  }
-  try {
-    const parsed = JSON.parse(rawJson);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return new GleamError("Invalid SSR state JSON: expected object");
-    }
-    const rootKey = typeof parsed.rootKey === "string" ? parsed.rootKey : "";
-    const isStatic = Boolean(parsed.static);
-    const states = new Map();
-    if (parsed.states && typeof parsed.states === "object" && !Array.isArray(parsed.states)) {
-      const keys = Object.keys(parsed.states);
-      for (let i = 0; i < keys.length; i++) {
-        const k = keys[i];
-        states.set(k, parsed.states[k]);
-      }
-    }
-    const deferred = new Set();
-    if (Array.isArray(parsed.deferred)) {
-      for (let i = 0; i < parsed.deferred.length; i++) {
-        if (typeof parsed.deferred[i] === "string") {
-          deferred.add(parsed.deferred[i]);
-        }
-      }
-    }
-    return new Ok([rootKey, isStatic, states, deferred]);
-  } catch (err) {
-    return new GleamError(err instanceof Error ? err.message : String(err));
-  }
 }
 
 // CamelCase aliases matching direct DOM FFI specification

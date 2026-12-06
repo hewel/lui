@@ -1116,9 +1116,12 @@ pub fn router_stack_eviction_and_ctrl_click_test() {
             |> html.class("screen-wrap")
           }),
           // Link with an additional NeverPrevent click handler: Ctrl-click must NOT preventDefault!
-          html.a([html.text("Go:" <> int.to_string(clicks))])
+          {
+            let assert Ok(item2_href) = router.link_href(routes, Item(2))
+            html.a([html.text("Go:" <> int.to_string(clicks))])
             |> html.id("nav-link")
-            |> html.href(router.link_href(routes, Item(2)))
+            |> html.href(item2_href)
+          }
             |> view.with_event(
               EventHandler(
                 "click",

@@ -809,7 +809,10 @@ pub fn app() -> Component(AppProps, AppModel, AppMessage, Nil) {
 
 pub fn main() -> Nil {
   let routes = app_route()
-  let r = router.browser(routes, NotFound("/"))
+  let r = case router.browser(routes, NotFound("/")) {
+    Ok(browser_router) -> browser_router
+    Error(_) -> router.memory(routes, "/", NotFound("/"))
+  }
   let client = query.new_client()
   let lazy_people =
     component.lazy_load("PeoplePage", fn(resolve, _reject) {

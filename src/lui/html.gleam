@@ -34,12 +34,12 @@ pub fn when(cond: Bool, render: fn() -> Node(msg)) -> Node(msg) {
   view.when(cond, render)
 }
 
-/// Memoize a subtree by 1 argument using O(1) `Object.is` identity comparison.
+/// Memoize a subtree by 1 argument using fast identity + structural comparison (`identical` fast path with Gleam `==`).
 pub fn lazy(key: String, arg: a, render: fn(a) -> Node(msg)) -> Node(msg) {
   view.lazy(key, arg, render)
 }
 
-/// Memoize a subtree by 2 arguments using O(1) `Object.is` identity comparison.
+/// Memoize a subtree by 2 arguments using fast identity + structural comparison (`identical` fast path with Gleam `==`).
 pub fn lazy2(
   key: String,
   a: a,
@@ -49,7 +49,7 @@ pub fn lazy2(
   view.lazy2(key, a, b, render)
 }
 
-/// Memoize a subtree by 3 arguments using O(1) `Object.is` identity comparison.
+/// Memoize a subtree by 3 arguments using fast identity + structural comparison (`identical` fast path with Gleam `==`).
 pub fn lazy3(
   key: String,
   a: a,

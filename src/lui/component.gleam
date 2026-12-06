@@ -67,7 +67,10 @@ pub fn update_read_or(
   key: SharedKey(value, owner_msg),
   default: value,
 ) -> value {
-  option.unwrap(update_read(ctx, key), default)
+  case ctx.read_shared(step.shared_key_id(key)) {
+    None -> default
+    Some(raw) -> ffi.unsafe_coerce(raw)
+  }
 }
 
 /// Explicit JSON-compatible codec for lossless SSR state serialization and router restoration.
@@ -779,7 +782,10 @@ pub fn part_read_or(
   key: SharedKey(value, owner_msg),
   default: value,
 ) -> value {
-  option.unwrap(part_read(ctx, key), default)
+  case ctx.read_shared(step.shared_key_id(key)) {
+    None -> default
+    Some(raw) -> ffi.unsafe_coerce(raw)
+  }
 }
 
 /// Return `True` if command `name` is currently running on this headless instance.
@@ -1042,20 +1048,22 @@ pub fn preload(lazy_comp: LazyComponent(props, model, msg, event)) -> Nil {
       ffi.set_ref(lazy_comp.state, LazyLoading([]))
       lazy_comp.loader(
         fn(comp) {
-          let waiters = case ffi.get_ref(lazy_comp.state) {
-            LazyLoading(ws) -> ws
-            _ -> []
+          case ffi.get_ref(lazy_comp.state) {
+            LazyLoading(waiters) -> {
+              ffi.set_ref(lazy_comp.state, LazyLoaded(comp))
+              list.each(list.reverse(waiters), fn(w) { w() })
+            }
+            LazyIdle | LazyLoaded(_) | LazyFailed(_) -> Nil
           }
-          ffi.set_ref(lazy_comp.state, LazyLoaded(comp))
-          list.each(list.reverse(waiters), fn(w) { w() })
         },
         fn(err) {
-          let waiters = case ffi.get_ref(lazy_comp.state) {
-            LazyLoading(ws) -> ws
-            _ -> []
+          case ffi.get_ref(lazy_comp.state) {
+            LazyLoading(waiters) -> {
+              ffi.set_ref(lazy_comp.state, LazyFailed(err))
+              list.each(list.reverse(waiters), fn(w) { w() })
+            }
+            LazyIdle | LazyLoaded(_) | LazyFailed(_) -> Nil
           }
-          ffi.set_ref(lazy_comp.state, LazyFailed(err))
-          list.each(list.reverse(waiters), fn(w) { w() })
         },
       )
     }
@@ -1070,22 +1078,61 @@ pub fn lazy_state(
 }
 
 /// Subscribe to settlement of a `LazyComponent` (triggers `preload` if idle; invokes
-/// `on_settled` immediately if already settled). Used by `lui/runtime`.
+/// `on_settled` immediately if already settled). Returns an idempotent unsubscribe
+/// callback that detaches the waiter before settlement. Used by `lui/runtime`.
 pub fn lazy_subscribe(
   lazy_comp: LazyComponent(props, model, msg, event),
   on_settled: fn() -> Nil,
-) -> Nil {
+) -> fn() -> Nil {
+  let register_waiter = fn(waiters: List(fn() -> Nil)) -> fn() -> Nil {
+    let active = ffi.new_ref(True)
+    let waiter = fn() {
+      case ffi.get_ref(active) {
+        True -> {
+          ffi.set_ref(active, False)
+          on_settled()
+        }
+        False -> Nil
+      }
+    }
+    ffi.set_ref(lazy_comp.state, LazyLoading([waiter, ..waiters]))
+    fn() {
+      case ffi.get_ref(active) {
+        False -> Nil
+        True -> {
+          ffi.set_ref(active, False)
+          case ffi.get_ref(lazy_comp.state) {
+            LazyLoading(current_waiters) ->
+              ffi.set_ref(
+                lazy_comp.state,
+                LazyLoading(
+                  list.filter(current_waiters, fn(w) {
+                    !ffi.identical(w, waiter)
+                  }),
+                ),
+              )
+            LazyIdle | LazyLoaded(_) | LazyFailed(_) -> Nil
+          }
+        }
+      }
+    }
+  }
+
   case ffi.get_ref(lazy_comp.state) {
-    LazyLoaded(_) | LazyFailed(_) -> on_settled()
-    LazyLoading(waiters) ->
-      ffi.set_ref(lazy_comp.state, LazyLoading([on_settled, ..waiters]))
+    LazyLoaded(_) | LazyFailed(_) -> {
+      on_settled()
+      fn() { Nil }
+    }
+    LazyLoading(waiters) -> register_waiter(waiters)
     LazyIdle -> {
       preload(lazy_comp)
       case ffi.get_ref(lazy_comp.state) {
-        LazyLoading(waiters) ->
-          ffi.set_ref(lazy_comp.state, LazyLoading([on_settled, ..waiters]))
-        LazyLoaded(_) | LazyFailed(_) -> on_settled()
-        LazyIdle -> Nil
+        LazyLoading(waiters) -> register_waiter(waiters)
+        LazyLoaded(_) | LazyFailed(_) -> {
+          on_settled()
+          fn() { Nil }
+        }
+        LazyIdle -> fn() { Nil }
       }
     }
   }

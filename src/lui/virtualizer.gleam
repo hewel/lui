@@ -111,28 +111,30 @@ pub type Plan {
   )
 }
 
-/// Internal layout representation (O(1) uniform fast-path vs O(N) variable prefix table).
-type Layout {
-  UniformLayout(
-    count: Int,
-    lanes: Int,
-    total_rows: Int,
-    item_size: Float,
-    gap: Float,
-    padding_start: Float,
-    total_size: Float,
-  )
-  VariableLayout(
+/// Reusable geometry. Unmeasured rows are stored as runs, not individual rows.
+pub opaque type PreparedLayout {
+  PreparedLayout(
     count: Int,
     lanes: Int,
     total_rows: Int,
     fallback_size: Float,
-    measured_sizes: Dict(Int, Float),
+    gap: Float,
     padding_start: Float,
-    /// Row index -> `#(row_start, row_height)`
-    rows: Dict(Int, #(Float, Float)),
+    padding_end: Float,
+    measured_sizes: Dict(Int, Float),
+    rows: RowTree,
+    positive_rows: RowTree,
     total_size: Float,
   )
+}
+
+type RowSpan {
+  RowSpan(first: Int, end: Int, start: Float, height: Float, measured: Bool)
+}
+
+type RowTree {
+  NoRows
+  Rows(span: RowSpan, before: RowTree, after: RowTree)
 }
 
 // --- Config Constructors & Builders ---
@@ -255,50 +257,32 @@ pub fn row_count(config: Config) -> Int {
   let lanes = int.max(1, config.lanes)
   case count <= 0 {
     True -> 0
-    False -> { count + lanes - 1 } / lanes
+    False -> 1 + { count - 1 } / lanes
   }
 }
 
 /// Return the effective size of item `index` (measured size, running average if enabled, or fallback).
 pub fn item_size_at(config: Config, index: Int) -> Float {
   case dict.get(config.measured_sizes, index) {
-    Ok(measured) if measured >. 0.0 -> measured
-    _ -> fallback_item_size(config)
+    Ok(measured) if index >= 0 && index < config.count && measured >. 0.0 ->
+      measured
+    Ok(_) | Error(Nil) -> fallback_item_size(config)
   }
 }
 
 /// Calculate total scrollable extent along the primary axis (including gaps and padding).
 pub fn total_size(config: Config) -> Float {
-  let layout = build_layout(config)
-  layout_total_size(layout)
+  prepared_total_size(prepare(config))
 }
 
 /// Calculate the start offset (px) of item `index` along the primary axis.
 pub fn item_offset(config: Config, index: Int) -> Float {
-  let layout = build_layout(config)
-  let count = int.max(0, config.count)
-  case count <= 0 {
-    True -> float.max(0.0, config.padding_start)
-    False -> {
-      let clamped = int.clamp(index, min: 0, max: count - 1)
-      let row = clamped / int.max(1, config.lanes)
-      row_start_of(layout, row)
-    }
-  }
+  prepared_item_offset(prepare(config), index)
 }
 
 /// Find the item index whose row contains `offset` (binary search for variable sizes, O(1) for fixed).
 pub fn index_at_offset(config: Config, offset: Float) -> Int {
-  let layout = build_layout(config)
-  let count = int.max(0, config.count)
-  case count <= 0 {
-    True -> 0
-    False -> {
-      let lanes = int.max(1, config.lanes)
-      let row = row_at_offset(layout, offset)
-      int.min(count - 1, row * lanes)
-    }
-  }
+  prepared_index_at_offset(prepare(config), offset)
 }
 
 /// Compute the visible + overscan range, spacers, and per-item geometry for a scroll offset & viewport size.
@@ -307,70 +291,12 @@ pub fn visible_range(
   scroll_offset: Float,
   viewport_size: Float,
 ) -> VisibleRange {
-  let layout = build_layout(config)
-  let count = layout_count(layout)
-  let lanes = layout_lanes(layout)
-  let total = layout_total_size(layout)
-  let pad_start = float.max(0.0, config.padding_start)
-  let pad_end = float.max(0.0, config.padding_end)
-  let overscan = int.max(0, config.overscan)
-
-  case count <= 0 {
-    True ->
-      VisibleRange(
-        start_index: 0,
-        end_index: 0,
-        first_visible: 0,
-        last_visible: 0,
-        total_size: total,
-        before_size: pad_start,
-        after_size: pad_end,
-        items: [],
-        at_start: True,
-        at_end: True,
-      )
-    False -> {
-      let total_rows = layout_total_rows(layout)
-      let clamped_scroll = float.max(0.0, scroll_offset)
-      let vp = float.max(0.0, viewport_size)
-      let view_start = clamped_scroll
-      let view_end = clamped_scroll +. vp
-
-      let first_row = first_visible_row(layout, view_start)
-      let last_row = last_visible_row(layout, first_row, view_end)
-
-      let start_row = int.max(0, first_row - overscan)
-      let end_row_excl = int.min(total_rows, last_row + 1 + overscan)
-
-      let start_index = start_row * lanes
-      let end_index = int.min(count, end_row_excl * lanes)
-      let first_visible = int.min(count - 1, first_row * lanes)
-      let last_visible = int.min(count - 1, { last_row + 1 } * lanes - 1)
-
-      let before_size = row_start_of(layout, start_row)
-      let last_rendered_end = row_end_of(layout, end_row_excl - 1)
-      let after_size = float.max(0.0, total -. last_rendered_end)
-
-      let items = build_items_for_rows(layout, start_row, end_row_excl)
-      let at_start = clamped_scroll <=. edge_threshold
-      let at_end =
-        total <=. vp +. edge_threshold
-        || clamped_scroll +. vp >=. total -. edge_threshold
-
-      VisibleRange(
-        start_index: start_index,
-        end_index: end_index,
-        first_visible: first_visible,
-        last_visible: last_visible,
-        total_size: total,
-        before_size: before_size,
-        after_size: after_size,
-        items: items,
-        at_start: at_start,
-        at_end: at_end,
-      )
-    }
-  }
+  prepared_visible_range(
+    prepare(config),
+    scroll_offset,
+    viewport_size,
+    config.overscan,
+  )
 }
 
 /// Compute the clamped target scroll offset needed to bring `index` into view with `align`.
@@ -381,17 +307,175 @@ pub fn scroll_to_index(
   current_scroll: Float,
   viewport_size: Float,
 ) -> Float {
-  let layout = build_layout(config)
-  let count = layout_count(layout)
-  case count <= 0 {
-    True -> 0.0
-    False -> {
-      let clamped_idx = int.clamp(index, min: 0, max: count - 1)
-      let row = clamped_idx / layout_lanes(layout)
-      let start = row_start_of(layout, row)
-      let size = row_height_of(layout, row)
-      let total = layout_total_size(layout)
-      aligned_start(start, size, align, current_scroll, viewport_size, total)
+  scroll_to_index_in(
+    prepare(config),
+    index,
+    align,
+    current_scroll,
+    viewport_size,
+  )
+}
+
+/// Prepare geometry for reuse until count, measurements, estimates, lanes, gap, or padding change.
+pub fn prepare(config: Config) -> PreparedLayout {
+  let count = int.max(0, config.count)
+  let lanes = int.max(1, config.lanes)
+  let total_rows = row_count(config)
+  let gap = float.max(0.0, config.gap)
+  let padding_start = float.max(0.0, config.padding_start)
+  let padding_end = float.max(0.0, config.padding_end)
+  let #(rows, sum, measured_count) = summarize_measurements(config, lanes)
+  let fallback = estimate_or_average(config, sum, measured_count)
+  let #(first, start, spans) =
+    rows
+    |> dict.to_list
+    |> list.sort(by: fn(a, b) { int.compare(a.0, b.0) })
+    |> list.fold(#(0, padding_start, []), fn(acc, entry) {
+      let #(first, start, spans) = acc
+      let #(row, #(measured_count, measured_height)) = entry
+      let #(start, spans) =
+        add_span(RowSpan(first, row, start, fallback, False), gap, spans)
+      let items_in_row = int.min(lanes, count - row * lanes)
+      let height = case measured_count == items_in_row {
+        True -> measured_height
+        False -> float.max(fallback, measured_height)
+      }
+      let #(start, spans) =
+        add_span(RowSpan(row, row + 1, start, height, True), gap, spans)
+      #(row + 1, start, spans)
+    })
+  let #(_, spans) =
+    add_span(RowSpan(first, total_rows, start, fallback, False), gap, spans)
+  let content_end = case spans {
+    [] -> padding_start
+    [last, ..] -> span_end(last, gap)
+  }
+  let spans = list.reverse(spans)
+  let tree = span_tree(spans)
+  let positive_rows = case fallback >. 0.0 {
+    True -> tree
+    False -> spans |> list.filter(fn(span) { span.height >. 0.0 }) |> span_tree
+  }
+  PreparedLayout(
+    count,
+    lanes,
+    total_rows,
+    fallback,
+    gap,
+    padding_start,
+    padding_end,
+    config.measured_sizes,
+    tree,
+    positive_rows,
+    content_end +. padding_end,
+  )
+}
+
+/// Prepare a model's measurements with its lane and gap settings.
+pub fn prepare_for_model(
+  model: Model,
+  count: Int,
+  item_size: Float,
+) -> PreparedLayout {
+  prepare(Config(
+    count,
+    item_size,
+    model.sizes,
+    True,
+    0,
+    model.lanes,
+    model.gap,
+    0.0,
+    0.0,
+  ))
+}
+
+pub fn prepared_total_size(layout: PreparedLayout) -> Float {
+  layout.total_size
+}
+
+pub fn prepared_item_offset(layout: PreparedLayout, index: Int) -> Float {
+  case layout.count {
+    0 -> layout.padding_start
+    _ -> row_geometry(layout.rows, clamped_row(layout, index), layout.gap).0
+  }
+}
+
+pub fn prepared_index_at_offset(layout: PreparedLayout, offset: Float) -> Int {
+  case layout.total_rows, layout.positive_rows, layout.gap {
+    0, _, _ -> 0
+    _, NoRows, gap if gap == 0.0 -> 0
+    _, NoRows, _ | _, Rows(..), _ -> {
+      let row = last_row_started(layout.rows, offset, layout.gap, True, 0)
+      row * layout.lanes
+    }
+  }
+}
+
+/// Compute visibility against half-open bounds; an empty range has `(0, -1)` visible indices.
+pub fn prepared_visible_range(
+  layout: PreparedLayout,
+  scroll_offset: Float,
+  viewport_size: Float,
+  overscan: Int,
+) -> VisibleRange {
+  let viewport = float.max(0.0, viewport_size)
+  let visible =
+    intersecting_rows(layout, scroll_offset, scroll_offset +. viewport)
+  let #(first_visible, last_visible) = visible_indices(layout, visible)
+  let #(start, end) = expand_rows(layout, visible, overscan)
+  let #(before, after, items) = case start < end {
+    False -> #(layout.padding_start, unrendered_after(layout), [])
+    True -> #(
+      row_start_of(layout, start),
+      float.max(0.0, layout.total_size -. row_end_of(layout, end - 1)),
+      list.reverse(collect_tree_items(layout, layout.rows, start, end, [])),
+    )
+  }
+  VisibleRange(
+    start_index: start * layout.lanes,
+    end_index: int.min(layout.count, end * layout.lanes),
+    first_visible: first_visible,
+    last_visible: last_visible,
+    total_size: layout.total_size,
+    before_size: before,
+    after_size: after,
+    items: items,
+    at_start: layout.count == 0 || scroll_offset <=. edge_threshold,
+    at_end: at_end_of(layout, scroll_offset, viewport),
+  )
+}
+
+pub fn prepared_scroll_to_index(
+  layout: PreparedLayout,
+  index: Int,
+  align: ScrollAlign,
+  current_scroll: Float,
+  viewport_size: Float,
+) -> Float {
+  scroll_to_index_in(layout, index, align, current_scroll, viewport_size)
+}
+
+fn scroll_to_index_in(
+  layout: PreparedLayout,
+  index: Int,
+  align: ScrollAlign,
+  current_scroll: Float,
+  viewport_size: Float,
+) -> Float {
+  case layout.count {
+    0 -> 0.0
+    _ -> {
+      let #(start, size) =
+        row_geometry(layout.rows, clamped_row(layout, index), layout.gap)
+      aligned_start(
+        start,
+        size,
+        align,
+        current_scroll,
+        viewport_size,
+        layout.total_size,
+      )
     }
   }
 }
@@ -465,7 +549,7 @@ pub fn init(lanes: Int, gap: Float, follow_end: Bool) -> Model {
 
 /// Reset measurements and increment `epoch` when dataset identity or viewport width changes.
 pub fn reset_measurements(model: Model) -> Model {
-  Model(..model, epoch: model.epoch + 1, sizes: dict.new(), focused: None)
+  Model(..model, epoch: model.epoch + 1, sizes: dict.new())
 }
 
 /// Update viewport position and compute directional scroll-ahead `lead` (clamped to `viewport_size`).
@@ -538,522 +622,435 @@ pub fn request_scroll(model: Model, index: Int, align: ScrollAlign) -> Model {
 /// Produce a full `Plan` combining directional overscan, sticky header retention,
 /// focus neighbor retention, `follow_end` pinning, and non-contiguous `gaps`.
 pub fn plan(model: Model, count: Int, item_size: Float, overscan: Int) -> Plan {
-  let config =
-    Config(
-      count: int.max(0, count),
-      item_size: float.max(0.0, item_size),
-      measured_sizes: model.sizes,
-      use_average_estimate: True,
-      overscan: int.max(0, overscan),
-      lanes: int.max(1, model.lanes),
-      gap: float.max(0.0, model.gap),
-      padding_start: 0.0,
-      padding_end: 0.0,
-    )
-  let layout = build_layout(config)
-  let total = layout_total_size(layout)
-  let lanes = layout_lanes(layout)
-  let total_rows = layout_total_rows(layout)
-  let safe_count = layout_count(layout)
-  let safe_overscan = int.max(0, overscan)
+  plan_with_layout(prepare_for_model(model, count, item_size), model, overscan)
+}
 
-  case safe_count <= 0 {
-    True ->
-      Plan(
-        epoch: model.epoch,
-        count: 0,
-        lanes: lanes,
-        gap: config.gap,
-        total_size: 0.0,
-        items: [],
-        before_size: 0.0,
-        gaps: dict.new(),
-        after_size: 0.0,
-        first_visible: 0,
-        last_visible: 0,
-        at_start: True,
-        at_end: True,
-        target_scroll: None,
-      )
-    False -> {
-      let vp = float.max(0.0, model.viewport_size)
-      let target_scroll = case model.pending_scroll {
-        Some(#(idx, align)) ->
-          Some(scroll_to_index(config, idx, align, model.scroll_offset, vp))
-        None ->
-          case model.follow_end && model.at_end && vp >. 0.0 {
-            True -> Some(float.max(0.0, total -. vp))
-            False -> None
-          }
+/// Plan a viewport using existing geometry. Reprepare after geometry inputs change.
+/// Range lookup is logarithmic in the number of measured rows, plus rendered items and sticky indices.
+pub fn plan_with_layout(
+  layout: PreparedLayout,
+  model: Model,
+  overscan: Int,
+) -> Plan {
+  let viewport = float.max(0.0, model.viewport_size)
+  let target_scroll = case layout.count, model.pending_scroll {
+    0, _ -> None
+    _, Some(#(index, align)) ->
+      Some(scroll_to_index_in(
+        layout,
+        index,
+        align,
+        model.scroll_offset,
+        viewport,
+      ))
+    _, None ->
+      case model.follow_end && model.at_end && viewport >. 0.0 {
+        True -> Some(float.max(0.0, layout.total_size -. viewport))
+        False -> None
       }
-      let effective_scroll = case target_scroll {
-        Some(t) -> t
-        None -> float.max(0.0, model.scroll_offset)
-      }
-      let lead = case model.pending_scroll {
-        Some(_) -> 0.0
-        None -> model.lead
-      }
-      let view_start = effective_scroll
-      let view_end = effective_scroll +. vp
-
-      let first_row = first_visible_row(layout, view_start)
-      let last_row = last_visible_row(layout, first_row, view_end)
-
-      let lead_start_offset = case lead <. 0.0 {
-        True -> float.max(0.0, view_start +. lead)
-        False -> view_start
-      }
-      let lead_end_offset = case lead >. 0.0 {
-        True -> view_end +. lead
-        False -> view_end
-      }
-      let lead_first = first_visible_row(layout, lead_start_offset)
-      let lead_last = last_visible_row(layout, lead_first, lead_end_offset)
-
-      let base_start = int.max(0, lead_first - safe_overscan)
-      let base_end = int.min(total_rows, lead_last + 1 + safe_overscan)
-
-      let raw_ranges = [#(base_start, base_end)]
-      let with_focus = case model.focused {
-        Some(idx) if idx >= 0 && idx < safe_count -> {
-          let r = idx / lanes
-          let f_start = int.max(0, r - 1)
-          let f_end = int.min(total_rows, r + 2)
-          [#(f_start, f_end), ..raw_ranges]
-        }
-        _ -> raw_ranges
-      }
-      let with_sticky = case
-        active_sticky_index(model.sticky, layout, view_start)
-      {
-        Some(idx) if idx >= 0 && idx < safe_count -> {
-          let r = idx / lanes
-          [#(r, int.min(total_rows, r + 1)), ..with_focus]
-        }
-        _ -> with_focus
-      }
-
-      let merged = merge_row_ranges(with_sticky)
-      let #(items, before_size, gaps, after_size) =
-        materialize_plan_ranges(layout, merged, total)
-
-      let first_visible = int.min(safe_count - 1, first_row * lanes)
-      let last_visible = int.min(safe_count - 1, { last_row + 1 } * lanes - 1)
-      let at_start = effective_scroll <=. edge_threshold
-      let at_end =
-        total <=. vp +. edge_threshold
-        || effective_scroll +. vp >=. total -. edge_threshold
-
-      Plan(
-        epoch: model.epoch,
-        count: safe_count,
-        lanes: lanes,
-        gap: config.gap,
-        total_size: total,
-        items: items,
-        before_size: before_size,
-        gaps: gaps,
-        after_size: after_size,
-        first_visible: first_visible,
-        last_visible: last_visible,
-        at_start: at_start,
-        at_end: at_end,
-        target_scroll: target_scroll,
-      )
-    }
   }
+  let scroll = case target_scroll {
+    Some(target) -> target
+    None -> model.scroll_offset
+  }
+  let view_end = scroll +. viewport
+  let visible = intersecting_rows(layout, scroll, view_end)
+  let lead = case model.pending_scroll {
+    Some(_) -> 0.0
+    None -> model.lead
+  }
+  let led_rows = case viewport >. 0.0 && lead != 0.0 {
+    True ->
+      intersecting_rows(
+        layout,
+        scroll +. float.min(0.0, lead),
+        view_end +. float.max(0.0, lead),
+      )
+    False -> visible
+  }
+  let base = expand_rows(layout, led_rows, overscan)
+  let ranges = case model.focused {
+    Some(index) if index >= 0 && index < layout.count -> {
+      let row = index / layout.lanes
+      [#(int.max(0, row - 1), int.min(layout.total_rows, row + 2)), base]
+    }
+    Some(_) | None -> [base]
+  }
+  let ranges = case active_sticky_index(model.sticky, layout, scroll) {
+    Some(index) -> {
+      let row = index / layout.lanes
+      [#(row, row + 1), ..ranges]
+    }
+    None -> ranges
+  }
+  let #(items, before_size, gaps, after_size) =
+    materialize_plan_ranges(layout, merge_row_ranges(ranges))
+  let #(first_visible, last_visible) = visible_indices(layout, visible)
+  Plan(
+    epoch: model.epoch,
+    count: layout.count,
+    lanes: layout.lanes,
+    gap: layout.gap,
+    total_size: layout.total_size,
+    items: items,
+    before_size: before_size,
+    gaps: gaps,
+    after_size: after_size,
+    first_visible: first_visible,
+    last_visible: last_visible,
+    at_start: layout.count == 0 || scroll <=. edge_threshold,
+    at_end: at_end_of(layout, scroll, viewport),
+    target_scroll: target_scroll,
+  )
 }
 
 // --- Internal Layout & Binary Search Helpers ---
 
 fn fallback_item_size(config: Config) -> Float {
-  let base = float.max(0.0, config.item_size)
-  case config.use_average_estimate {
-    False -> base
+  case config.use_average_estimate && config.count > 0 {
+    False -> float.max(0.0, config.item_size)
     True -> {
-      let #(sum, n) =
-        dict.fold(config.measured_sizes, #(0.0, 0), fn(acc, _idx, size) {
-          case size >. 0.0 {
+      let #(sum, count) =
+        dict.fold(config.measured_sizes, #(0.0, 0), fn(acc, index, size) {
+          case valid_measurement(config.count, index, size) {
             True -> #(acc.0 +. size, acc.1 + 1)
             False -> acc
           }
         })
-      case n > 0 {
-        True -> sum /. int.to_float(n)
-        False -> base
-      }
+      estimate_or_average(config, sum, count)
     }
   }
 }
 
-fn build_layout(config: Config) -> Layout {
-  let count = int.max(0, config.count)
-  let lanes = int.max(1, config.lanes)
-  let gap = float.max(0.0, config.gap)
-  let pad_start = float.max(0.0, config.padding_start)
-  let pad_end = float.max(0.0, config.padding_end)
-  let total_rows = case count <= 0 {
-    True -> 0
-    False -> { count + lanes - 1 } / lanes
-  }
-
-  case dict.size(config.measured_sizes) == 0 {
-    True -> {
-      let item_size = float.max(0.0, config.item_size)
-      let content_size = case total_rows <= 0 {
-        True -> 0.0
-        False ->
-          int.to_float(total_rows)
-          *. item_size
-          +. int.to_float(total_rows - 1)
-          *. gap
-      }
-      UniformLayout(
-        count: count,
-        lanes: lanes,
-        total_rows: total_rows,
-        item_size: item_size,
-        gap: gap,
-        padding_start: pad_start,
-        total_size: pad_start +. content_size +. pad_end,
-      )
-    }
-    False -> {
-      let fallback = fallback_item_size(config)
-      let #(rows, end_offset) =
-        build_variable_rows(
-          0,
-          total_rows,
-          count,
-          lanes,
-          gap,
-          fallback,
-          config.measured_sizes,
-          pad_start,
-          dict.new(),
-        )
-      VariableLayout(
-        count: count,
-        lanes: lanes,
-        total_rows: total_rows,
-        fallback_size: fallback,
-        measured_sizes: config.measured_sizes,
-        padding_start: pad_start,
-        rows: rows,
-        total_size: end_offset +. pad_end,
-      )
-    }
+fn estimate_or_average(config: Config, sum: Float, count: Int) -> Float {
+  case config.use_average_estimate && count > 0 {
+    True -> sum /. int.to_float(count)
+    False -> float.max(0.0, config.item_size)
   }
 }
 
-fn build_variable_rows(
-  row: Int,
-  total_rows: Int,
-  count: Int,
+fn valid_measurement(count: Int, index: Int, size: Float) -> Bool {
+  index >= 0 && index < count && size >. 0.0
+}
+
+fn summarize_measurements(
+  config: Config,
   lanes: Int,
+) -> #(Dict(Int, #(Int, Float)), Float, Int) {
+  let empty = #(dict.new(), 0.0, 0)
+  case config.count > 0 {
+    False -> empty
+    True ->
+      dict.fold(config.measured_sizes, empty, fn(acc, index, size) {
+        case valid_measurement(config.count, index, size) {
+          False -> acc
+          True -> {
+            let rows =
+              dict.upsert(acc.0, index / lanes, fn(row) {
+                case row {
+                  None -> #(1, size)
+                  Some(#(count, height)) -> #(
+                    count + 1,
+                    float.max(height, size),
+                  )
+                }
+              })
+            case config.use_average_estimate {
+              True -> #(rows, acc.1 +. size, acc.2 + 1)
+              False -> #(rows, acc.1, acc.2)
+            }
+          }
+        }
+      })
+  }
+}
+
+fn add_span(
+  span: RowSpan,
   gap: Float,
-  fallback: Float,
-  measured: Dict(Int, Float),
-  cursor: Float,
-  acc: Dict(Int, #(Float, Float)),
-) -> #(Dict(Int, #(Float, Float)), Float) {
-  case row >= total_rows {
-    True -> #(acc, cursor)
-    False -> {
-      let first_idx = row * lanes
-      let end_idx = int.min(count, first_idx + lanes)
-      let height =
-        max_item_size_in_row(first_idx, end_idx, fallback, measured, 0.0)
-      let next_acc = dict.insert(into: acc, for: row, insert: #(cursor, height))
-      let next_cursor = case row + 1 < total_rows {
-        True -> cursor +. height +. gap
-        False -> cursor +. height
-      }
-      build_variable_rows(
-        row + 1,
-        total_rows,
-        count,
-        lanes,
-        gap,
-        fallback,
-        measured,
-        next_cursor,
-        next_acc,
-      )
-    }
+  spans: List(RowSpan),
+) -> #(Float, List(RowSpan)) {
+  case span.first < span.end {
+    True -> #(span_end(span, gap) +. gap, [span, ..spans])
+    False -> #(span.start, spans)
   }
 }
 
-fn max_item_size_in_row(
-  idx: Int,
-  end_idx: Int,
-  fallback: Float,
-  measured: Dict(Int, Float),
-  best: Float,
-) -> Float {
-  case idx >= end_idx {
-    True -> best
-    False -> {
-      let size = case dict.get(measured, idx) {
-        Ok(s) if s >. 0.0 -> s
-        _ -> fallback
-      }
-      max_item_size_in_row(
-        idx + 1,
-        end_idx,
-        fallback,
-        measured,
-        float.max(best, size),
-      )
-    }
-  }
+fn span_start(span: RowSpan, row: Int, gap: Float) -> Float {
+  span.start +. int.to_float(row - span.first) *. { span.height +. gap }
 }
 
-fn layout_count(layout: Layout) -> Int {
-  case layout {
-    UniformLayout(count: c, ..) -> c
-    VariableLayout(count: c, ..) -> c
-  }
+fn span_end(span: RowSpan, gap: Float) -> Float {
+  span_start(span, span.end - 1, gap) +. span.height
 }
 
-fn layout_lanes(layout: Layout) -> Int {
-  case layout {
-    UniformLayout(lanes: l, ..) -> l
-    VariableLayout(lanes: l, ..) -> l
-  }
+fn span_tree(spans: List(RowSpan)) -> RowTree {
+  take_span_tree(spans, list.length(spans)).0
 }
 
-fn layout_total_rows(layout: Layout) -> Int {
-  case layout {
-    UniformLayout(total_rows: r, ..) -> r
-    VariableLayout(total_rows: r, ..) -> r
-  }
-}
-
-fn layout_total_size(layout: Layout) -> Float {
-  case layout {
-    UniformLayout(total_size: t, ..) -> t
-    VariableLayout(total_size: t, ..) -> t
-  }
-}
-
-fn row_start_of(layout: Layout, row: Int) -> Float {
-  case layout {
-    UniformLayout(item_size: s, gap: g, padding_start: ps, ..) ->
-      ps +. int.to_float(row) *. { s +. g }
-    VariableLayout(rows: rows, padding_start: ps, ..) ->
-      case dict.get(rows, row) {
-        Ok(#(start, _)) -> start
-        Error(Nil) -> ps
-      }
-  }
-}
-
-fn row_height_of(layout: Layout, row: Int) -> Float {
-  case layout {
-    UniformLayout(item_size: s, ..) -> s
-    VariableLayout(rows: rows, fallback_size: fb, ..) ->
-      case dict.get(rows, row) {
-        Ok(#(_, h)) -> h
-        Error(Nil) -> fb
-      }
-  }
-}
-
-fn row_end_of(layout: Layout, row: Int) -> Float {
-  row_start_of(layout, row) +. row_height_of(layout, row)
-}
-
-fn layout_item_size(layout: Layout, index: Int) -> Float {
-  case layout {
-    UniformLayout(item_size: s, ..) -> s
-    VariableLayout(fallback_size: fb, measured_sizes: m, ..) ->
-      case dict.get(m, index) {
-        Ok(s) if s >. 0.0 -> s
-        _ -> fb
-      }
-  }
-}
-
-fn row_at_offset(layout: Layout, offset: Float) -> Int {
-  let total_rows = layout_total_rows(layout)
-  case total_rows <= 1 {
-    True -> 0
-    False ->
-      case layout {
-        UniformLayout(item_size: s, gap: g, padding_start: ps, ..) -> {
-          let stride = s +. g
-          case stride <=. 0.0 {
-            True -> 0
-            False -> {
-              let raw = float.truncate(float.floor({ offset -. ps } /. stride))
-              int.clamp(raw, min: 0, max: total_rows - 1)
-            }
-          }
+fn take_span_tree(
+  spans: List(RowSpan),
+  length: Int,
+) -> #(RowTree, List(RowSpan)) {
+  case length, spans {
+    0, _ | _, [] -> #(NoRows, spans)
+    _, [_, ..] -> {
+      let half = length / 2
+      let #(before, remaining) = take_span_tree(spans, half)
+      case remaining {
+        [] -> #(before, [])
+        [span, ..rest] -> {
+          let #(after, remaining) = take_span_tree(rest, length - half - 1)
+          #(Rows(span, before, after), remaining)
         }
-        VariableLayout(..) ->
-          binary_search_row(layout, offset, 0, total_rows - 1)
+      }
+    }
+  }
+}
+
+fn clamped_row(layout: PreparedLayout, index: Int) -> Int {
+  int.clamp(index, min: 0, max: layout.count - 1) / layout.lanes
+}
+
+fn row_geometry(tree: RowTree, row: Int, gap: Float) -> #(Float, Float) {
+  case tree {
+    NoRows -> #(0.0, 0.0)
+    Rows(span, before, after) ->
+      case row < span.first, row >= span.end {
+        True, _ -> row_geometry(before, row, gap)
+        False, True -> row_geometry(after, row, gap)
+        False, False -> #(span_start(span, row, gap), span.height)
       }
   }
 }
 
-fn binary_search_row(
-  layout: Layout,
+fn row_start_of(layout: PreparedLayout, row: Int) -> Float {
+  row_geometry(layout.rows, row, layout.gap).0
+}
+
+fn row_end_of(layout: PreparedLayout, row: Int) -> Float {
+  let #(start, height) = row_geometry(layout.rows, row, layout.gap)
+  start +. height
+}
+
+fn at_end_of(layout: PreparedLayout, scroll: Float, viewport: Float) -> Bool {
+  layout.count == 0
+  || float.max(0.0, scroll) +. viewport >=. layout.total_size -. edge_threshold
+}
+
+fn unrendered_after(layout: PreparedLayout) -> Float {
+  case layout.count {
+    0 -> layout.padding_end
+    _ -> layout.total_size -. layout.padding_start
+  }
+}
+
+fn intersecting_rows(
+  layout: PreparedLayout,
+  start: Float,
+  end: Float,
+) -> #(Int, Int) {
+  case end >. start {
+    False -> #(0, 0)
+    True -> {
+      let first =
+        first_row_ending_after(
+          layout.positive_rows,
+          start,
+          layout.gap,
+          layout.total_rows,
+        )
+      let last =
+        last_row_started(layout.positive_rows, end, layout.gap, False, -1)
+      case first <= last {
+        True -> #(first, last + 1)
+        False -> #(0, 0)
+      }
+    }
+  }
+}
+
+fn visible_indices(layout: PreparedLayout, rows: #(Int, Int)) -> #(Int, Int) {
+  case rows.0 < rows.1 {
+    True -> #(
+      rows.0 * layout.lanes,
+      int.min(layout.count, rows.1 * layout.lanes) - 1,
+    )
+    False -> #(0, -1)
+  }
+}
+
+fn expand_rows(
+  layout: PreparedLayout,
+  rows: #(Int, Int),
+  overscan: Int,
+) -> #(Int, Int) {
+  case rows.0 < rows.1 {
+    False -> rows
+    True -> {
+      let overscan = int.max(0, overscan)
+      #(
+        int.max(0, rows.0 - overscan),
+        int.min(layout.total_rows, rows.1 + overscan),
+      )
+    }
+  }
+}
+
+fn first_row_ending_after(
+  tree: RowTree,
   offset: Float,
-  low: Int,
-  high: Int,
+  gap: Float,
+  otherwise: Int,
 ) -> Int {
-  case low >= high {
-    True -> low
-    False -> {
-      let mid = low + { high - low } / 2
-      case row_end_of(layout, mid) <=. offset {
-        True -> binary_search_row(layout, offset, mid + 1, high)
-        False -> binary_search_row(layout, offset, low, mid)
-      }
-    }
-  }
-}
-
-fn first_visible_row(layout: Layout, view_start: Float) -> Int {
-  let total_rows = layout_total_rows(layout)
-  case total_rows <= 1 {
-    True -> 0
-    False ->
-      case layout {
-        UniformLayout(item_size: s, gap: g, padding_start: ps, ..) -> {
-          let stride = s +. g
-          case stride <=. 0.0 || view_start <=. ps {
-            True -> 0
-            False -> {
-              let r =
-                float.truncate(float.floor({ view_start -. ps } /. stride))
-              let clamped = int.clamp(r, min: 0, max: total_rows - 1)
-              case
-                clamped + 1 < total_rows
-                && row_end_of(layout, clamped) <=. view_start
-              {
-                True -> clamped + 1
-                False -> clamped
-              }
-            }
+  case tree {
+    NoRows -> otherwise
+    Rows(span, before, after) ->
+      case span_end(span, gap) <=. offset, span.start >. offset {
+        True, _ -> first_row_ending_after(after, offset, gap, otherwise)
+        False, True -> first_row_ending_after(before, offset, gap, span.first)
+        False, False -> {
+          let row = row_started_in_span(span, offset, gap, True)
+          case span_start(span, row, gap) +. span.height >. offset {
+            True -> row
+            False -> row + 1
           }
         }
-        VariableLayout(..) ->
-          binary_search_row(layout, view_start, 0, total_rows - 1)
       }
   }
 }
 
-fn last_visible_row(layout: Layout, first_row: Int, view_end: Float) -> Int {
-  let total_rows = layout_total_rows(layout)
-  case total_rows <= 1 {
-    True -> 0
-    False ->
-      case layout {
-        UniformLayout(item_size: s, gap: g, padding_start: ps, ..) -> {
-          let stride = s +. g
-          case stride <=. 0.0 {
-            True -> total_rows - 1
-            False -> {
-              let raw =
-                float.truncate(float.floor({ view_end -. ps } /. stride))
-              let clamped = int.clamp(raw, min: first_row, max: total_rows - 1)
-              case
-                clamped > first_row
-                && row_start_of(layout, clamped) >=. view_end
-              {
-                True -> clamped - 1
-                False -> clamped
-              }
-            }
-          }
-        }
-        VariableLayout(..) ->
-          binary_search_last_visible(
-            layout,
-            view_end,
-            first_row,
-            total_rows - 1,
-          )
-      }
-  }
-}
-
-fn binary_search_last_visible(
-  layout: Layout,
-  view_end: Float,
-  low: Int,
-  high: Int,
+fn last_row_started(
+  tree: RowTree,
+  offset: Float,
+  gap: Float,
+  inclusive: Bool,
+  otherwise: Int,
 ) -> Int {
-  case low >= high {
-    True -> low
-    False -> {
-      let mid = low + { high - low + 1 } / 2
-      case row_start_of(layout, mid) <. view_end {
-        True -> binary_search_last_visible(layout, view_end, mid, high)
-        False -> binary_search_last_visible(layout, view_end, low, mid - 1)
+  case tree {
+    NoRows -> otherwise
+    Rows(span, before, after) ->
+      case
+        precedes(span.start, offset, inclusive),
+        precedes(span_start(span, span.end - 1, gap), offset, inclusive)
+      {
+        False, _ -> last_row_started(before, offset, gap, inclusive, otherwise)
+        True, True ->
+          last_row_started(after, offset, gap, inclusive, span.end - 1)
+        True, False -> row_started_in_span(span, offset, gap, inclusive)
       }
-    }
   }
 }
 
-fn build_items_for_rows(
-  layout: Layout,
-  start_row: Int,
-  end_row_excl: Int,
-) -> List(VirtualItem) {
-  let lanes = layout_lanes(layout)
-  let count = layout_count(layout)
-  collect_row_items(layout, start_row, end_row_excl, lanes, count, [])
-  |> list.reverse
+fn precedes(start: Float, offset: Float, inclusive: Bool) -> Bool {
+  start <. offset || inclusive && start == offset
 }
 
-fn collect_row_items(
-  layout: Layout,
-  row: Int,
-  end_row_excl: Int,
-  lanes: Int,
-  count: Int,
+fn row_started_in_span(
+  span: RowSpan,
+  offset: Float,
+  gap: Float,
+  inclusive: Bool,
+) -> Int {
+  let relative =
+    float.truncate(float.floor(
+      { offset -. span.start } /. { span.height +. gap },
+    ))
+  let row = int.clamp(span.first + relative, min: span.first, max: span.end - 1)
+  // Use the actual endpoints to correct rounding at exact row boundaries.
+  case precedes(span_start(span, row, gap), offset, inclusive) {
+    False -> row - 1
+    True ->
+      case
+        row + 1 < span.end
+        && precedes(span_start(span, row + 1, gap), offset, inclusive)
+      {
+        True -> row + 1
+        False -> row
+      }
+  }
+}
+
+fn collect_tree_items(
+  layout: PreparedLayout,
+  tree: RowTree,
+  first: Int,
+  end: Int,
   acc: List(VirtualItem),
 ) -> List(VirtualItem) {
-  case row >= end_row_excl {
-    True -> acc
-    False -> {
-      let start = row_start_of(layout, row)
-      let first_idx = row * lanes
-      let end_idx = int.min(count, first_idx + lanes)
-      let next_acc =
-        collect_lane_items(layout, row, start, first_idx, end_idx, lanes, acc)
-      collect_row_items(layout, row + 1, end_row_excl, lanes, count, next_acc)
+  case tree {
+    NoRows -> acc
+    Rows(span, before, after) -> {
+      let acc = case first < span.first {
+        True -> collect_tree_items(layout, before, first, end, acc)
+        False -> acc
+      }
+      let acc =
+        collect_span_items(
+          layout,
+          span,
+          int.max(first, span.first),
+          int.min(end, span.end),
+          acc,
+        )
+      case end > span.end {
+        True -> collect_tree_items(layout, after, first, end, acc)
+        False -> acc
+      }
+    }
+  }
+}
+
+fn collect_span_items(
+  layout: PreparedLayout,
+  span: RowSpan,
+  row: Int,
+  end: Int,
+  acc: List(VirtualItem),
+) -> List(VirtualItem) {
+  case row < end {
+    False -> acc
+    True -> {
+      let first = row * layout.lanes
+      let stop = int.min(layout.count, first + layout.lanes)
+      let start = span_start(span, row, layout.gap)
+      let acc =
+        collect_lane_items(layout, span.measured, row, start, first, stop, acc)
+      collect_span_items(layout, span, row + 1, end, acc)
     }
   }
 }
 
 fn collect_lane_items(
-  layout: Layout,
+  layout: PreparedLayout,
+  measured: Bool,
   row: Int,
-  row_start: Float,
-  idx: Int,
-  end_idx: Int,
-  lanes: Int,
+  start: Float,
+  index: Int,
+  end: Int,
   acc: List(VirtualItem),
 ) -> List(VirtualItem) {
-  case idx >= end_idx {
-    True -> acc
-    False -> {
-      let size = layout_item_size(layout, idx)
+  case index < end {
+    False -> acc
+    True -> {
+      let size = case measured {
+        False -> layout.fallback_size
+        True ->
+          case dict.get(layout.measured_sizes, index) {
+            Ok(size) if size >. 0.0 -> size
+            Ok(_) | Error(Nil) -> layout.fallback_size
+          }
+      }
       let item =
         VirtualItem(
-          index: idx,
-          row: row,
-          lane: idx % lanes,
-          start: row_start,
-          size: size,
-          end: row_start +. size,
+          index,
+          row,
+          index % layout.lanes,
+          start,
+          size,
+          start +. size,
         )
-      collect_lane_items(layout, row, row_start, idx + 1, end_idx, lanes, [
+      collect_lane_items(layout, measured, row, start, index + 1, end, [
         item,
         ..acc
       ])
@@ -1063,32 +1060,38 @@ fn collect_lane_items(
 
 fn active_sticky_index(
   sticky: List(Int),
-  layout: Layout,
+  layout: PreparedLayout,
   view_start: Float,
 ) -> Option(Int) {
-  let lanes = layout_lanes(layout)
-  let count = layout_count(layout)
-  list.fold(sticky, None, fn(acc, idx) {
-    case idx >= 0 && idx < count {
-      False -> acc
-      True -> {
-        let r = idx / lanes
-        case row_start_of(layout, r) <=. view_start {
-          True -> Some(idx)
-          False -> acc
-        }
+  case sticky {
+    [] -> None
+    [_, ..] -> {
+      let last_row =
+        last_row_started(layout.rows, view_start, layout.gap, True, -1)
+      let exclusive = int.min(layout.count, { last_row + 1 } * layout.lanes)
+      let active =
+        list.fold(sticky, -1, fn(active, index) {
+          case index > active && index < exclusive {
+            True -> index
+            False -> active
+          }
+        })
+      case active {
+        -1 -> None
+        _ -> Some(active)
       }
     }
-  })
+  }
 }
 
 fn merge_row_ranges(ranges: List(#(Int, Int))) -> List(#(Int, Int)) {
-  let non_empty = list.filter(ranges, fn(r) { r.1 > r.0 })
   let sorted =
-    list.sort(non_empty, by: fn(a, b) {
+    list.filter(ranges, fn(r) { r.1 > r.0 })
+    |> list.sort(by: fn(a, b) {
       case int.compare(a.0, with: b.0) {
         order.Eq -> int.compare(a.1, with: b.1)
-        other -> other
+        order.Lt -> order.Lt
+        order.Gt -> order.Gt
       }
     })
   list.fold(sorted, [], fn(acc, range) {
@@ -1105,15 +1108,13 @@ fn merge_row_ranges(ranges: List(#(Int, Int))) -> List(#(Int, Int)) {
 }
 
 fn materialize_plan_ranges(
-  layout: Layout,
+  layout: PreparedLayout,
   ranges: List(#(Int, Int)),
-  total: Float,
 ) -> #(List(VirtualItem), Float, Dict(Int, Float), Float) {
   case ranges {
-    [] -> #([], 0.0, dict.new(), total)
+    [] -> #([], layout.padding_start, dict.new(), unrendered_after(layout))
     [#(first_start, _), ..] -> {
       let before_size = row_start_of(layout, first_start)
-      let lanes = layout_lanes(layout)
       let #(items_rev, gaps, last_end) =
         list.fold(ranges, #([], dict.new(), before_size), fn(acc, range) {
           let #(items_acc, gaps_acc, prev_end) = acc
@@ -1127,22 +1128,19 @@ fn materialize_plan_ranges(
                 True ->
                   dict.insert(
                     into: gaps_acc,
-                    for: r_start * lanes,
+                    for: r_start * layout.lanes,
                     insert: gap_h,
                   )
                 False -> gaps_acc
               }
             }
           }
-          let block_items = build_items_for_rows(layout, r_start, r_end)
           let next_items =
-            list.fold(block_items, items_acc, fn(i_acc, item) {
-              [item, ..i_acc]
-            })
+            collect_tree_items(layout, layout.rows, r_start, r_end, items_acc)
           let next_end = row_end_of(layout, r_end - 1)
           #(next_items, next_gaps, next_end)
         })
-      let after_size = float.max(0.0, total -. last_end)
+      let after_size = float.max(0.0, layout.total_size -. last_end)
       #(list.reverse(items_rev), before_size, gaps, after_size)
     }
   }

@@ -10,6 +10,11 @@ const f_parked = 64
 
 const f_deferred = 128
 
+const f_parked_self = 1024
+
+@external(javascript, "../../lui_ffi.mjs", "inst_parent")
+fn inst_parent(inst: inst) -> Option(inst)
+
 @external(javascript, "../../lui_ffi.mjs", "inst_path")
 fn inst_path(inst: inst) -> String
 
@@ -153,10 +158,10 @@ fn restore_or_mount_impl(
     Some(kept) -> {
       inst_map_delete(owner, "keptChildren", key)
       set_kept_backlink(env, kept.mounted, None)
-      set_parked_in_mounted(env, kept.mounted, False)
+      unpark_mounted_roots(env, kept.mounted)
       env.move_mounted(kept.mounted, parent_dom, anchor)
       rebind_parent_dom(env, kept.mounted, parent_dom, False)
-      case env.runs_mounts {
+      case env.runs_mounts && !inst_flag(owner, f_parked) {
         True -> reattach_mounts(env, kept.mounted)
         False -> Nil
       }
@@ -182,10 +187,13 @@ fn park_or_dispose_impl(
   case should_park {
     True -> {
       let park_dom = env.create_container()
-      detach_mounts(env, inner)
+      case !inst_flag(owner, f_parked) {
+        True -> detach_mounts(env, inner)
+        False -> Nil
+      }
       env.move_mounted(inner, park_dom, None)
       rebind_parent_dom(env, inner, park_dom, True)
-      set_parked_in_mounted(env, inner, True)
+      park_mounted_roots(env, inner)
       let entry =
         KeptEntry(
           key: key,
@@ -291,7 +299,7 @@ fn evict_parked_loop(
     True -> Nil
     False -> {
       let inst = ffi.vec_get(batch, idx)
-      case inst_flag(inst, f_parked) && !inst_flag(inst, f_disposed) {
+      case inst_flag(inst, f_parked_self) && !inst_flag(inst, f_disposed) {
         False -> Nil
         True -> {
           let entry_opt: Option(KeptEntry(inst, host_node, mnode)) =
@@ -405,22 +413,31 @@ fn set_kept_backlink(
   }
 }
 
-fn set_instance_parked_recursive(
+fn parent_is_parked(inst: inst) -> Bool {
+  case inst_parent(inst) {
+    Some(parent) -> inst_flag(parent, f_parked)
+    None -> False
+  }
+}
+
+fn update_effective_parked(
   env: KaEnv(inst, host_node, mnode),
   inst: inst,
-  parked: Bool,
+  ancestor_parked: Bool,
 ) -> Nil {
-  case inst_flag(inst, f_parked) == parked {
+  let next_parked = inst_flag(inst, f_parked_self) || ancestor_parked
+  let prev_parked = inst_flag(inst, f_parked)
+  case prev_parked == next_parked {
     True -> Nil
     False -> {
-      inst_set_flag(inst, f_parked, parked)
+      inst_set_flag(inst, f_parked, next_parked)
       case
         inst_flag(inst, f_has_head)
         && !inst_flag(inst, f_deferred)
         && !inst_flag(inst, f_disposed)
       {
         True -> {
-          let delta = case parked {
+          let delta = case next_parked {
             True -> -1
             False -> 1
           }
@@ -436,12 +453,12 @@ fn set_instance_parked_recursive(
       case inst_has_coll(inst, "children") {
         True -> {
           let children_vec = inst_coll_values_vec(inst, "children")
-          park_children_vec(
+          update_children_parked(
             env,
             children_vec,
             0,
             ffi.vec_length(children_vec),
-            parked,
+            next_parked,
           )
         }
         False -> Nil
@@ -450,18 +467,18 @@ fn set_instance_parked_recursive(
   }
 }
 
-fn park_children_vec(
+fn update_children_parked(
   env: KaEnv(inst, host_node, mnode),
   vec: Vec(inst),
   idx: Int,
   len: Int,
-  parked: Bool,
+  ancestor_parked: Bool,
 ) -> Nil {
   case idx >= len {
     True -> Nil
     False -> {
-      set_instance_parked_recursive(env, ffi.vec_get(vec, idx), parked)
-      park_children_vec(env, vec, idx + 1, len, parked)
+      update_effective_parked(env, ffi.vec_get(vec, idx), ancestor_parked)
+      update_children_parked(env, vec, idx + 1, len, ancestor_parked)
     }
   }
 }
@@ -506,7 +523,7 @@ fn walk_ka(
       )
     KaInst(inst, mounted) -> {
       on_inst(inst)
-      case descend_inst {
+      case descend_inst && !inst_flag(inst, f_parked) {
         True -> walk_ka(env, mounted, on_mounts, on_inst, descend_inst)
         False -> Nil
       }
@@ -542,16 +559,31 @@ fn reattach_mounts(env: KaEnv(inst, host_node, mnode), node: mnode) -> Nil {
   walk_ka(env, node, env.restart_mounts, fn(_) { Nil }, True)
 }
 
-fn set_parked_in_mounted(
+fn park_mounted_roots(env: KaEnv(inst, host_node, mnode), node: mnode) -> Nil {
+  walk_ka(
+    env,
+    node,
+    fn(_) { Nil },
+    fn(inst) {
+      inst_set_flag(inst, f_parked_self, True)
+      update_effective_parked(env, inst, parent_is_parked(inst))
+    },
+    False,
+  )
+}
+
+fn unpark_mounted_roots(
   env: KaEnv(inst, host_node, mnode),
   node: mnode,
-  parked: Bool,
 ) -> Nil {
   walk_ka(
     env,
     node,
     fn(_) { Nil },
-    fn(inst) { set_instance_parked_recursive(env, inst, parked) },
+    fn(inst) {
+      inst_set_flag(inst, f_parked_self, False)
+      update_effective_parked(env, inst, parent_is_parked(inst))
+    },
     False,
   )
 }

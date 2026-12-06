@@ -1,8 +1,9 @@
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import gleam/string
 import lui/command.{type Command}
-import lui/internal/ffi.{type Erased, type MutMap, type Ref, type Vec}
+import lui/internal/ffi.{type Erased, type MutMap, type Ref}
 import lui/renderer.{type MountOptions, MountOptions}
 import lui/step.{type SharedKey}
 import lui/subscription.{type Subscription}
@@ -17,6 +18,11 @@ pub type AsyncResult(a, e) {
   Success(value: a, waiting: Bool, updated_at: Int)
   /// Last fetch failed; `previous` retains the last known `Success` value unless `drop_previous: True`.
   Failure(error: e, waiting: Bool, previous: Option(a))
+}
+
+pub type FetchError(e) {
+  FetchFailed(e)
+  FetchCancelled
 }
 
 /// Declarative definition for a keyed cached query.
@@ -40,9 +46,30 @@ pub type QueryCodec(a) {
   )
 }
 
+pub fn string_codec() -> QueryCodec(String) {
+  QueryCodec(fn(value) { Ok(ffi.unsafe_coerce(value)) }, ffi.decode_json_string)
+}
+
+pub fn int_codec() -> QueryCodec(Int) {
+  QueryCodec(fn(value) { Ok(ffi.unsafe_coerce(value)) }, ffi.decode_json_int)
+}
+
+pub fn float_codec() -> QueryCodec(Float) {
+  QueryCodec(fn(value) { Ok(ffi.unsafe_coerce(value)) }, ffi.decode_json_float)
+}
+
+pub fn bool_codec() -> QueryCodec(Bool) {
+  QueryCodec(fn(value) { Ok(ffi.unsafe_coerce(value)) }, ffi.decode_json_bool)
+}
+
 /// Opaque rollback handle returned by `set_data` and `update_data`.
 pub opaque type OptimisticSnapshot {
-  OptimisticSnapshot(rollback_fn: fn() -> Nil)
+  OptimisticSnapshot(
+    client: QueryClient,
+    entry: CacheEntry,
+    write_token: Int,
+    previous: EntryState,
+  )
 }
 
 type ErasedCodec {
@@ -53,22 +80,42 @@ type ErasedCodec {
 }
 
 type Waiter {
-  Waiter(id: Int, callback: fn(Result(Erased, Erased)) -> Nil)
+  Waiter(
+    id: Int,
+    settle: fn(Result(Erased, Erased)) -> Nil,
+    cancel: fn() -> Nil,
+  )
+}
+
+type RunStatus {
+  Starting
+  Running(cancel: fn() -> Nil)
+  Cancelled
+  Settled
 }
 
 type InFlight {
-  InFlight(run_id: Int, cancel: Ref(fn() -> Nil), waiters: Ref(List(Waiter)))
+  InFlight(id: Int, status: Ref(RunStatus), waiters: Ref(List(Waiter)))
+}
+
+type EntryState {
+  EntryState(
+    result: AsyncResult(Erased, Erased),
+    invalidated: Bool,
+    pending_wire: Option(#(Erased, Int)),
+    write_token: Int,
+  )
 }
 
 type CacheEntry {
   CacheEntry(
+    id: Int,
     key: String,
-    query_name: Ref(String),
+    name: String,
+    subkey: String,
     redacted: Ref(Bool),
     tags: Ref(List(String)),
-    result: Ref(AsyncResult(Erased, Erased)),
-    invalidated: Ref(Bool),
-    needs_decode: Ref(Bool),
+    state: Ref(EntryState),
     in_flight: Ref(Option(InFlight)),
     subscribers: MutMap(Int, fn(AsyncResult(Erased, Erased)) -> Nil),
     refetch: Ref(Option(fn() -> Nil)),
@@ -90,28 +137,28 @@ pub opaque type QueryClient {
 pub fn is_initial(result: AsyncResult(a, e)) -> Bool {
   case result {
     Initial -> True
-    _ -> False
+    Loading | Success(..) | Failure(..) -> False
   }
 }
 
 pub fn is_loading(result: AsyncResult(a, e)) -> Bool {
   case result {
     Loading -> True
-    _ -> False
+    Initial | Success(..) | Failure(..) -> False
   }
 }
 
 pub fn is_success(result: AsyncResult(a, e)) -> Bool {
   case result {
     Success(..) -> True
-    _ -> False
+    Initial | Loading | Failure(..) -> False
   }
 }
 
 pub fn is_failure(result: AsyncResult(a, e)) -> Bool {
   case result {
     Failure(..) -> True
-    _ -> False
+    Initial | Loading | Success(..) -> False
   }
 }
 
@@ -138,7 +185,7 @@ pub fn value(result: AsyncResult(a, e)) -> Option(a) {
 pub fn error(result: AsyncResult(a, e)) -> Option(e) {
   case result {
     Failure(error: err, ..) -> Some(err)
-    _ -> None
+    Initial | Loading | Success(..) -> None
   }
 }
 
@@ -190,7 +237,8 @@ pub fn flat_map(
           Success(value: b, waiting: w || bw, updated_at: ts)
         Failure(error: err, waiting: fw, previous: prev) ->
           Failure(error: err, waiting: w || fw, previous: prev)
-        other -> other
+        Initial -> Initial
+        Loading -> Loading
       }
   }
 }
@@ -260,7 +308,8 @@ fn has_failure(
     [] -> None
     [Failure(error: err, waiting: w, ..), ..] ->
       Some(Failure(error: err, waiting: w, previous: None))
-    [_, ..rest] -> has_failure(rest)
+    [Initial, ..rest] | [Loading, ..rest] | [Success(..), ..rest] ->
+      has_failure(rest)
   }
 }
 
@@ -325,19 +374,18 @@ pub fn with_tags(
 
 /// Compute the canonical cache key string for `(def, args)`.
 pub fn cache_key(def: QueryDef(args, a, e), args: args) -> String {
-  let sub = def.key_fn(args)
-  case sub {
-    "" -> def.name
-    _ ->
-      case
-        sub == def.name
-        || string.starts_with(sub, def.name <> ":")
-        || string.starts_with(sub, def.name <> "/")
-      {
-        True -> sub
-        False -> def.name <> ":" <> sub
-      }
-  }
+  storage_key(def.name, def.key_fn(args))
+}
+
+fn storage_key(name: String, subkey: String) -> String {
+  "q:" <> escape_key_segment(name) <> ":" <> escape_key_segment(subkey)
+}
+
+fn escape_key_segment(segment: String) -> String {
+  segment
+  |> string.replace(each: "%", with: "%25")
+  |> string.replace(each: ":", with: "%3A")
+  |> string.replace(each: "*", with: "%2A")
 }
 
 // --- QueryClient Lifecycle ---
@@ -367,14 +415,15 @@ pub fn register_codec(
   let erased_codec =
     ErasedCodec(
       encode: fn(raw) { codec.encode(ffi.unsafe_coerce(raw)) },
-      decode: fn(raw) {
-        case codec.decode(raw) {
-          Ok(v) -> Ok(ffi.unsafe_coerce(v))
-          Error(msg) -> Error(msg)
-        }
-      },
+      decode: fn(raw) { result.map(codec.decode(raw), ffi.unsafe_coerce) },
     )
   ffi.map_set(client.codecs, def.name, erased_codec)
+  list.each(ffi.map_values(client.entries), fn(entry) {
+    case entry.name == def.name {
+      True -> decode_if_registered(client, entry)
+      False -> Nil
+    }
+  })
 }
 
 /// Read the current cached `AsyncResult` without triggering a network fetch.
@@ -386,15 +435,11 @@ pub fn peek(
   let key = cache_key(def, args)
   case ffi.map_get(client.entries, key) {
     None -> Initial
-    Some(entry) -> {
-      sync_entry_metadata(client, entry, def, args)
-      ensure_decoded(client, entry, def.name)
-      coerce_result(ffi.get_ref(entry.result))
-    }
+    Some(entry) -> coerce_result(ffi.get_ref(entry.state).result)
   }
 }
 
-/// Read the cached `AsyncResult` by raw key string (`Initial` if absent).
+/// Check whether the cache contains this exact canonical key.
 pub fn has_key(client: QueryClient, key: String) -> Bool {
   ffi.map_has(client.entries, key)
 }
@@ -414,25 +459,7 @@ pub fn fetch(
   args: args,
   on_done: fn(Result(a, e)) -> Nil,
 ) -> fn() -> Nil {
-  let key = cache_key(def, args)
-  let entry = get_or_create_entry(client, key, def, args)
-  ensure_decoded(client, entry, def.name)
-
-  case ffi.get_ref(entry.in_flight) {
-    Some(inflight) -> attach_waiter(entry, inflight, on_done)
-    None ->
-      case is_entry_fresh(client, entry, def.stale_ms) {
-        True ->
-          case ffi.get_ref(entry.result) {
-            Success(value: raw_val, ..) -> {
-              on_done(Ok(ffi.unsafe_coerce(raw_val)))
-              noop
-            }
-            _ -> start_fetch(client, entry, def, args, Some(on_done))
-          }
-        False -> start_fetch(client, entry, def, args, Some(on_done))
-      }
-  }
+  fetch_with(client, def, args, on_done, noop)
 }
 
 /// Force an immediate refetch for `(def, args)`, cancelling any superseded in-flight fetch.
@@ -442,10 +469,9 @@ pub fn refetch(
   args: args,
   on_done: fn(Result(a, e)) -> Nil,
 ) -> fn() -> Nil {
-  let key = cache_key(def, args)
-  let entry = get_or_create_entry(client, key, def, args)
-  cancel_in_flight(entry, False)
-  start_fetch(client, entry, def, args, Some(on_done))
+  let entry = get_or_create_entry(client, def, args)
+  cancel_in_flight(entry)
+  start_or_join(client, entry, def, args, new_waiter(on_done, noop))
 }
 
 /// Warm the cache for `(def, args)` if stale and not already in flight.
@@ -454,9 +480,7 @@ pub fn prefetch(
   def: QueryDef(args, a, e),
   args: args,
 ) -> Nil {
-  let key = cache_key(def, args)
-  let entry = get_or_create_entry(client, key, def, args)
-  ensure_decoded(client, entry, def.name)
+  let entry = get_or_create_entry(client, def, args)
   case ffi.get_ref(entry.in_flight) {
     Some(_) -> Nil
     None ->
@@ -480,19 +504,17 @@ pub fn subscribe(
   args: args,
   on_change: fn(AsyncResult(a, e)) -> Nil,
 ) -> fn() -> Nil {
-  let key = cache_key(def, args)
-  let entry = get_or_create_entry(client, key, def, args)
-  ensure_decoded(client, entry, def.name)
+  let entry = get_or_create_entry(client, def, args)
 
   let sub_id = ffi.next_uid()
   let erased_cb = fn(raw_res) { on_change(coerce_result(raw_res)) }
   ffi.map_set(entry.subscribers, sub_id, erased_cb)
 
   case ffi.get_ref(entry.in_flight) {
-    Some(_) -> on_change(coerce_result(ffi.get_ref(entry.result)))
+    Some(_) -> on_change(coerce_result(ffi.get_ref(entry.state).result))
     None ->
       case is_entry_fresh(client, entry, def.stale_ms) {
-        True -> on_change(coerce_result(ffi.get_ref(entry.result)))
+        True -> on_change(coerce_result(ffi.get_ref(entry.state).result))
         False -> {
           let _ = start_fetch(client, entry, def, args, None)
           Nil
@@ -501,8 +523,10 @@ pub fn subscribe(
   }
 
   fn() {
-    let _ = ffi.map_delete(entry.subscribers, sub_id)
-    Nil
+    case ffi.map_delete(entry.subscribers, sub_id) {
+      True -> maybe_cancel_if_unused(entry)
+      False -> Nil
+    }
   }
 }
 
@@ -516,35 +540,20 @@ pub fn set_data(
   args: args,
   value: a,
 ) -> OptimisticSnapshot {
-  let key = cache_key(def, args)
-  let entry = get_or_create_entry(client, key, def, args)
-  ensure_decoded(client, entry, def.name)
-
-  let prev_result = ffi.get_ref(entry.result)
-  let prev_invalidated = ffi.get_ref(entry.invalidated)
+  let updated_at = client.now()
+  let entry = get_or_create_entry(client, def, args)
+  let previous = ffi.get_ref(entry.state)
+  let write_token = ffi.next_uid()
   let next =
-    Success(
-      value: ffi.unsafe_coerce(value),
-      waiting: False,
-      updated_at: client.now(),
+    EntryState(
+      Success(ffi.unsafe_coerce(value), False, updated_at),
+      False,
+      None,
+      write_token,
     )
-  ffi.set_ref(entry.result, next)
-  ffi.set_ref(entry.invalidated, False)
-  ffi.set_ref(entry.needs_decode, False)
+  ffi.set_ref(entry.state, next)
   notify_subscribers(entry, next)
-
-  let rolled_back = ffi.new_ref(False)
-  OptimisticSnapshot(rollback_fn: fn() {
-    case ffi.get_ref(rolled_back) {
-      True -> Nil
-      False -> {
-        ffi.set_ref(rolled_back, True)
-        ffi.set_ref(entry.result, prev_result)
-        ffi.set_ref(entry.invalidated, prev_invalidated)
-        notify_subscribers(entry, prev_result)
-      }
-    }
-  })
+  OptimisticSnapshot(client, entry, write_token, previous)
 }
 
 /// Optimistically transform the current cached value (`Option(a)`) for `(def, args)`,
@@ -559,9 +568,25 @@ pub fn update_data(
   set_data(client, def, args, updater(current))
 }
 
-/// Restore the cache entry to its state prior to the corresponding `set_data`/`update_data` call.
+/// Restore the preceding state if this optimistic write still owns the live entry.
 pub fn rollback(snapshot: OptimisticSnapshot) -> Nil {
-  snapshot.rollback_fn()
+  let entry = snapshot.entry
+  case
+    is_live(snapshot.client, entry)
+    && ffi.get_ref(entry.state).write_token == snapshot.write_token
+  {
+    False -> Nil
+    True -> {
+      ffi.set_ref(entry.state, snapshot.previous)
+      notify_subscribers(entry, snapshot.previous)
+      case
+        ffi.get_ref(entry.state).write_token == snapshot.previous.write_token
+      {
+        True -> decode_if_registered(snapshot.client, entry)
+        False -> Nil
+      }
+    }
+  }
 }
 
 /// Remove a single cached entry and cancel any in-flight request for it.
@@ -574,9 +599,13 @@ pub fn remove_data(
   case ffi.map_get(client.entries, key) {
     None -> Nil
     Some(entry) -> {
-      cancel_in_flight(entry, False)
       let _ = ffi.map_delete(client.entries, key)
-      notify_subscribers(entry, Initial)
+      let cancel = detach_in_flight(entry)
+      let next = EntryState(Initial, False, None, ffi.next_uid())
+      ffi.set_ref(entry.state, next)
+      cancel()
+      notify_subscribers(entry, next)
+      ffi.map_clear(entry.subscribers)
     }
   }
 }
@@ -584,8 +613,13 @@ pub fn remove_data(
 /// Cancel all in-flight fetches and clear every entry from the cache.
 pub fn clear(client: QueryClient) -> Nil {
   let entries = ffi.map_values(client.entries)
-  list.each(entries, fn(entry) { cancel_in_flight(entry, False) })
+  let cancels =
+    list.map(entries, fn(entry) {
+      ffi.map_clear(entry.subscribers)
+      detach_in_flight(entry)
+    })
   ffi.map_clear(client.entries)
+  list.each(cancels, fn(cancel) { cancel() })
 }
 
 /// Alias of `clear` for tearing down a `QueryClient`.
@@ -599,7 +633,7 @@ pub fn dispose(client: QueryClient) -> Nil {
 pub fn invalidate_key(client: QueryClient, key: String) -> Nil {
   case ffi.map_get(client.entries, key) {
     None -> Nil
-    Some(entry) -> invalidate_cache_entry(entry)
+    Some(entry) -> invalidate_cache_entry(client, entry)
   }
 }
 
@@ -614,106 +648,78 @@ pub fn invalidate_entry(
 
 /// Invalidate all cached entries belonging to `def.name`.
 pub fn invalidate_query(client: QueryClient, def: QueryDef(args, a, e)) -> Nil {
-  let entries = ffi.map_values(client.entries)
-  list.each(entries, fn(entry) {
-    case ffi.get_ref(entry.query_name) == def.name {
-      True -> invalidate_cache_entry(entry)
-      False -> Nil
-    }
-  })
+  invalidate_matching(client, fn(entry) { entry.name == def.name })
 }
 
 /// Invalidate every cached entry whose cache key starts with `prefix`.
 pub fn invalidate_prefix(client: QueryClient, prefix: String) -> Nil {
-  let entries = ffi.map_values(client.entries)
-  list.each(entries, fn(entry) {
-    case string.starts_with(entry.key, prefix) {
-      True -> invalidate_cache_entry(entry)
-      False -> Nil
-    }
+  invalidate_matching(client, fn(entry) {
+    string.starts_with(entry.key, prefix)
   })
 }
 
 /// Invalidate every cached entry tagged with `tag`.
 pub fn invalidate_tag(client: QueryClient, tag: String) -> Nil {
-  let entries = ffi.map_values(client.entries)
-  list.each(entries, fn(entry) {
-    case list.contains(ffi.get_ref(entry.tags), any: tag) {
-      True -> invalidate_cache_entry(entry)
-      False -> Nil
-    }
+  invalidate_matching(client, fn(entry) {
+    list.contains(ffi.get_ref(entry.tags), tag)
   })
 }
 
 /// Invalidate a batch of keys, prefixes, or tags (used by `MountOptions.on_invalidate`).
 ///
-/// Matches exact keys, entries whose `query_name` equals a token, key prefixes ending in `*`
-/// (e.g. `"users:*"`), or entries containing a matching tag (or `"tag:<name>"`).
+/// Matches exact canonical keys, query names, canonical key prefixes ending in `*`
+/// (e.g. `"q:users:*"`), and tags (`"tag:<name>"` or a bare tag).
 pub fn invalidate_keys(client: QueryClient, keys: List(String)) -> Nil {
-  let entries = ffi.map_values(client.entries)
-  list.each(keys, fn(token) {
-    case string.starts_with(token, "tag:") {
-      True -> {
-        let tag = string.drop_start(from: token, up_to: 4)
-        invalidate_tag(client, tag)
-      }
-      False ->
-        case string.ends_with(token, "*") {
-          True -> {
-            let prefix = string.drop_end(from: token, up_to: 1)
-            invalidate_prefix(client, prefix)
-          }
-          False ->
-            list.each(entries, fn(entry) {
-              let matches =
-                entry.key == token
-                || ffi.get_ref(entry.query_name) == token
-                || list.contains(ffi.get_ref(entry.tags), any: token)
-              case matches {
-                True -> invalidate_cache_entry(entry)
-                False -> Nil
-              }
-            })
-        }
-    }
+  invalidate_matching(client, fn(entry) {
+    list.any(keys, fn(token) { matches_invalidation(entry, token) })
   })
+}
+
+fn matches_invalidation(entry: CacheEntry, token: String) -> Bool {
+  case token {
+    "tag:" <> tag -> list.contains(ffi.get_ref(entry.tags), tag)
+    _ ->
+      entry.key == token
+      || entry.name == token
+      || list.contains(ffi.get_ref(entry.tags), token)
+      || {
+        string.ends_with(token, "*")
+        && string.starts_with(entry.key, string.drop_end(token, 1))
+      }
+  }
+}
+
+fn invalidate_matching(
+  client: QueryClient,
+  matches: fn(CacheEntry) -> Bool,
+) -> Nil {
+  // Each live identity occurs once in the map. Select all matches before any callback runs.
+  let matched = list.filter(ffi.map_values(client.entries), matches)
+  list.each(matched, fn(entry) { invalidate_cache_entry(client, entry) })
 }
 
 // --- SSR Dehydration & Hydration ---
 
-/// Serialize all non-redacted `Success` cache entries into a JSON snapshot string.
-///
-/// Entries belonging to queries with `redacted: True`, as well as `Initial`, `Loading`,
-/// and `Failure` entries, are strictly omitted.
+/// Serialize non-redacted `Success` entries with registered codecs into a v2 snapshot.
 pub fn dehydrate(client: QueryClient) -> String {
-  let rows: Vec(Erased) = ffi.vec_new()
-  let entries = ffi.map_entries(client.entries)
-  list.each(entries, fn(pair) {
-    let #(key, entry) = pair
-    case ffi.get_ref(entry.redacted) {
-      True -> Nil
-      False ->
-        case ffi.get_ref(entry.result) {
-          Success(value: raw_val, updated_at: ts, ..) -> {
-            let encoded = encode_for_dehydrate(client, entry, raw_val)
-            case encoded {
-              Error(_) -> Nil
-              Ok(json_val) -> {
-                let row: Vec(Erased) = ffi.vec_new()
-                ffi.vec_push(row, ffi.unsafe_coerce(key))
-                ffi.vec_push(row, json_val)
-                ffi.vec_push(row, ffi.unsafe_coerce(ts))
-                ffi.vec_push(rows, ffi.unsafe_coerce(row))
-              }
-            }
+  let rows =
+    list.filter_map(ffi.map_values(client.entries), fn(entry) {
+      case ffi.get_ref(entry.redacted), ffi.get_ref(entry.state).result {
+        False, Success(value: value, updated_at: updated_at, ..) ->
+          case ffi.map_get(client.codecs, entry.name) {
+            Some(codec) ->
+              result.map(codec.encode(value), fn(wire) {
+                #(entry.name, entry.subkey, wire, updated_at)
+              })
+            None -> Error("No query codec")
           }
-          _ -> Nil
-        }
-    }
-  })
-  case ffi.json_stringify(ffi.unsafe_coerce(rows)) {
-    Ok(raw) -> raw
-    Error(_) -> "[]"
+        True, _ | False, Initial | False, Loading | False, Failure(..) ->
+          Error("Query is not serializable")
+      }
+    })
+  case ffi.encode_query_snapshot(rows) {
+    Ok(json) -> json
+    Error(_) -> "{\"v\":2,\"rows\":[]}"
   }
 }
 
@@ -725,99 +731,24 @@ pub fn dehydrate_for_script(client: QueryClient) -> String {
 /// Restore a dehydrated JSON snapshot into `client`, updating existing or creating new cache
 /// entries and notifying any already-attached subscribers.
 pub fn hydrate(client: QueryClient, raw_json: String) -> Result(Nil, String) {
-  let trimmed = string.trim(raw_json)
-  case string.starts_with(trimmed, "[") {
-    False -> Error("Expected JSON array snapshot")
-    True ->
-      case ffi.json_parse(trimmed) {
-        Error(err) -> Error(err)
-        Ok(parsed) ->
-          case ffi.try_call(fn() { hydrate_rows(client, parsed, 0) }) {
-            Ok(Ok(Nil)) -> Ok(Nil)
-            Ok(Error(err)) -> Error(err)
-            Error(err) -> Error(err)
-          }
-      }
-  }
-}
-
-fn hydrate_rows(
-  client: QueryClient,
-  outer_raw: Erased,
-  index: Int,
-) -> Result(Nil, String) {
-  let outer: Vec(Erased) = ffi.unsafe_coerce(outer_raw)
-  case ffi.vec_get_opt(outer, index) {
-    None -> Ok(Nil)
-    Some(row_raw) -> {
-      let row: Vec(Erased) = ffi.unsafe_coerce(row_raw)
-      case
-        ffi.vec_get_opt(row, 0),
-        ffi.vec_get_opt(row, 1),
-        ffi.vec_get_opt(row, 2)
-      {
-        Some(key_raw), Some(val_raw), Some(ts_raw) -> {
-          let key: String = ffi.unsafe_coerce(key_raw)
-          let ts: Int = ffi.unsafe_coerce(ts_raw)
-          apply_hydrated_entry(client, key, val_raw, ts)
-          hydrate_rows(client, outer_raw, index + 1)
-        }
-        _, _, _ -> Error("Malformed hydrated query entry")
-      }
-    }
-  }
-}
-
-fn apply_hydrated_entry(
-  client: QueryClient,
-  key: String,
-  raw_val: Erased,
-  updated_at: Int,
-) -> Nil {
-  let entry = case ffi.map_get(client.entries, key) {
-    Some(existing) -> existing
-    None -> {
-      let fresh =
-        CacheEntry(
-          key: key,
-          query_name: ffi.new_ref(""),
-          redacted: ffi.new_ref(False),
-          tags: ffi.new_ref([]),
-          result: ffi.new_ref(Initial),
-          invalidated: ffi.new_ref(False),
-          needs_decode: ffi.new_ref(True),
-          in_flight: ffi.new_ref(None),
-          subscribers: ffi.map_new(),
-          refetch: ffi.new_ref(None),
-        )
-      ffi.map_set(client.entries, key, fresh)
-      fresh
-    }
-  }
-  let qname = ffi.get_ref(entry.query_name)
-  let decode_outcome = case qname != "" {
-    True ->
-      case ffi.map_get(client.codecs, qname) {
-        Some(codec) ->
-          case codec.decode(raw_val) {
-            Ok(v) -> Ok(#(v, False))
-            Error(_) -> Error(Nil)
-          }
-        None -> Ok(#(raw_val, False))
-      }
-    False -> Ok(#(raw_val, True))
-  }
-  case decode_outcome {
-    Error(Nil) -> Nil
-    Ok(#(decoded_val, still_needs_decode)) -> {
-      let next =
-        Success(value: decoded_val, waiting: False, updated_at: updated_at)
-      ffi.set_ref(entry.result, next)
-      ffi.set_ref(entry.invalidated, False)
-      ffi.set_ref(entry.needs_decode, still_needs_decode)
-      notify_subscribers(entry, next)
-    }
-  }
+  use rows <- result.try(ffi.decode_query_snapshot(raw_json))
+  let entries =
+    list.map(rows, fn(row) {
+      let #(name, subkey, wire, updated_at) = row
+      let entry = find_or_create_entry(client, name, subkey)
+      let state = ffi.get_ref(entry.state)
+      ffi.set_ref(
+        entry.state,
+        EntryState(
+          ..state,
+          pending_wire: Some(#(wire, updated_at)),
+          write_token: ffi.next_uid(),
+        ),
+      )
+      entry
+    })
+  list.each(entries, fn(entry) { decode_if_registered(client, entry) })
+  Ok(Nil)
 }
 
 // --- Command & Subscription Integration Helpers ---
@@ -830,18 +761,26 @@ pub fn fetch_command(
   to_msg: fn(Result(a, e)) -> msg,
 ) -> Command(msg) {
   command.task_cancellable("query:" <> cache_key(def, args), fn(resolve, _fail) {
-    fetch(client, def, args, fn(res) { resolve(Some(to_msg(res))) })
+    fetch_with(client, def, args, fn(res) { resolve(Some(to_msg(res))) }, fn() {
+      resolve(None)
+    })
   })
 }
 
-/// Build an `Unmatched(a, e)` command requiring callers to handle both `Ok(a)` and `Error(e)` via `command.match`.
+/// Build a command with typed fetch failures and an explicit cancellation outcome.
 pub fn fallible_fetch_command(
   client: QueryClient,
   def: QueryDef(args, a, e),
   args: args,
-) -> command.Unmatched(a, e) {
+) -> command.Unmatched(a, FetchError(e)) {
   command.fallible_task("query:" <> cache_key(def, args), fn(resolve, _fail) {
-    fetch(client, def, args, resolve)
+    fetch_with(
+      client,
+      def,
+      args,
+      fn(res) { resolve(result.map_error(res, FetchFailed)) },
+      fn() { resolve(Error(FetchCancelled)) },
+    )
   })
 }
 
@@ -922,98 +861,119 @@ fn coerce_result(raw: AsyncResult(Erased, Erased)) -> AsyncResult(a, e) {
 
 fn get_or_create_entry(
   client: QueryClient,
-  key: String,
   def: QueryDef(args, a, e),
   args: args,
 ) -> CacheEntry {
+  let entry = find_or_create_entry(client, def.name, def.key_fn(args))
+  ffi.set_ref(entry.redacted, def.redacted)
+  ffi.set_ref(entry.tags, def.tags)
+  ffi.set_ref(
+    entry.refetch,
+    Some(fn() { start_fetch(client, entry, def, args, None) }),
+  )
+  entry
+}
+
+fn find_or_create_entry(
+  client: QueryClient,
+  name: String,
+  subkey: String,
+) -> CacheEntry {
+  let key = storage_key(name, subkey)
   case ffi.map_get(client.entries, key) {
-    Some(existing) -> {
-      sync_entry_metadata(client, existing, def, args)
-      existing
-    }
+    Some(entry) -> entry
     None -> {
       let entry =
         CacheEntry(
+          id: ffi.next_uid(),
           key: key,
-          query_name: ffi.new_ref(def.name),
-          redacted: ffi.new_ref(def.redacted),
-          tags: ffi.new_ref(def.tags),
-          result: ffi.new_ref(Initial),
-          invalidated: ffi.new_ref(False),
-          needs_decode: ffi.new_ref(False),
+          name: name,
+          subkey: subkey,
+          redacted: ffi.new_ref(False),
+          tags: ffi.new_ref([]),
+          state: ffi.new_ref(EntryState(Initial, False, None, ffi.next_uid())),
           in_flight: ffi.new_ref(None),
           subscribers: ffi.map_new(),
           refetch: ffi.new_ref(None),
         )
-      ffi.set_ref(
-        entry.refetch,
-        Some(fn() {
-          let _ = start_fetch(client, entry, def, args, None)
-          Nil
-        }),
-      )
       ffi.map_set(client.entries, key, entry)
       entry
     }
   }
 }
 
-fn sync_entry_metadata(
-  client: QueryClient,
-  entry: CacheEntry,
-  def: QueryDef(args, a, e),
-  args: args,
-) -> Nil {
-  ffi.set_ref(entry.query_name, def.name)
-  ffi.set_ref(entry.redacted, def.redacted)
-  ffi.set_ref(entry.tags, def.tags)
-  ffi.set_ref(
-    entry.refetch,
-    Some(fn() {
-      let _ = start_fetch(client, entry, def, args, None)
-      Nil
-    }),
-  )
+fn is_live(client: QueryClient, entry: CacheEntry) -> Bool {
+  case ffi.map_get(client.entries, entry.key) {
+    Some(current) -> current.id == entry.id
+    None -> False
+  }
 }
 
-fn ensure_decoded(
+fn decode_if_registered(client: QueryClient, entry: CacheEntry) -> Nil {
+  case ffi.get_ref(entry.state).pending_wire {
+    None -> Nil
+    Some(_) ->
+      case is_live(client, entry), ffi.map_get(client.codecs, entry.name) {
+        True, Some(codec) -> decode_pending(client, entry, codec)
+        True, None | False, _ -> Nil
+      }
+  }
+}
+
+fn decode_pending(
   client: QueryClient,
   entry: CacheEntry,
-  query_name: String,
+  codec: ErasedCodec,
 ) -> Nil {
-  case ffi.get_ref(entry.needs_decode) {
-    False -> Nil
-    True -> {
-      ffi.set_ref(entry.needs_decode, False)
-      case ffi.map_get(client.codecs, query_name) {
-        None -> Nil
-        Some(codec) ->
-          case ffi.get_ref(entry.result) {
-            Success(value: raw, waiting: w, updated_at: ts) ->
-              case codec.decode(raw) {
-                Ok(decoded) ->
-                  ffi.set_ref(
-                    entry.result,
-                    Success(value: decoded, waiting: w, updated_at: ts),
-                  )
-                Error(_) -> ffi.set_ref(entry.result, Initial)
-              }
-            _ -> Nil
+  let state = ffi.get_ref(entry.state)
+  case state.pending_wire {
+    None -> Nil
+    Some(#(wire, updated_at)) -> {
+      let token = ffi.next_uid()
+      let cleared = EntryState(..state, pending_wire: None, write_token: token)
+      ffi.set_ref(entry.state, cleared)
+      case codec.decode(wire) {
+        Error(_) -> Nil
+        Ok(decoded) ->
+          case
+            is_live(client, entry)
+            && ffi.get_ref(entry.state).write_token == token
+          {
+            False -> Nil
+            True -> {
+              let waiting = option.is_some(ffi.get_ref(entry.in_flight))
+              let next =
+                EntryState(
+                  ..cleared,
+                  result: Success(decoded, waiting, updated_at),
+                  invalidated: False,
+                )
+              ffi.set_ref(entry.state, next)
+              notify_subscribers(entry, next)
+            }
           }
       }
     }
   }
 }
 
-fn encode_for_dehydrate(
+fn fresh_value(
   client: QueryClient,
   entry: CacheEntry,
-  raw_val: Erased,
-) -> Result(Erased, String) {
-  let qname = ffi.get_ref(entry.query_name)
-  case ffi.map_get(client.codecs, qname) {
-    None -> Ok(raw_val)
-    Some(codec) -> codec.encode(raw_val)
+  stale_ms: Int,
+) -> Option(Erased) {
+  let state = ffi.get_ref(entry.state)
+  case state.result {
+    Success(value: value, updated_at: timestamp, ..) ->
+      case
+        !state.invalidated
+        && stale_ms > 0
+        && client.now() - timestamp < stale_ms
+      {
+        True -> Some(value)
+        False -> None
+      }
+    Initial | Loading | Failure(..) -> None
   }
 }
 
@@ -1022,14 +982,59 @@ fn is_entry_fresh(
   entry: CacheEntry,
   stale_ms: Int,
 ) -> Bool {
-  case ffi.get_ref(entry.invalidated) {
-    True -> False
-    False ->
-      case ffi.get_ref(entry.result) {
-        Success(updated_at: ts, ..) ->
-          stale_ms > 0 && { client.now() - ts } < stale_ms
-        _ -> False
+  option.is_some(fresh_value(client, entry, stale_ms))
+}
+
+fn fetch_with(
+  client: QueryClient,
+  def: QueryDef(args, a, e),
+  args: args,
+  on_done: fn(Result(a, e)) -> Nil,
+  on_cancel: fn() -> Nil,
+) -> fn() -> Nil {
+  let entry = get_or_create_entry(client, def, args)
+  case ffi.get_ref(entry.in_flight) {
+    Some(run) -> attach_waiter(entry, run, new_waiter(on_done, on_cancel))
+    None ->
+      case fresh_value(client, entry, def.stale_ms) {
+        Some(value) -> {
+          on_done(Ok(ffi.unsafe_coerce(value)))
+          noop
+        }
+        None ->
+          start_or_join(
+            client,
+            entry,
+            def,
+            args,
+            new_waiter(on_done, on_cancel),
+          )
       }
+  }
+}
+
+fn start_or_join(
+  client: QueryClient,
+  entry: CacheEntry,
+  def: QueryDef(args, a, e),
+  args: args,
+  waiter: Waiter,
+) -> fn() -> Nil {
+  case is_live(client, entry), ffi.get_ref(entry.in_flight) {
+    False, _ -> {
+      waiter.cancel()
+      noop
+    }
+    True, Some(run) -> attach_waiter(entry, run, waiter)
+    True, None -> {
+      start_fetch(client, entry, def, args, Some(waiter))
+      case ffi.get_ref(entry.in_flight) {
+        Some(run) if run.id == waiter.id -> fn() {
+          detach_waiter(entry, run, waiter.id)
+        }
+        Some(_) | None -> noop
+      }
+    }
   }
 }
 
@@ -1070,143 +1075,215 @@ fn start_fetch(
   entry: CacheEntry,
   def: QueryDef(args, a, e),
   args: args,
-  initial_waiter: Option(fn(Result(a, e)) -> Nil),
-) -> fn() -> Nil {
-  let run_id = ffi.next_uid()
-  let waiter_id = ffi.next_uid()
-  let initial_list = case initial_waiter {
-    None -> []
-    Some(cb) -> [
-      Waiter(id: waiter_id, callback: fn(res) { cb(ffi.unsafe_coerce(res)) }),
-    ]
+  initial_waiter: Option(Waiter),
+) -> Nil {
+  let #(id, waiters) = case initial_waiter {
+    None -> #(ffi.next_uid(), [])
+    Some(waiter) -> #(waiter.id, [waiter])
   }
-  let cancel_ref = ffi.new_ref(noop)
-  let waiters_ref = ffi.new_ref(initial_list)
-  let inflight =
-    InFlight(run_id: run_id, cancel: cancel_ref, waiters: waiters_ref)
-  ffi.set_ref(entry.in_flight, Some(inflight))
+  let run = InFlight(id, ffi.new_ref(Starting), ffi.new_ref(waiters))
+  ffi.set_ref(entry.in_flight, Some(run))
+  let previous = ffi.get_ref(entry.state)
+  let waiting =
+    EntryState(
+      ..previous,
+      result: to_waiting_state(previous.result, def.drop_previous),
+      write_token: ffi.next_uid(),
+    )
+  ffi.set_ref(entry.state, waiting)
+  notify_subscribers(entry, waiting)
 
-  let waiting_state =
-    to_waiting_state(ffi.get_ref(entry.result), def.drop_previous)
-  ffi.set_ref(entry.result, waiting_state)
-  notify_subscribers(entry, waiting_state)
-
-  let raw_cancel =
-    def.fetch(args, fn(outcome) {
-      let is_active = case ffi.get_ref(entry.in_flight) {
-        Some(active) -> active.run_id == run_id
-        None -> False
-      }
-      case is_active {
-        False -> Nil
-        True -> {
-          ffi.set_ref(entry.in_flight, None)
-          let settled = case outcome {
-            Ok(val) -> {
-              ffi.set_ref(entry.invalidated, False)
-              ffi.set_ref(entry.needs_decode, False)
-              Success(
-                value: ffi.unsafe_coerce(val),
-                waiting: False,
-                updated_at: client.now(),
-              )
-            }
-            Error(err) -> {
-              let prev = case def.drop_previous {
-                True -> None
-                False -> value(ffi.get_ref(entry.result))
-              }
-              Failure(
-                error: ffi.unsafe_coerce(err),
-                waiting: False,
-                previous: prev,
-              )
-            }
-          }
-          ffi.set_ref(entry.result, settled)
-          notify_subscribers(entry, settled)
-
-          let pending = ffi.get_ref(waiters_ref)
-          ffi.set_ref(waiters_ref, [])
-          let erased_outcome: Result(Erased, Erased) =
-            ffi.unsafe_coerce(outcome)
-          list.each(list.reverse(pending), fn(w) { w.callback(erased_outcome) })
-        }
-      }
-    })
-  ffi.set_ref(cancel_ref, raw_cancel)
-
-  case initial_waiter {
-    None -> fn() { maybe_cancel_if_unused(entry, inflight) }
-    Some(_) -> fn() { detach_waiter(entry, inflight, waiter_id) }
-  }
-}
-
-fn attach_waiter(
-  entry: CacheEntry,
-  inflight: InFlight,
-  on_done: fn(Result(a, e)) -> Nil,
-) -> fn() -> Nil {
-  let waiter_id = ffi.next_uid()
-  let waiter =
-    Waiter(id: waiter_id, callback: fn(res) { on_done(ffi.unsafe_coerce(res)) })
-  ffi.set_ref(inflight.waiters, [waiter, ..ffi.get_ref(inflight.waiters)])
-  fn() { detach_waiter(entry, inflight, waiter_id) }
-}
-
-fn detach_waiter(entry: CacheEntry, inflight: InFlight, waiter_id: Int) -> Nil {
-  let remaining =
-    list.filter(ffi.get_ref(inflight.waiters), fn(w) { w.id != waiter_id })
-  ffi.set_ref(inflight.waiters, remaining)
-  maybe_cancel_if_unused(entry, inflight)
-}
-
-fn maybe_cancel_if_unused(entry: CacheEntry, inflight: InFlight) -> Nil {
-  let is_same = case ffi.get_ref(entry.in_flight) {
-    Some(active) -> active.run_id == inflight.run_id
-    None -> False
-  }
-  case
-    is_same
-    && ffi.get_ref(inflight.waiters) == []
-    && ffi.map_size(entry.subscribers) == 0
-  {
-    True -> cancel_in_flight(entry, True)
+  case is_active(entry, run) {
     False -> Nil
-  }
-}
-
-fn cancel_in_flight(entry: CacheEntry, notify: Bool) -> Nil {
-  case ffi.get_ref(entry.in_flight) {
-    None -> Nil
-    Some(active) -> {
-      ffi.set_ref(entry.in_flight, None)
-      ffi.set_ref(active.waiters, [])
-      let cancel_fn = ffi.get_ref(active.cancel)
-      cancel_fn()
-      let idle = to_idle_state(ffi.get_ref(entry.result))
-      ffi.set_ref(entry.result, idle)
-      case notify {
-        True -> notify_subscribers(entry, idle)
-        False -> Nil
+    True -> {
+      let cancel =
+        def.fetch(args, fn(outcome) {
+          case is_active(entry, run) {
+            False -> Nil
+            True -> settle_fetch(client, entry, run, def.drop_previous, outcome)
+          }
+        })
+      case ffi.get_ref(run.status) {
+        Starting -> ffi.set_ref(run.status, Running(cancel))
+        Cancelled -> cancel()
+        Settled | Running(_) -> Nil
       }
     }
   }
 }
 
-fn invalidate_cache_entry(entry: CacheEntry) -> Nil {
-  ffi.set_ref(entry.invalidated, True)
-  cancel_in_flight(entry, False)
-  case ffi.map_size(entry.subscribers) > 0, ffi.get_ref(entry.refetch) {
-    True, Some(refetch_fn) -> refetch_fn()
-    _, _ -> Nil
+fn settle_fetch(
+  client: QueryClient,
+  entry: CacheEntry,
+  run: InFlight,
+  drop_previous: Bool,
+  outcome: Result(a, e),
+) -> Nil {
+  let updated_at = case outcome {
+    Ok(_) -> client.now()
+    Error(_) -> 0
+  }
+  case is_active(entry, run) {
+    False -> Nil
+    True -> {
+      let previous = ffi.get_ref(entry.state)
+      let #(settled, invalidated) = case outcome {
+        Ok(value) -> #(
+          Success(ffi.unsafe_coerce(value), False, updated_at),
+          False,
+        )
+        Error(error) -> #(
+          Failure(ffi.unsafe_coerce(error), False, case drop_previous {
+            True -> None
+            False -> value(previous.result)
+          }),
+          previous.invalidated,
+        )
+      }
+      let waiters = take_waiters(entry, run, Settled)
+      let next = EntryState(settled, invalidated, None, ffi.next_uid())
+      ffi.set_ref(entry.state, next)
+      notify_subscribers(entry, next)
+      let erased: Result(Erased, Erased) = ffi.unsafe_coerce(outcome)
+      list.each(list.reverse(waiters), fn(waiter) { waiter.settle(erased) })
+    }
   }
 }
 
-fn notify_subscribers(
+fn is_active(entry: CacheEntry, run: InFlight) -> Bool {
+  case ffi.get_ref(entry.in_flight) {
+    Some(active) -> active.id == run.id
+    None -> False
+  }
+}
+
+fn new_waiter(
+  on_done: fn(Result(a, e)) -> Nil,
+  on_cancel: fn() -> Nil,
+) -> Waiter {
+  Waiter(
+    ffi.next_uid(),
+    fn(outcome) { on_done(ffi.unsafe_coerce(outcome)) },
+    on_cancel,
+  )
+}
+
+fn attach_waiter(
   entry: CacheEntry,
-  next: AsyncResult(Erased, Erased),
-) -> Nil {
-  let cbs = ffi.map_values(entry.subscribers)
-  list.each(cbs, fn(cb) { cb(next) })
+  run: InFlight,
+  waiter: Waiter,
+) -> fn() -> Nil {
+  ffi.set_ref(run.waiters, [waiter, ..ffi.get_ref(run.waiters)])
+  fn() { detach_waiter(entry, run, waiter.id) }
+}
+
+fn detach_waiter(entry: CacheEntry, run: InFlight, id: Int) -> Nil {
+  let waiters = ffi.get_ref(run.waiters)
+  case list.find(waiters, fn(waiter) { waiter.id == id }) {
+    Error(Nil) -> Nil
+    Ok(waiter) -> {
+      ffi.set_ref(
+        run.waiters,
+        list.filter(waiters, fn(other) { other.id != id }),
+      )
+      maybe_cancel_if_unused(entry)
+      waiter.cancel()
+    }
+  }
+}
+
+fn maybe_cancel_if_unused(entry: CacheEntry) -> Nil {
+  case ffi.get_ref(entry.in_flight), ffi.map_size(entry.subscribers) {
+    Some(run), 0 ->
+      case ffi.get_ref(run.waiters) {
+        [] -> cancel_in_flight(entry)
+        [_, ..] -> Nil
+      }
+    Some(_), _ | None, _ -> Nil
+  }
+}
+
+fn take_waiters(
+  entry: CacheEntry,
+  run: InFlight,
+  status: RunStatus,
+) -> List(Waiter) {
+  let waiters = ffi.get_ref(run.waiters)
+  ffi.set_ref(entry.in_flight, None)
+  ffi.set_ref(run.status, status)
+  ffi.set_ref(run.waiters, [])
+  waiters
+}
+
+fn detach_in_flight(entry: CacheEntry) -> fn() -> Nil {
+  case ffi.get_ref(entry.in_flight) {
+    None -> noop
+    Some(run) -> {
+      let status = ffi.get_ref(run.status)
+      let waiters = take_waiters(entry, run, Cancelled)
+      let state = ffi.get_ref(entry.state)
+      ffi.set_ref(
+        entry.state,
+        EntryState(
+          ..state,
+          result: to_idle_state(state.result),
+          write_token: ffi.next_uid(),
+        ),
+      )
+      fn() {
+        case status {
+          Running(cancel) -> cancel()
+          Starting | Cancelled | Settled -> Nil
+        }
+        list.each(list.reverse(waiters), fn(waiter) { waiter.cancel() })
+      }
+    }
+  }
+}
+
+fn cancel_in_flight(entry: CacheEntry) -> Nil {
+  let cancel = detach_in_flight(entry)
+  cancel()
+}
+
+fn invalidate_cache_entry(client: QueryClient, entry: CacheEntry) -> Nil {
+  case is_live(client, entry) {
+    False -> Nil
+    True -> {
+      let state = ffi.get_ref(entry.state)
+      ffi.set_ref(
+        entry.state,
+        EntryState(
+          ..state,
+          invalidated: True,
+          pending_wire: None,
+          write_token: ffi.next_uid(),
+        ),
+      )
+      let cancel = detach_in_flight(entry)
+      let token = ffi.get_ref(entry.state).write_token
+      cancel()
+      case
+        is_live(client, entry)
+        && ffi.get_ref(entry.state).write_token == token
+        && ffi.map_size(entry.subscribers) > 0,
+        ffi.get_ref(entry.refetch)
+      {
+        True, Some(refetch) -> refetch()
+        True, None | False, _ -> Nil
+      }
+    }
+  }
+}
+
+fn notify_subscribers(entry: CacheEntry, state: EntryState) -> Nil {
+  list.each(ffi.map_entries(entry.subscribers), fn(pair) {
+    case
+      ffi.get_ref(entry.state).write_token == state.write_token
+      && ffi.map_has(entry.subscribers, pair.0)
+    {
+      True -> pair.1(state.result)
+      False -> Nil
+    }
+  })
 }

@@ -1,5 +1,6 @@
 import gleam/option.{type Option, None}
 import lui/head.{type ResolvedHead}
+import lui/internal/attribute
 import lui/internal/ffi.{type Erased, type MutMap, type MutSet}
 import lui/step.{type ListAction}
 import lui/view.{
@@ -244,19 +245,8 @@ pub fn is_controlled_prop(name: String) -> Bool {
   }
 }
 
-/// Returns `True` for attribute names whose values must be sanitized against `javascript:`/`vbscript:` URLs.
+/// Returns `True` for attribute names whose values must be sanitized against `javascript:`/`vbscript:` URLs
+/// (ASCII case-insensitive across both HTML and SVG URL-bearing attributes).
 pub fn is_blocked_url_attr(name: String) -> Bool {
-  case name {
-    "href"
-    | "src"
-    | "action"
-    | "formaction"
-    | "xlink:href"
-    | "data"
-    | "to"
-    | "from"
-    | "by"
-    | "values" -> True
-    _ -> False
-  }
+  attribute.url_attribute(attribute.Svg, name)
 }

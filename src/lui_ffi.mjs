@@ -1,18 +1,21 @@
 import {
-  Ok,
-  Error as GleamError,
-  CustomType,
-  Empty,
-  NonEmpty,
-  UtfCodepoint,
-  toList,
-  isEqual,
+  List$Empty,
+  List$NonEmpty,
+  List$isNonEmpty,
+  List$NonEmpty$first,
+  List$NonEmpty$rest,
+  Result$Ok,
+  Result$Error,
 } from "./gleam.mjs";
-import { Some, None } from "../gleam_stdlib/gleam/option.mjs";
+import {
+  Option$Some,
+  Option$None,
+  Option$isSome,
+  Option$Some$0,
+} from "../gleam_stdlib/gleam/option.mjs";
 
-const NONE = /*#__PURE__*/ new None();
-const EMPTY_LIST = /*#__PURE__*/ new Empty();
 const EMPTY_VEC = /*#__PURE__*/ Object.freeze([]);
+const HAS_OWN = Object.prototype.hasOwnProperty;
 let uidCounter = 0;
 
 function formatError(err) {
@@ -22,7 +25,15 @@ function formatError(err) {
   return String(err);
 }
 
-// --- Coercion, identity, UID, fast structural equality ---
+function arrayToList(arr) {
+  let list = List$Empty();
+  for (let i = arr.length - 1; i >= 0; i--) {
+    list = List$NonEmpty(arr[i], list);
+  }
+  return list;
+}
+
+// --- Coercion, identity, UID ---
 
 export function unsafe_coerce(value) {
   return value;
@@ -37,67 +48,21 @@ export function next_uid() {
   return uidCounter;
 }
 
-const ctorKeysCache = /*#__PURE__*/ new WeakMap();
+const OBJECT_IDENTITY_TOKENS = /*#__PURE__*/ new WeakMap();
 
-export function fast_equal(a, b) {
-  if (a === b) return true;
-  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") {
-    return false;
+export function object_identity_token(value) {
+  if (
+    value === null ||
+    (typeof value !== "object" && typeof value !== "function")
+  ) {
+    return next_uid();
   }
-  const ctor = a.constructor;
-  if (ctor !== b.constructor) return false;
-
-  if (a instanceof CustomType) {
-    if (typeof a.equals === "function") {
-      return isEqual(a, b);
-    }
-    let keys = ctorKeysCache.get(ctor);
-    if (keys === undefined) {
-      keys = Object.keys(a);
-      ctorKeysCache.set(ctor, keys);
-    }
-    for (let i = 0; i < keys.length; i++) {
-      const k = keys[i];
-      const av = a[k];
-      const bv = b[k];
-      if (av !== bv && !fast_equal(av, bv)) return false;
-    }
-    return true;
+  let tok = OBJECT_IDENTITY_TOKENS.get(value);
+  if (tok === undefined) {
+    tok = next_uid();
+    OBJECT_IDENTITY_TOKENS.set(value, tok);
   }
-
-  if (a instanceof NonEmpty) {
-    let curA = a;
-    let curB = b;
-    while (curA instanceof NonEmpty && curB instanceof NonEmpty) {
-      const ha = curA.head;
-      const hb = curB.head;
-      if (ha !== hb && !fast_equal(ha, hb)) return false;
-      curA = curA.tail;
-      curB = curB.tail;
-    }
-    return curA === curB || (curA instanceof Empty && curB instanceof Empty);
-  }
-
-  if (a instanceof Empty) {
-    return true;
-  }
-
-  if (Array.isArray(a)) {
-    const len = a.length;
-    if (len !== b.length) return false;
-    for (let i = 0; i < len; i++) {
-      const av = a[i];
-      const bv = b[i];
-      if (av !== bv && !fast_equal(av, bv)) return false;
-    }
-    return true;
-  }
-
-  if (a instanceof UtfCodepoint) {
-    return a.value === b.value;
-  }
-
-  return isEqual(a, b);
+  return tok;
 }
 
 // --- Mutable Ref ---
@@ -156,15 +121,15 @@ export function vec_truncate(vec, newLen) {
 export function vec_from_list(list) {
   const out = [];
   let cur = list;
-  while (cur instanceof NonEmpty) {
-    out.push(cur.head);
-    cur = cur.tail;
+  while (List$isNonEmpty(cur)) {
+    out.push(List$NonEmpty$first(cur));
+    cur = List$NonEmpty$rest(cur);
   }
   return out;
 }
 
 export function vec_to_list(vec) {
-  return toList(vec);
+  return arrayToList(vec);
 }
 
 export function vec_length(vec) {
@@ -177,9 +142,9 @@ export function vec_get(vec, index) {
 
 export function vec_get_opt(vec, index) {
   if (index >= 0 && index < vec.length) {
-    return new Some(vec[index]);
+    return Option$Some(vec[index]);
   }
-  return NONE;
+  return Option$None();
 }
 
 export function vec_set(vec, index, value) {
@@ -194,9 +159,9 @@ export function vec_push(vec, value) {
 
 export function vec_pop(vec) {
   if (vec.length === 0) {
-    return NONE;
+    return Option$None();
   }
-  return new Some(vec.pop());
+  return Option$Some(vec.pop());
 }
 
 export function vec_clear(vec) {
@@ -253,9 +218,9 @@ export function map_new() {
 
 export function map_get(map, key) {
   if (map.has(key)) {
-    return new Some(map.get(key));
+    return Option$Some(map.get(key));
   }
-  return NONE;
+  return Option$None();
 }
 
 export function map_set(map, key, value) {
@@ -281,15 +246,15 @@ export function map_size(map) {
 }
 
 export function map_values(map) {
-  return toList(Array.from(map.values()));
+  return arrayToList(Array.from(map.values()));
 }
 
 export function map_keys(map) {
-  return toList(Array.from(map.keys()));
+  return arrayToList(Array.from(map.keys()));
 }
 
 export function map_entries(map) {
-  return toList(Array.from(map.entries()));
+  return arrayToList(Array.from(map.entries()));
 }
 
 export function map_values_vec(map) {
@@ -325,7 +290,7 @@ export function set_size(set) {
 }
 
 export function set_to_list(set) {
-  return toList(Array.from(set.values()));
+  return arrayToList(Array.from(set.values()));
 }
 
 export function set_to_vec(set) {
@@ -373,7 +338,10 @@ export function request_animation_frame(cb) {
 
 export function cancel_animation_frame(handle) {
   if (!handle) return undefined;
-  if (handle.kind === "raf" && typeof globalThis.cancelAnimationFrame === "function") {
+  if (
+    handle.kind === "raf" &&
+    typeof globalThis.cancelAnimationFrame === "function"
+  ) {
     globalThis.cancelAnimationFrame(handle.id);
   } else {
     globalThis.clearTimeout(handle.id);
@@ -386,7 +354,10 @@ export function now_ms() {
 }
 
 export function perf_now() {
-  if (globalThis.performance && typeof globalThis.performance.now === "function") {
+  if (
+    globalThis.performance &&
+    typeof globalThis.performance.now === "function"
+  ) {
     return globalThis.performance.now();
   }
   return Date.now();
@@ -396,33 +367,41 @@ export function perf_now() {
 
 export function try_call(fn) {
   try {
-    return new Ok(fn());
+    return Result$Ok(fn());
   } catch (err) {
-    return new GleamError(formatError(err));
+    return Result$Error(formatError(err));
   }
 }
 
 export function try_call1(fn, a) {
   try {
-    return new Ok(fn(a));
+    return Result$Ok(fn(a));
   } catch (err) {
-    return new GleamError(formatError(err));
+    return Result$Error(formatError(err));
   }
 }
 
 export function try_call2(fn, a, b) {
   try {
-    return new Ok(fn(a, b));
+    return Result$Ok(fn(a, b));
   } catch (err) {
-    return new GleamError(formatError(err));
+    return Result$Error(formatError(err));
   }
 }
 
 export function try_call3(fn, a, b, c) {
   try {
-    return new Ok(fn(a, b, c));
+    return Result$Ok(fn(a, b, c));
   } catch (err) {
-    return new GleamError(formatError(err));
+    return Result$Error(formatError(err));
+  }
+}
+
+export function try_finally(body, cleanup) {
+  try {
+    return body();
+  } finally {
+    cleanup();
   }
 }
 
@@ -430,17 +409,17 @@ export function throw_error(message) {
   throw new Error(message);
 }
 
-// --- JSON, Escaping, URI & Security ---
+// --- JSON, Query v2 Snapshot, Escaping, URI & Security ---
 
 export function json_stringify(value) {
   try {
     const out = JSON.stringify(value);
     if (out === undefined) {
-      return new GleamError("Value is not JSON-serializable");
+      return Result$Error("Value is not JSON-serializable");
     }
-    return new Ok(out);
+    return Result$Ok(out);
   } catch (err) {
-    return new GleamError(formatError(err));
+    return Result$Error(formatError(err));
   }
 }
 
@@ -480,18 +459,128 @@ function canonicalize(value) {
 
 export function json_stringify_canonical(value) {
   try {
-    return new Ok(canonicalize(value));
+    return Result$Ok(canonicalize(value));
   } catch (err) {
-    return new GleamError(formatError(err));
+    return Result$Error(formatError(err));
   }
 }
 
 export function json_parse(raw) {
   try {
-    return new Ok(JSON.parse(raw));
+    return Result$Ok(JSON.parse(raw));
   } catch (err) {
-    return new GleamError(formatError(err));
+    return Result$Error(formatError(err));
   }
+}
+
+export function encode_query_snapshot(rows) {
+  try {
+    const outRows = [];
+    let cur = rows;
+    while (List$isNonEmpty(cur)) {
+      const row = List$NonEmpty$first(cur);
+      const name = row[0];
+      const subkey = row[1];
+      const val = row[2];
+      const updatedAt = row[3];
+      if (typeof name !== "string" || typeof subkey !== "string") {
+        return Result$Error("Query snapshot row requires string name and subkey");
+      }
+      if (
+        typeof updatedAt !== "number" ||
+        !Number.isSafeInteger(updatedAt) ||
+        updatedAt < 0
+      ) {
+        return Result$Error("Query snapshot updatedAt must be a non-negative safe integer");
+      }
+      if (JSON.stringify(val) === undefined) {
+        return Result$Error("Query snapshot value is not JSON-serializable");
+      }
+      outRows.push([name, subkey, val, updatedAt]);
+      cur = List$NonEmpty$rest(cur);
+    }
+    const encoded = JSON.stringify({ v: 2, rows: outRows });
+    if (encoded === undefined) {
+      return Result$Error("Query snapshot is not JSON-serializable");
+    }
+    return Result$Ok(encoded);
+  } catch (err) {
+    return Result$Error(formatError(err));
+  }
+}
+
+export function decode_query_snapshot(rawJson) {
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return Result$Error("Invalid query snapshot: expected v2 envelope object");
+    }
+    if (parsed.v !== 2) {
+      return Result$Error("Unsupported query snapshot version: expected v2");
+    }
+    if (!Array.isArray(parsed.rows)) {
+      return Result$Error("Invalid query snapshot: expected rows array");
+    }
+    const seen = new Set();
+    const validated = new Array(parsed.rows.length);
+    for (let i = 0; i < parsed.rows.length; i++) {
+      const row = parsed.rows[i];
+      if (!Array.isArray(row) || row.length !== 4) {
+        return Result$Error("Invalid query snapshot row: expected 4-element tuple");
+      }
+      const name = row[0];
+      const subkey = row[1];
+      const val = row[2];
+      const updatedAt = row[3];
+      if (typeof name !== "string" || typeof subkey !== "string") {
+        return Result$Error("Invalid query snapshot row: name and subkey must be strings");
+      }
+      if (
+        typeof updatedAt !== "number" ||
+        !Number.isSafeInteger(updatedAt) ||
+        updatedAt < 0
+      ) {
+        return Result$Error("Invalid query snapshot row: updatedAt must be a non-negative safe integer");
+      }
+      const dedupKey = JSON.stringify([name, subkey]);
+      if (seen.has(dedupKey)) {
+        return Result$Error("Duplicate query snapshot row for key: " + name + "/" + subkey);
+      }
+      seen.add(dedupKey);
+      validated[i] = [name, subkey, val, updatedAt];
+    }
+    return Result$Ok(arrayToList(validated));
+  } catch (err) {
+    return Result$Error(formatError(err));
+  }
+}
+
+export function decode_json_string(value) {
+  if (typeof value === "string") {
+    return Result$Ok(value);
+  }
+  return Result$Error("Expected JSON string");
+}
+
+export function decode_json_int(value) {
+  if (typeof value === "number" && Number.isSafeInteger(value)) {
+    return Result$Ok(value);
+  }
+  return Result$Error("Expected JSON safe integer");
+}
+
+export function decode_json_float(value) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return Result$Ok(value);
+  }
+  return Result$Error("Expected JSON finite number");
+}
+
+export function decode_json_bool(value) {
+  if (typeof value === "boolean") {
+    return Result$Ok(value);
+  }
+  return Result$Error("Expected JSON boolean");
 }
 
 const SCRIPT_ESCAPE_RE = /[<\u2028\u2029]/g;
@@ -502,6 +591,122 @@ export function escape_json_for_script(json) {
     if (ch === "\u2028") return "\\u2028";
     return "\\u2029";
   });
+}
+
+// --- Fast Pure HTML Escaping & SSR State JSON Serialization (Host-Neutral / Node-Safe) ---
+
+const HTML_TEXT_ESCAPE_RE = /[&<>]/;
+const HTML_ATTR_ESCAPE_RE = /[&"<>]/;
+
+export function escape_html_text(str) {
+  if (!HTML_TEXT_ESCAPE_RE.test(str)) return str;
+  let out = "";
+  let last = 0;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    let rep = null;
+    if (c === 38) rep = "&amp;";
+    else if (c === 60) rep = "&lt;";
+    else if (c === 62) rep = "&gt;";
+    if (rep !== null) {
+      if (last !== i) out += str.slice(last, i);
+      out += rep;
+      last = i + 1;
+    }
+  }
+  return last === 0 ? str : out + str.slice(last);
+}
+
+export function escape_html_attr(str) {
+  if (!HTML_ATTR_ESCAPE_RE.test(str)) return str;
+  let out = "";
+  let last = 0;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    let rep = null;
+    if (c === 38) rep = "&amp;";
+    else if (c === 34) rep = "&quot;";
+    else if (c === 60) rep = "&lt;";
+    else if (c === 62) rep = "&gt;";
+    if (rep !== null) {
+      if (last !== i) out += str.slice(last, i);
+      out += rep;
+      last = i + 1;
+    }
+  }
+  return last === 0 ? str : out + str.slice(last);
+}
+
+export function encode_ssr_state(rootKey, isStatic, statesMap, deferredVec) {
+  const statesObj = Object.create(null);
+  if (statesMap && statesMap.size > 0) {
+    for (const [k, v] of statesMap.entries()) {
+      statesObj[k] = v;
+    }
+  }
+  const payload = {
+    v: 1,
+    rootKey: String(rootKey ?? ""),
+    static: Boolean(isStatic),
+    states: statesObj,
+    deferred: Array.isArray(deferredVec) ? deferredVec : [],
+  };
+  return escape_json_for_script(JSON.stringify(payload));
+}
+
+export function decode_ssr_state(rawJson) {
+  if (!rawJson || rawJson.trim() === "") {
+    return Result$Ok(["", false, new Map(), new Set()]);
+  }
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return Result$Error("Invalid SSR state JSON: expected object");
+    }
+    if (parsed.v !== 1) {
+      return Result$Error("Invalid SSR state JSON: expected version 1");
+    }
+    if (parsed.rootKey !== undefined && typeof parsed.rootKey !== "string") {
+      return Result$Error("Invalid SSR state JSON: rootKey must be a string");
+    }
+    if (parsed.static !== undefined && typeof parsed.static !== "boolean") {
+      return Result$Error("Invalid SSR state JSON: static must be a boolean");
+    }
+    const rootKey = parsed.rootKey ?? "";
+    const isStatic = parsed.static ?? false;
+    const states = new Map();
+    if (parsed.states !== undefined) {
+      if (
+        parsed.states === null ||
+        typeof parsed.states !== "object" ||
+        Array.isArray(parsed.states)
+      ) {
+        return Result$Error("Invalid SSR state JSON: states must be an object");
+      }
+      const keys = Object.keys(parsed.states);
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        if (HAS_OWN.call(parsed.states, k)) {
+          states.set(k, parsed.states[k]);
+        }
+      }
+    }
+    const deferred = new Set();
+    if (parsed.deferred !== undefined) {
+      if (!Array.isArray(parsed.deferred)) {
+        return Result$Error("Invalid SSR state JSON: deferred must be an array");
+      }
+      for (let i = 0; i < parsed.deferred.length; i++) {
+        if (typeof parsed.deferred[i] !== "string") {
+          return Result$Error("Invalid SSR state JSON: deferred paths must be strings");
+        }
+        deferred.add(parsed.deferred[i]);
+      }
+    }
+    return Result$Ok([rootKey, isStatic, states, deferred]);
+  } catch (err) {
+    return Result$Error(formatError(err));
+  }
 }
 
 const ALNUM_ONLY_RE = /^[A-Za-z0-9]*$/;
@@ -531,7 +736,6 @@ export function escape_id_segment(segment) {
     if (i > last) {
       out += segment.slice(last, i);
     }
-    // Handle surrogate pair if high surrogate followed by low surrogate
     if (c >= 0xd800 && c <= 0xdbff && i + 1 < len) {
       const c2 = segment.charCodeAt(i + 1);
       if (c2 >= 0xdc00 && c2 <= 0xdfff) {
@@ -606,7 +810,6 @@ const WS_SPLIT_RE = /[ \t\n\r]+/;
 export function merge_token_lists_fast(existing, added) {
   if (existing === "") return added;
   if (added === "") return existing;
-  // Fast single-token common case (no whitespace in either)
   if (
     existing.indexOf(" ") === -1 &&
     existing.indexOf("\t") === -1 &&
@@ -639,9 +842,9 @@ export function encode_uri_component(s) {
 
 export function decode_uri_component(s) {
   try {
-    return new Ok(decodeURIComponent(s));
+    return Result$Ok(decodeURIComponent(s));
   } catch (err) {
-    return new GleamError(formatError(err));
+    return Result$Error(formatError(err));
   }
 }
 
@@ -683,13 +886,9 @@ export function await_promise(promise, onOk, onErr) {
 const F_IS_HEADLESS = 1 << 0;
 const F_HAS_HEAD = 1 << 1;
 const F_RESTORE = 1 << 2;
-const F_DIRTY = 1 << 3;
-const F_RENDERING = 1 << 4;
-const F_DISPOSED = 1 << 5;
-const F_PARKED = 1 << 6;
-const F_DEFERRED = 1 << 7;
-const F_LAZY_SUBSCRIBED = 1 << 8;
-const F_IN_ID_MAP = 1 << 9;
+// 1 << 3 = F_DIRTY, 1 << 4 = F_RENDERING, 1 << 5 = F_DISPOSED,
+// 1 << 6 = F_PARKED, 1 << 7 = F_DEFERRED, 1 << 8 = F_LAZY_SUBSCRIBED,
+// 1 << 9 = F_IN_ID_MAP, 1 << 10 = F_PARKED_SELF, 1 << 11 = F_PLACEHOLDER
 
 class LuiInstance {
   constructor(
@@ -728,29 +927,7 @@ class LuiInstance {
 function getExtra(inst) {
   let e = inst.extra;
   if (e === undefined) {
-    e = {
-      path: undefined,
-      pathPrefix: undefined,
-      fallback: undefined,
-      onFailure: undefined,
-      headlessRender: undefined,
-      lastParts: undefined,
-      slots: undefined,
-      slotOutlets: undefined,
-      parentAnchor: undefined,
-      parentAnchorUp: undefined,
-      children: undefined,
-      keptChildren: undefined,
-      activeSubs: undefined,
-      runningCmds: undefined,
-      refs: undefined,
-      sharedChannels: undefined,
-      readBindings: undefined,
-      keptBacklink: undefined,
-      failed: undefined,
-      stateCodec: undefined,
-      mountCursor: undefined,
-    };
+    e = Object.create(null);
     inst.extra = e;
   }
   return e;
@@ -784,9 +961,9 @@ export function inst_new(
   if (isHeadless) flags |= F_IS_HEADLESS;
   if (hasHead) flags |= F_HAS_HEAD;
   if (restore) flags |= F_RESTORE;
-  const parent = parentOpt instanceof Some ? parentOpt[0] : undefined;
-  const declarer = declarerOpt instanceof Some ? declarerOpt[0] : undefined;
-  const onEmit = onEmitOpt instanceof Some ? onEmitOpt[0] : undefined;
+  const parent = Option$isSome(parentOpt) ? Option$Some$0(parentOpt) : undefined;
+  const declarer = Option$isSome(declarerOpt) ? Option$Some$0(declarerOpt) : undefined;
+  const onEmit = Option$isSome(onEmitOpt) ? Option$Some$0(onEmitOpt) : undefined;
   const inst = new LuiInstance(
     id,
     name,
@@ -801,28 +978,28 @@ export function inst_new(
     parentDom,
     mountedEmpty,
   );
-  if (explicitPathOpt instanceof Some) {
-    getExtra(inst).path = explicitPathOpt[0];
+  if (Option$isSome(explicitPathOpt)) {
+    getExtra(inst).path = Option$Some$0(explicitPathOpt);
   }
-  if (pathPrefixOpt instanceof Some) {
-    getExtra(inst).pathPrefix = pathPrefixOpt[0];
+  if (Option$isSome(pathPrefixOpt)) {
+    getExtra(inst).pathPrefix = Option$Some$0(pathPrefixOpt);
   }
-  if (fallbackOpt instanceof Some) {
-    getExtra(inst).fallback = fallbackOpt[0];
+  if (Option$isSome(fallbackOpt)) {
+    getExtra(inst).fallback = Option$Some$0(fallbackOpt);
   }
-  if (onFailureOpt instanceof Some) {
-    getExtra(inst).onFailure = onFailureOpt[0];
+  if (Option$isSome(onFailureOpt)) {
+    getExtra(inst).onFailure = Option$Some$0(onFailureOpt);
   }
-  if (headlessRenderOpt instanceof Some) {
-    getExtra(inst).headlessRender = headlessRenderOpt[0];
+  if (Option$isSome(headlessRenderOpt)) {
+    getExtra(inst).headlessRender = Option$Some$0(headlessRenderOpt);
   }
-  if (initialAnchorOpt instanceof Some) {
-    getExtra(inst).parentAnchor = initialAnchorOpt[0];
+  if (Option$isSome(initialAnchorOpt)) {
+    getExtra(inst).parentAnchor = Option$Some$0(initialAnchorOpt);
   }
-  if (stateCodecOpt instanceof Some) {
-    getExtra(inst).stateCodec = stateCodecOpt[0];
+  if (Option$isSome(stateCodecOpt)) {
+    getExtra(inst).stateCodec = Option$Some$0(stateCodecOpt);
   }
-  if (slotsList instanceof NonEmpty) {
+  if (List$isNonEmpty(slotsList)) {
     inst_set_slots_list(inst, slotsList);
   }
   return inst;
@@ -838,20 +1015,22 @@ export function inst_depth(inst) {
   return inst.depth;
 }
 export function inst_parent(inst) {
-  return inst.parent === undefined ? NONE : new Some(inst.parent);
+  return inst.parent === undefined ? Option$None() : Option$Some(inst.parent);
 }
 export function inst_declarer(inst) {
-  return inst.declarer === undefined ? NONE : new Some(inst.declarer);
+  return inst.declarer === undefined
+    ? Option$None()
+    : Option$Some(inst.declarer);
 }
 export function inst_path(inst) {
   const e = inst.extra;
-  if (e !== undefined && e.path !== undefined) {
+  if (e !== undefined && HAS_OWN.call(e, "path")) {
     return e.path;
   }
   const seg =
     escape_path_segment(inst.name) + "[" + escape_path_segment(inst.key) + "]";
   let base;
-  if (e !== undefined && e.pathPrefix !== undefined) {
+  if (e !== undefined && HAS_OWN.call(e, "pathPrefix")) {
     base = e.pathPrefix;
   } else if (inst.parent !== undefined) {
     base = inst_path(inst.parent);
@@ -909,7 +1088,7 @@ export function inst_set_model(inst, v) {
   return undefined;
 }
 export function inst_on_emit(inst) {
-  return inst.onEmit === undefined ? NONE : new Some(inst.onEmit);
+  return inst.onEmit === undefined ? Option$None() : Option$Some(inst.onEmit);
 }
 export function inst_mounted(inst) {
   return inst.mounted;
@@ -927,67 +1106,72 @@ export function inst_set_parent_dom(inst, v) {
 }
 export function inst_parent_children(inst) {
   return inst.parentChildren === undefined
-    ? NONE
-    : new Some(inst.parentChildren);
+    ? Option$None()
+    : Option$Some(inst.parentChildren);
 }
 export function inst_set_parent_vec(inst, vec) {
   inst.parentChildren = vec;
   const e = inst.extra;
   if (e !== undefined) {
-    e.parentAnchorUp = undefined;
-    e.parentAnchor = undefined;
+    delete e.parentAnchorUp;
+    delete e.parentAnchor;
   }
   return undefined;
 }
 export function inst_bind_vec(inst, vecOpt, upOpt) {
-  inst.parentChildren = vecOpt instanceof Some ? vecOpt[0] : undefined;
-  if (upOpt instanceof Some) {
+  inst.parentChildren = Option$isSome(vecOpt)
+    ? Option$Some$0(vecOpt)
+    : undefined;
+  if (Option$isSome(upOpt)) {
     const e = getExtra(inst);
-    e.parentAnchorUp = upOpt[0];
-    e.parentAnchor = undefined;
+    e.parentAnchorUp = Option$Some$0(upOpt);
+    delete e.parentAnchor;
   } else if (inst.extra !== undefined) {
-    inst.extra.parentAnchorUp = undefined;
-    inst.extra.parentAnchor = undefined;
+    delete inst.extra.parentAnchorUp;
+    delete inst.extra.parentAnchor;
   }
   return undefined;
 }
 export function inst_update_callbacks(inst, onEmitOpt, fallbackOpt, onFailureOpt) {
-  inst.onEmit = onEmitOpt instanceof Some ? onEmitOpt[0] : undefined;
-  const hasFb = fallbackOpt instanceof Some;
-  const hasFail = onFailureOpt instanceof Some;
+  inst.onEmit = Option$isSome(onEmitOpt) ? Option$Some$0(onEmitOpt) : undefined;
+  const hasFb = Option$isSome(fallbackOpt);
+  const hasFail = Option$isSome(onFailureOpt);
   if (hasFb || hasFail) {
     const e = getExtra(inst);
-    e.fallback = hasFb ? fallbackOpt[0] : undefined;
-    e.onFailure = hasFail ? onFailureOpt[0] : undefined;
+    if (hasFb) e.fallback = Option$Some$0(fallbackOpt);
+    else delete e.fallback;
+    if (hasFail) e.onFailure = Option$Some$0(onFailureOpt);
+    else delete e.onFailure;
   } else if (inst.extra !== undefined) {
-    inst.extra.fallback = undefined;
-    inst.extra.onFailure = undefined;
+    delete inst.extra.fallback;
+    delete inst.extra.onFailure;
   }
   return undefined;
 }
 
 // Generic cold Option & lazy Map/Set/Vec accessors on `inst.extra`
+// Presence is tracked explicitly via hasOwnProperty/delete so `Some(Nil)` (`undefined`)
+// is never confused with `None`.
 export function inst_extra_opt(inst, field) {
   const e = inst.extra;
-  if (e === undefined) return NONE;
-  const v = e[field];
-  return v === undefined ? NONE : new Some(v);
+  if (e === undefined || !HAS_OWN.call(e, field)) return Option$None();
+  return Option$Some(e[field]);
 }
 export function inst_extra_has(inst, field) {
   const e = inst.extra;
-  return e !== undefined && e[field] !== undefined;
+  return e !== undefined && HAS_OWN.call(e, field);
 }
 export function inst_set_extra_opt(inst, field, opt) {
-  if (opt instanceof Some) {
-    getExtra(inst)[field] = opt[0];
+  if (Option$isSome(opt)) {
+    getExtra(inst)[field] = Option$Some$0(opt);
   } else if (inst.extra !== undefined) {
-    inst.extra[field] = undefined;
+    delete inst.extra[field];
   }
   return undefined;
 }
 export function inst_has_coll(inst, field) {
   const e = inst.extra;
-  if (e === undefined) return false;
+  if (e === undefined || !HAS_OWN.call(e, field)) return false;
   const c = e[field];
   if (c === undefined) return false;
   return c.size !== undefined ? c.size > 0 : c.length > 0;
@@ -1003,14 +1187,14 @@ export function inst_map_or_new(inst, field) {
 }
 export function inst_map_get(inst, field, key) {
   const e = inst.extra;
-  if (e === undefined) return NONE;
+  if (e === undefined || !HAS_OWN.call(e, field)) return Option$None();
   const m = e[field];
-  if (m === undefined || !m.has(key)) return NONE;
-  return new Some(m.get(key));
+  if (m === undefined || !m.has(key)) return Option$None();
+  return Option$Some(m.get(key));
 }
 export function inst_map_delete(inst, field, key) {
   const e = inst.extra;
-  if (e !== undefined && e[field] !== undefined) {
+  if (e !== undefined && HAS_OWN.call(e, field) && e[field] !== undefined) {
     e[field].delete(key);
   }
   return undefined;
@@ -1026,7 +1210,7 @@ export function inst_set_or_new(inst, field) {
 }
 export function inst_set_delete(inst, field, val) {
   const e = inst.extra;
-  if (e !== undefined && e[field] !== undefined) {
+  if (e !== undefined && HAS_OWN.call(e, field) && e[field] !== undefined) {
     e[field].delete(val);
   }
   return undefined;
@@ -1042,7 +1226,7 @@ export function inst_vec_or_new(inst, field) {
 }
 export function inst_coll_values_vec(inst, field) {
   const e = inst.extra;
-  if (e === undefined) return EMPTY_VEC;
+  if (e === undefined || !HAS_OWN.call(e, field)) return EMPTY_VEC;
   const c = e[field];
   if (c === undefined) return EMPTY_VEC;
   if (Array.isArray(c)) return c;
@@ -1051,207 +1235,56 @@ export function inst_coll_values_vec(inst, field) {
 }
 export function inst_clear_coll(inst, field) {
   const e = inst.extra;
-  if (e !== undefined && e[field] !== undefined) {
+  if (e !== undefined && HAS_OWN.call(e, field)) {
     const c = e[field];
-    if (Array.isArray(c)) c.length = 0;
-    else c.clear();
-    e[field] = undefined;
+    if (c !== undefined) {
+      if (Array.isArray(c)) c.length = 0;
+      else c.clear();
+    }
+    delete e[field];
   }
   return undefined;
 }
 
 // Lazy slots
 export function inst_set_slots_list(inst, slotsList) {
-  if (!(slotsList instanceof NonEmpty)) {
-    if (inst.extra !== undefined) inst.extra.slots = undefined;
+  if (!List$isNonEmpty(slotsList)) {
+    if (inst.extra !== undefined) delete inst.extra.slots;
     return undefined;
   }
   const m = new Map();
   let cur = slotsList;
-  while (cur instanceof NonEmpty) {
-    const pair = cur.head;
+  while (List$isNonEmpty(cur)) {
+    const pair = List$NonEmpty$first(cur);
     m.set(pair[0], pair[1]);
-    cur = cur.tail;
+    cur = List$NonEmpty$rest(cur);
   }
   getExtra(inst).slots = m;
   return undefined;
 }
 export function inst_get_slot(inst, name, emptyNode) {
   const e = inst.extra;
-  if (e === undefined || e.slots === undefined) return emptyNode;
-  const v = e.slots.get(name);
-  return v === undefined ? emptyNode : v;
-}
-
-// --- Zero-Closure Context Classes (opaque ViewContext / PartContext / UpdateContext) ---
-
-class FastViewContext {
-  constructor(inst, readFn, runningFn) {
-    this.instance_id = inst.id;
-    this._inst = inst;
-    this._readFn = readFn;
-    this._runningFn = runningFn;
+  if (e === undefined || !HAS_OWN.call(e, "slots") || e.slots === undefined) {
+    return emptyNode;
   }
-  get_path() {
-    return inst_path(this._inst);
-  }
-  read_shared(keyId) {
-    return this._readFn(this._inst, keyId);
-  }
-  is_running_cmd(cmdName, groupOpt) {
-    return this._runningFn(this._inst, cmdName, groupOpt);
-  }
+  return e.slots.has(name) ? e.slots.get(name) : emptyNode;
 }
 
-export function make_fast_view_context(inst, readFn, runningFn) {
-  return new FastViewContext(inst, readFn, runningFn);
-}
-
-class FastPartContext {
-  constructor(inst, readFn, runningFn) {
-    this.instance_id = inst.id;
-    this.depth = inst.depth;
-    this._inst = inst;
-    this._readFn = readFn;
-    this._runningFn = runningFn;
-  }
-  get_path() {
-    return inst_path(this._inst);
-  }
-  read_shared(keyId) {
-    return this._readFn(this._inst, keyId);
-  }
-  is_running_cmd(cmdName, groupOpt) {
-    return this._runningFn(this._inst, cmdName, groupOpt);
-  }
-}
-
-export function make_fast_part_context(inst, readFn, runningFn) {
-  return new FastPartContext(inst, readFn, runningFn);
-}
-
-class FastUpdateContext {
-  constructor(props, inst, readFn) {
-    this.props = props;
-    this._inst = inst;
-    this._readFn = readFn;
-  }
-  read_shared(keyId) {
-    return this._readFn(this._inst, keyId);
-  }
-}
-
-export function make_fast_update_context(props, inst, readFn) {
-  return new FastUpdateContext(props, inst, readFn);
-}
-
-// --- In-Place MountedNode Updaters (Zero Allocation on Patch!) ---
-
-export function mounted_text_set(node, content) {
-  node.content = content;
-  return node;
-}
-
-export function mounted_el_update(
-  node,
-  key,
-  className,
-  attrs,
-  styles,
-  events,
-  activeMounts,
-  refs,
-  refOwner,
-  children,
-  live,
-) {
-  node.key = key;
-  node.class_name = className;
-  node.attrs = attrs;
-  node.styles = styles;
-  node.events = events;
-  node.active_mounts = activeMounts;
-  node.refs = refs;
-  node.ref_owner = refOwner;
-  node.children = children;
-  node.live = live;
-  return node;
-}
-
-export function mounted_frag_update(node, children, live) {
-  node.children = children;
-  node.live = live;
-  return node;
-}
-
-export function mounted_lazy_update(node, arg1, arg2, arg3, inner, live) {
-  node.arg1 = arg1;
-  node.arg2 = arg2;
-  node.arg3 = arg3;
-  node.inner = inner;
-  node.live = live;
-  return node;
-}
-
-// --- Zero-Closure FastEventRecord & Static Bound Dispatch ---
+// --- Cached Single Event Name List & Static Bound Dispatch ---
 
 const SINGLE_EVENT_NAMES = /*#__PURE__*/ Object.create(null);
 
 export function single_event_names(name) {
   let cached = SINGLE_EVENT_NAMES[name];
   if (cached === undefined) {
-    cached = new NonEmpty(name, EMPTY_LIST);
+    cached = List$NonEmpty(name, List$Empty());
     SINGLE_EVENT_NAMES[name] = cached;
   }
   return cached;
 }
 
-class FastEventRecord {
-  constructor(eventNames, tree, mounted, dispatchFn, optionsFn, isStaticFn) {
-    this.event_names = eventNames;
-    this._tree = tree;
-    this._mounted = mounted;
-    this._dispatchFn = dispatchFn;
-    this._optionsFn = optionsFn;
-    this._isStaticFn = isStaticFn;
-  }
-  dispatch(name, payload) {
-    return this._dispatchFn(
-      this._tree,
-      this._mounted.ref_owner,
-      this._mounted.events,
-      name,
-      payload,
-    );
-  }
-  options_for(name) {
-    return this._optionsFn(this._mounted.events, name);
-  }
-  _isStatic(name) {
-    return this._isStaticFn(this._mounted.events, name);
-  }
-}
-
-export function make_fast_event_record(
-  eventNames,
-  tree,
-  mounted,
-  dispatchFn,
-  optionsFn,
-  isStaticFn,
-) {
-  return new FastEventRecord(
-    eventNames,
-    tree,
-    mounted,
-    dispatchFn,
-    optionsFn,
-    isStaticFn,
-  );
-}
-
 export function make_static_bound_dispatch(erasedMsg) {
-  const fn = () => new Some(erasedMsg);
+  const fn = () => Option$Some(erasedMsg);
   fn._lui_static_msg = erasedMsg;
   fn._lui_is_static = true;
   return fn;
@@ -1265,36 +1298,34 @@ export function get_static_bound_msg(fn) {
   return fn._lui_static_msg;
 }
 
-// --- Native Stable List Sort (replaces 10.4 KB gleam/list.sort merge-sort) ---
+// --- Native Stable List Sort ---
 
 export function str_cmp_int(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
 export function sort_list(list, cmpInt) {
-  if (!(list instanceof NonEmpty) || !(list.tail instanceof NonEmpty)) {
+  if (!List$isNonEmpty(list) || !List$isNonEmpty(List$NonEmpty$rest(list))) {
     return list;
   }
   const arr = [];
   let cur = list;
-  while (cur instanceof NonEmpty) {
-    arr.push(cur.head);
-    cur = cur.tail;
+  while (List$isNonEmpty(cur)) {
+    arr.push(List$NonEmpty$first(cur));
+    cur = List$NonEmpty$rest(cur);
   }
   arr.sort(cmpInt);
-  return toList(arr);
+  return arrayToList(arr);
 }
 
 // --- Tree-Shakeable Head Engine Registry (Registered only when `*_with_head*` is called) ---
 
 let registeredHeadFold = null;
 let registeredHeadSig = null;
-let registeredBrowserApplyHead = null;
 
-export function register_head_engine(foldFn, sigFn, browserApplyFn) {
+export function register_head_engine(foldFn, sigFn) {
   registeredHeadFold = foldFn;
   registeredHeadSig = sigFn;
-  registeredBrowserApplyHead = browserApplyFn;
   return undefined;
 }
 
@@ -1308,13 +1339,6 @@ export function call_head_sig(resolved) {
   return registeredHeadSig(resolved);
 }
 
-export function call_browser_apply_head(resolved) {
-  if (registeredBrowserApplyHead !== null) {
-    registeredBrowserApplyHead(resolved);
-  }
-  return undefined;
-}
-
 // --- Tree-Shakeable Element Mount Engine Registry ---
 
 let regMountAttach = null;
@@ -1322,7 +1346,12 @@ let regMountPatch = null;
 let regMountStopAll = null;
 let regMountRestartAll = null;
 
-export function register_mount_engine(attachFn, patchFn, stopAllFn, restartAllFn) {
+export function register_mount_engine(
+  attachFn,
+  patchFn,
+  stopAllFn,
+  restartAllFn,
+) {
   regMountAttach = attachFn;
   regMountPatch = patchFn;
   regMountStopAll = stopAllFn;
@@ -1331,12 +1360,14 @@ export function register_mount_engine(attachFn, patchFn, stopAllFn, restartAllFn
 }
 
 export function call_mount_attach(env, dom, mounts) {
-  return regMountAttach === null ? NONE : regMountAttach(env, dom, mounts);
+  return regMountAttach === null
+    ? Option$None()
+    : regMountAttach(env, dom, mounts);
 }
 
 export function call_mount_patch(env, dom, oldMounts, newMounts) {
   return regMountPatch === null
-    ? NONE
+    ? Option$None()
     : regMountPatch(env, dom, oldMounts, newMounts);
 }
 
@@ -1357,7 +1388,12 @@ let regCmdCancelAll = null;
 let regCmdIsRunning = null;
 let regCmdCollectPending = null;
 
-export function register_cmd_engine(enqueueFn, cancelAllFn, isRunningFn, collectFn) {
+export function register_cmd_engine(
+  enqueueFn,
+  cancelAllFn,
+  isRunningFn,
+  collectFn,
+) {
   regCmdEnqueue = enqueueFn;
   regCmdCancelAll = cancelAllFn;
   regCmdIsRunning = isRunningFn;
@@ -1373,7 +1409,9 @@ export function call_cmd_cancel_all(env, inst) {
   return undefined;
 }
 export function call_cmd_is_running(inst, name, groupOpt) {
-  return regCmdIsRunning === null ? false : regCmdIsRunning(inst, name, groupOpt);
+  return regCmdIsRunning === null
+    ? false
+    : regCmdIsRunning(inst, name, groupOpt);
 }
 export function call_cmd_collect_pending(insts, out, makeInfo) {
   if (regCmdCollectPending !== null) regCmdCollectPending(insts, out, makeInfo);
@@ -1404,7 +1442,14 @@ let regShareRead = null;
 let regShareSync = null;
 let regShareSend = null;
 
-export function register_share_engine(initFn, bindFn, unbindFn, readFn, syncFn, sendFn) {
+export function register_share_engine(
+  initFn,
+  bindFn,
+  unbindFn,
+  readFn,
+  syncFn,
+  sendFn,
+) {
   regShareInit = initFn;
   regShareBind = bindFn;
   regShareUnbind = unbindFn;
@@ -1415,18 +1460,20 @@ export function register_share_engine(initFn, bindFn, unbindFn, readFn, syncFn, 
 }
 export function call_share_init(inst, shares, unpack, model, props) {
   return regShareInit === null
-    ? new Ok(undefined)
+    ? Result$Ok(undefined)
     : regShareInit(inst, shares, unpack, model, props);
 }
 export function call_share_bind(inst, reads, unpack) {
-  return regShareBind === null ? new Ok(undefined) : regShareBind(inst, reads, unpack);
+  return regShareBind === null
+    ? Result$Ok(undefined)
+    : regShareBind(inst, reads, unpack);
 }
 export function call_share_unbind(inst) {
   if (regShareUnbind !== null) regShareUnbind(inst);
   return undefined;
 }
 export function call_share_read(inst, keyId) {
-  return regShareRead === null ? NONE : regShareRead(inst, keyId);
+  return regShareRead === null ? Option$None() : regShareRead(inst, keyId);
 }
 export function call_share_sync(env, inst) {
   if (regShareSync !== null) regShareSync(env, inst);
@@ -1449,7 +1496,15 @@ export function register_ka_engine(restoreFn, parkFn, sweepFn, evictFn) {
   regKaEvict = evictFn;
   return undefined;
 }
-export function call_ka_restore(env, owner, key, parentDom, anchor, patchFn, mountFresh) {
+export function call_ka_restore(
+  env,
+  owner,
+  key,
+  parentDom,
+  anchor,
+  patchFn,
+  mountFresh,
+) {
   return regKaRestore === null
     ? mountFresh()
     : regKaRestore(env, owner, key, parentDom, anchor, patchFn, mountFresh);
