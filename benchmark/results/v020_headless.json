@@ -1,0 +1,1814 @@
+{
+  "benchmark": "headless-rows",
+  "timestamp": "2026-12-06T14:52:35.883Z",
+  "environment": {
+    "chromium": "151.0.7922.34",
+    "executablePath": "/home/hewel/.cache/ms-playwright/chromium-1234/chrome-linux64/chrome",
+    "node": "v26.13.0",
+    "platform": "linux",
+    "arch": "x64",
+    "git": {
+      "lui": "6214a40f06e151e2fe87af9e99f83797cf484a76",
+      "effectUi": "9a74c8278e18ceea2ef0aa153d1b78fb69a8694a"
+    }
+  },
+  "build": {
+    "bundler": "esbuild",
+    "minify": true,
+    "format": "iife",
+    "platform": "browser",
+    "target": "es2023",
+    "define": {
+      "process.env.NODE_ENV": "\"production\""
+    },
+    "conditions": [
+      "production"
+    ]
+  },
+  "config": {
+    "rows": 1000,
+    "rounds": 5,
+    "warmupRepeats": 5,
+    "measuredRepeats": 21,
+    "variants": [
+      "plain",
+      "normal",
+      "headless",
+      "wrapped",
+      "owner-headless",
+      "owner-wrapped",
+      "owner-boundary",
+      "owner-readers",
+      "lui-plain",
+      "lui-normal",
+      "lui-headless",
+      "lui-wrapped",
+      "lui-owner-headless",
+      "lui-owner-wrapped",
+      "lui-owner-boundary",
+      "lui-owner-readers"
+    ]
+  },
+  "bundles": {
+    "@effect/ui": {
+      "entry": "/home/hewel/Codes/ui/packages/ui/benchmark/headless-rows/entry.ts",
+      "bytes": 526459,
+      "gzipBytes": 178810
+    },
+    "lui": {
+      "entry": "/home/hewel/Codes/lui/benchmark/headless-rows/entry.mjs",
+      "bytes": 203519,
+      "gzipBytes": 59090
+    }
+  },
+  "summary": {
+    "plain": {
+      "framework": "@effect/ui",
+      "base": "plain",
+      "metrics": {
+        "mount": {
+          "median": 5,
+          "min": 4.699999988079071,
+          "max": 5.400000035762787
+        },
+        "hydrate": {
+          "median": 4.800000011920929,
+          "min": 4.300000011920929,
+          "max": 6.100000023841858
+        },
+        "toggle": {
+          "median": 1.699999988079071,
+          "min": 1.5999999642372131,
+          "max": 2.199999988079071
+        },
+        "reverse": {
+          "median": 1.7999999523162842,
+          "min": 1.600000023841858,
+          "max": 2.299999952316284
+        },
+        "click": {
+          "median": 1.100000023841858,
+          "min": 1,
+          "max": 1.5
+        }
+      },
+      "maxMountHops": 0,
+      "maxUpdateHops": 0
+    },
+    "normal": {
+      "framework": "@effect/ui",
+      "base": "normal",
+      "metrics": {
+        "mount": {
+          "median": 8,
+          "min": 7.599999964237213,
+          "max": 8.200000047683716
+        },
+        "hydrate": {
+          "median": 9.900000035762787,
+          "min": 9.100000023841858,
+          "max": 11.800000011920929
+        },
+        "toggle": {
+          "median": 0.19999998807907104,
+          "min": 0.19999998807907104,
+          "max": 0.20000004768371582
+        },
+        "reverse": {
+          "median": 0.7000000476837158,
+          "min": 0.699999988079071,
+          "max": 0.800000011920929
+        },
+        "click": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        }
+      },
+      "maxMountHops": 0,
+      "maxUpdateHops": 0
+    },
+    "headless": {
+      "framework": "@effect/ui",
+      "base": "headless",
+      "metrics": {
+        "mount": {
+          "median": 8.099999964237213,
+          "min": 7.199999988079071,
+          "max": 8.299999952316284
+        },
+        "hydrate": {
+          "median": 12,
+          "min": 11.399999976158142,
+          "max": 12.700000047683716
+        },
+        "toggle": {
+          "median": 4.199999988079071,
+          "min": 3.600000023841858,
+          "max": 4.300000011920929
+        },
+        "reverse": {
+          "median": 4.5,
+          "min": 3.699999988079071,
+          "max": 4.600000023841858
+        },
+        "click": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        }
+      },
+      "maxMountHops": 0,
+      "maxUpdateHops": 0
+    },
+    "wrapped": {
+      "framework": "@effect/ui",
+      "base": "wrapped",
+      "metrics": {
+        "mount": {
+          "median": 9.5,
+          "min": 8.900000035762787,
+          "max": 10.600000023841858
+        },
+        "hydrate": {
+          "median": 19.400000035762787,
+          "min": 18.69999998807907,
+          "max": 19.799999952316284
+        },
+        "toggle": {
+          "median": 0.19999998807907104,
+          "min": 0.10000002384185791,
+          "max": 0.19999998807907104
+        },
+        "reverse": {
+          "median": 0.7000000476837158,
+          "min": 0.699999988079071,
+          "max": 0.800000011920929
+        },
+        "click": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        }
+      },
+      "maxMountHops": 0,
+      "maxUpdateHops": 0
+    },
+    "owner-headless": {
+      "framework": "@effect/ui",
+      "base": "owner-headless",
+      "metrics": {
+        "mount": {
+          "median": 10.100000023841858,
+          "min": 9.5,
+          "max": 10.5
+        },
+        "hydrate": {
+          "median": 11.5,
+          "min": 10.600000023841858,
+          "max": 13.699999988079071
+        },
+        "toggle": {
+          "median": 4.199999988079071,
+          "min": 3.899999976158142,
+          "max": 4.399999976158142
+        },
+        "reverse": {
+          "median": 3.699999988079071,
+          "min": 3.600000023841858,
+          "max": 4.300000011920929
+        },
+        "click": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "touch": {
+          "median": 3.099999964237213,
+          "min": 2.900000035762787,
+          "max": 3.099999964237213
+        },
+        "open": {
+          "median": 3,
+          "min": 3,
+          "max": 3.399999976158142
+        }
+      },
+      "maxMountHops": 0,
+      "maxUpdateHops": 0
+    },
+    "owner-wrapped": {
+      "framework": "@effect/ui",
+      "base": "owner-wrapped",
+      "metrics": {
+        "mount": {
+          "median": 10,
+          "min": 9.299999952316284,
+          "max": 10.300000011920929
+        },
+        "hydrate": {
+          "median": 19.30000001192093,
+          "min": 16.69999998807907,
+          "max": 20.69999998807907
+        },
+        "toggle": {
+          "median": 0.19999998807907104,
+          "min": 0.19999998807907104,
+          "max": 0.2999999523162842
+        },
+        "reverse": {
+          "median": 0.800000011920929,
+          "min": 0.699999988079071,
+          "max": 0.800000011920929
+        },
+        "click": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "touch": {
+          "median": 0.10000002384185791,
+          "min": 0.10000002384185791,
+          "max": 0.10000002384185791
+        },
+        "open": {
+          "median": 0.10000002384185791,
+          "min": 0.10000002384185791,
+          "max": 0.10000002384185791
+        }
+      },
+      "maxMountHops": 0,
+      "maxUpdateHops": 0
+    },
+    "owner-boundary": {
+      "framework": "@effect/ui",
+      "base": "owner-boundary",
+      "metrics": {
+        "mount": {
+          "median": 10.600000023841858,
+          "min": 8.800000011920929,
+          "max": 11.899999976158142
+        },
+        "hydrate": {
+          "median": 9.600000023841858,
+          "min": 9.600000023841858,
+          "max": 9.700000047683716
+        },
+        "toggle": {
+          "median": 4.800000011920929,
+          "min": 4.599999964237213,
+          "max": 5.099999964237213
+        },
+        "reverse": {
+          "median": 4.699999988079071,
+          "min": 4,
+          "max": 5
+        },
+        "click": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "touch": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "open": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        }
+      },
+      "maxMountHops": 0,
+      "maxUpdateHops": 0
+    },
+    "owner-readers": {
+      "framework": "@effect/ui",
+      "base": "owner-readers",
+      "metrics": {
+        "mount": {
+          "median": 13.800000011920929,
+          "min": 13.5,
+          "max": 14.5
+        },
+        "hydrate": {
+          "median": 15.099999964237213,
+          "min": 14,
+          "max": 16.400000035762787
+        },
+        "toggle": {
+          "median": 0.10000002384185791,
+          "min": 0.10000002384185791,
+          "max": 0.19999998807907104
+        },
+        "reverse": {
+          "median": 0.699999988079071,
+          "min": 0.699999988079071,
+          "max": 0.7000000476837158
+        },
+        "click": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "touch": {
+          "median": 0.10000002384185791,
+          "min": 0.09999996423721313,
+          "max": 0.10000002384185791
+        },
+        "open": {
+          "median": 5.199999988079071,
+          "min": 4.600000023841858,
+          "max": 5.300000011920929
+        }
+      },
+      "maxMountHops": 0,
+      "maxUpdateHops": 0
+    },
+    "lui-plain": {
+      "framework": "lui",
+      "base": "plain",
+      "metrics": {
+        "mount": {
+          "median": 5.400000035762787,
+          "min": 4.399999976158142,
+          "max": 6.800000011920929
+        },
+        "hydrate": {
+          "median": 7.300000011920929,
+          "min": 7.199999988079071,
+          "max": 8.699999988079071
+        },
+        "toggle": {
+          "median": 1.5999999642372131,
+          "min": 1.4000000357627869,
+          "max": 1.800000011920929
+        },
+        "reverse": {
+          "median": 1.9000000357627869,
+          "min": 1.899999976158142,
+          "max": 2.400000035762787
+        },
+        "click": {
+          "median": 1,
+          "min": 0.9000000357627869,
+          "max": 1.300000011920929
+        }
+      },
+      "maxMountHops": 0,
+      "maxUpdateHops": 0
+    },
+    "lui-normal": {
+      "framework": "lui",
+      "base": "normal",
+      "metrics": {
+        "mount": {
+          "median": 8.199999988079071,
+          "min": 7,
+          "max": 8.899999976158142
+        },
+        "hydrate": {
+          "median": 10.300000011920929,
+          "min": 9.699999988079071,
+          "max": 11.400000035762787
+        },
+        "toggle": {
+          "median": 0.19999998807907104,
+          "min": 0.19999998807907104,
+          "max": 0.19999998807907104
+        },
+        "reverse": {
+          "median": 1.100000023841858,
+          "min": 1,
+          "max": 1.2000000476837158
+        },
+        "click": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        }
+      },
+      "maxMountHops": 0,
+      "maxUpdateHops": 0
+    },
+    "lui-headless": {
+      "framework": "lui",
+      "base": "headless",
+      "metrics": {
+        "mount": {
+          "median": 9.600000023841858,
+          "min": 8.900000035762787,
+          "max": 9.900000035762787
+        },
+        "hydrate": {
+          "median": 10.099999964237213,
+          "min": 9.600000023841858,
+          "max": 10.899999976158142
+        },
+        "toggle": {
+          "median": 1.300000011920929,
+          "min": 1.199999988079071,
+          "max": 1.5
+        },
+        "reverse": {
+          "median": 2.5,
+          "min": 2.200000047683716,
+          "max": 2.5
+        },
+        "click": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        }
+      },
+      "maxMountHops": 0,
+      "maxUpdateHops": 0
+    },
+    "lui-wrapped": {
+      "framework": "lui",
+      "base": "wrapped",
+      "metrics": {
+        "mount": {
+          "median": 11.5,
+          "min": 10.900000035762787,
+          "max": 11.699999988079071
+        },
+        "hydrate": {
+          "median": 12.599999964237213,
+          "min": 11.800000011920929,
+          "max": 13.199999988079071
+        },
+        "toggle": {
+          "median": 0.19999998807907104,
+          "min": 0.19999998807907104,
+          "max": 0.20000004768371582
+        },
+        "reverse": {
+          "median": 1.0999999642372131,
+          "min": 1,
+          "max": 1.100000023841858
+        },
+        "click": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        }
+      },
+      "maxMountHops": 0,
+      "maxUpdateHops": 0
+    },
+    "lui-owner-headless": {
+      "framework": "lui",
+      "base": "owner-headless",
+      "metrics": {
+        "mount": {
+          "median": 9.200000047683716,
+          "min": 8.599999964237213,
+          "max": 9.599999964237213
+        },
+        "hydrate": {
+          "median": 10.600000023841858,
+          "min": 10.300000011920929,
+          "max": 11.300000011920929
+        },
+        "toggle": {
+          "median": 1.5999999642372131,
+          "min": 1.300000011920929,
+          "max": 1.699999988079071
+        },
+        "reverse": {
+          "median": 2.5,
+          "min": 2.199999988079071,
+          "max": 3.100000023841858
+        },
+        "click": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "touch": {
+          "median": 1.100000023841858,
+          "min": 1,
+          "max": 1.199999988079071
+        },
+        "open": {
+          "median": 1,
+          "min": 1,
+          "max": 1.100000023841858
+        }
+      },
+      "maxMountHops": 0,
+      "maxUpdateHops": 0
+    },
+    "lui-owner-wrapped": {
+      "framework": "lui",
+      "base": "owner-wrapped",
+      "metrics": {
+        "mount": {
+          "median": 11.899999976158142,
+          "min": 11.199999988079071,
+          "max": 13.100000023841858
+        },
+        "hydrate": {
+          "median": 13.399999976158142,
+          "min": 12.199999988079071,
+          "max": 15.099999964237213
+        },
+        "toggle": {
+          "median": 0.19999998807907104,
+          "min": 0.19999998807907104,
+          "max": 0.19999998807907104
+        },
+        "reverse": {
+          "median": 1.199999988079071,
+          "min": 1.100000023841858,
+          "max": 1.300000011920929
+        },
+        "click": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "touch": {
+          "median": 0.10000002384185791,
+          "min": 0.10000002384185791,
+          "max": 0.10000002384185791
+        },
+        "open": {
+          "median": 0.10000002384185791,
+          "min": 0.09999996423721313,
+          "max": 0.10000002384185791
+        }
+      },
+      "maxMountHops": 0,
+      "maxUpdateHops": 0
+    },
+    "lui-owner-boundary": {
+      "framework": "lui",
+      "base": "owner-boundary",
+      "metrics": {
+        "mount": {
+          "median": 7.800000011920929,
+          "min": 7,
+          "max": 8.599999964237213
+        },
+        "hydrate": {
+          "median": 10.699999988079071,
+          "min": 9.900000035762787,
+          "max": 11.600000023841858
+        },
+        "toggle": {
+          "median": 2.300000011920929,
+          "min": 1.7000000476837158,
+          "max": 2.5
+        },
+        "reverse": {
+          "median": 3.300000011920929,
+          "min": 2.300000011920929,
+          "max": 3.5
+        },
+        "click": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "touch": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "open": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        }
+      },
+      "maxMountHops": 0,
+      "maxUpdateHops": 0
+    },
+    "lui-owner-readers": {
+      "framework": "lui",
+      "base": "owner-readers",
+      "metrics": {
+        "mount": {
+          "median": 11,
+          "min": 10.399999976158142,
+          "max": 12.399999976158142
+        },
+        "hydrate": {
+          "median": 12.400000035762787,
+          "min": 11.400000035762787,
+          "max": 13.5
+        },
+        "toggle": {
+          "median": 0.10000002384185791,
+          "min": 0.10000002384185791,
+          "max": 0.19999998807907104
+        },
+        "reverse": {
+          "median": 1.0999999642372131,
+          "min": 1.0999999642372131,
+          "max": 1.199999988079071
+        },
+        "click": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "touch": {
+          "median": 0.10000002384185791,
+          "min": 0.10000002384185791,
+          "max": 0.10000002384185791
+        },
+        "open": {
+          "median": 3.299999952316284,
+          "min": 2.900000035762787,
+          "max": 3.5
+        }
+      },
+      "maxMountHops": 0,
+      "maxUpdateHops": 0
+    }
+  },
+  "comparison": {
+    "plain": {
+      "mount": {
+        "effectUiMs": 5,
+        "luiMs": 5.400000035762787,
+        "speedupLuiVsEffectUi": 0.9259259197937608,
+        "ratioLuiToEffectUi": 1.0800000071525573
+      },
+      "hydrate": {
+        "effectUiMs": 4.800000011920929,
+        "luiMs": 7.300000011920929,
+        "speedupLuiVsEffectUi": 0.6575342471345904,
+        "ratioLuiToEffectUi": 1.5208333320398297
+      },
+      "toggle": {
+        "effectUiMs": 1.699999988079071,
+        "luiMs": 1.5999999642372131,
+        "speedupLuiVsEffectUi": 1.0625000162981455,
+        "ratioLuiToEffectUi": 0.941176456151124
+      },
+      "reverse": {
+        "effectUiMs": 1.7999999523162842,
+        "luiMs": 1.9000000357627869,
+        "speedupLuiVsEffectUi": 0.9473683781240794,
+        "ratioLuiToEffectUi": 1.0555556033864446
+      },
+      "click": {
+        "effectUiMs": 1.100000023841858,
+        "luiMs": 1,
+        "speedupLuiVsEffectUi": 1.100000023841858,
+        "ratioLuiToEffectUi": 0.9090908893868948
+      }
+    },
+    "normal": {
+      "mount": {
+        "effectUiMs": 8,
+        "luiMs": 8.199999988079071,
+        "speedupLuiVsEffectUi": 0.975609757515875,
+        "ratioLuiToEffectUi": 1.0249999985098839
+      },
+      "hydrate": {
+        "effectUiMs": 9.900000035762787,
+        "luiMs": 10.300000011920929,
+        "speedupLuiVsEffectUi": 0.9611650509033792,
+        "ratioLuiToEffectUi": 1.0404040378498163
+      },
+      "toggle": {
+        "effectUiMs": 0.19999998807907104,
+        "luiMs": 0.19999998807907104,
+        "speedupLuiVsEffectUi": 1,
+        "ratioLuiToEffectUi": 1
+      },
+      "reverse": {
+        "effectUiMs": 0.7000000476837158,
+        "luiMs": 1.100000023841858,
+        "speedupLuiVsEffectUi": 0.6363636659196579,
+        "ratioLuiToEffectUi": 1.5714284984432971
+      },
+      "click": {
+        "effectUiMs": 0,
+        "luiMs": 0,
+        "speedupLuiVsEffectUi": null,
+        "ratioLuiToEffectUi": null
+      }
+    },
+    "headless": {
+      "mount": {
+        "effectUiMs": 8.099999964237213,
+        "luiMs": 9.600000023841858,
+        "speedupLuiVsEffectUi": 0.8437499941792339,
+        "ratioLuiToEffectUi": 1.1851851933614053
+      },
+      "hydrate": {
+        "effectUiMs": 12,
+        "luiMs": 10.099999964237213,
+        "speedupLuiVsEffectUi": 1.1881188160881624,
+        "ratioLuiToEffectUi": 0.8416666636864344
+      },
+      "toggle": {
+        "effectUiMs": 4.199999988079071,
+        "luiMs": 1.300000011920929,
+        "speedupLuiVsEffectUi": 3.2307691919733084,
+        "ratioLuiToEffectUi": 0.3095238132406525
+      },
+      "reverse": {
+        "effectUiMs": 4.5,
+        "luiMs": 2.5,
+        "speedupLuiVsEffectUi": 1.8,
+        "ratioLuiToEffectUi": 0.5555555555555556
+      },
+      "click": {
+        "effectUiMs": 0,
+        "luiMs": 0,
+        "speedupLuiVsEffectUi": null,
+        "ratioLuiToEffectUi": null
+      }
+    },
+    "wrapped": {
+      "mount": {
+        "effectUiMs": 9.5,
+        "luiMs": 11.5,
+        "speedupLuiVsEffectUi": 0.8260869565217391,
+        "ratioLuiToEffectUi": 1.2105263157894737
+      },
+      "hydrate": {
+        "effectUiMs": 19.400000035762787,
+        "luiMs": 12.599999964237213,
+        "speedupLuiVsEffectUi": 1.5396825468909623,
+        "ratioLuiToEffectUi": 0.6494845330417441
+      },
+      "toggle": {
+        "effectUiMs": 0.19999998807907104,
+        "luiMs": 0.19999998807907104,
+        "speedupLuiVsEffectUi": 1,
+        "ratioLuiToEffectUi": 1
+      },
+      "reverse": {
+        "effectUiMs": 0.7000000476837158,
+        "luiMs": 1.0999999642372131,
+        "speedupLuiVsEffectUi": 0.6363637004016865,
+        "ratioLuiToEffectUi": 1.5714284132938103
+      },
+      "click": {
+        "effectUiMs": 0,
+        "luiMs": 0,
+        "speedupLuiVsEffectUi": null,
+        "ratioLuiToEffectUi": null
+      }
+    },
+    "owner-headless": {
+      "mount": {
+        "effectUiMs": 10.100000023841858,
+        "luiMs": 9.200000047683716,
+        "speedupLuiVsEffectUi": 1.0978260838579816,
+        "ratioLuiToEffectUi": 0.9108910916798396
+      },
+      "hydrate": {
+        "effectUiMs": 11.5,
+        "luiMs": 10.600000023841858,
+        "speedupLuiVsEffectUi": 1.084905657937154,
+        "ratioLuiToEffectUi": 0.9217391325079877
+      },
+      "toggle": {
+        "effectUiMs": 4.199999988079071,
+        "luiMs": 1.5999999642372131,
+        "speedupLuiVsEffectUi": 2.625000051222743,
+        "ratioLuiToEffectUi": 0.3809523735186951
+      },
+      "reverse": {
+        "effectUiMs": 3.699999988079071,
+        "luiMs": 2.5,
+        "speedupLuiVsEffectUi": 1.4799999952316285,
+        "ratioLuiToEffectUi": 0.6756756778526167
+      },
+      "click": {
+        "effectUiMs": 0,
+        "luiMs": 0,
+        "speedupLuiVsEffectUi": null,
+        "ratioLuiToEffectUi": null
+      },
+      "touch": {
+        "effectUiMs": 3.099999964237213,
+        "luiMs": 1.100000023841858,
+        "speedupLuiVsEffectUi": 2.81818172458775,
+        "ratioLuiToEffectUi": 0.3548387214618966
+      },
+      "open": {
+        "effectUiMs": 3,
+        "luiMs": 1,
+        "speedupLuiVsEffectUi": 3,
+        "ratioLuiToEffectUi": 0.3333333333333333
+      }
+    },
+    "owner-wrapped": {
+      "mount": {
+        "effectUiMs": 10,
+        "luiMs": 11.899999976158142,
+        "speedupLuiVsEffectUi": 0.8403361361374097,
+        "ratioLuiToEffectUi": 1.1899999976158142
+      },
+      "hydrate": {
+        "effectUiMs": 19.30000001192093,
+        "luiMs": 13.399999976158142,
+        "speedupLuiVsEffectUi": 1.4402985109149493,
+        "ratioLuiToEffectUi": 0.6943005164705407
+      },
+      "toggle": {
+        "effectUiMs": 0.19999998807907104,
+        "luiMs": 0.19999998807907104,
+        "speedupLuiVsEffectUi": 1,
+        "ratioLuiToEffectUi": 1
+      },
+      "reverse": {
+        "effectUiMs": 0.800000011920929,
+        "luiMs": 1.199999988079071,
+        "speedupLuiVsEffectUi": 0.6666666832235126,
+        "ratioLuiToEffectUi": 1.4999999627470975
+      },
+      "click": {
+        "effectUiMs": 0,
+        "luiMs": 0,
+        "speedupLuiVsEffectUi": null,
+        "ratioLuiToEffectUi": null
+      },
+      "touch": {
+        "effectUiMs": 0.10000002384185791,
+        "luiMs": 0.10000002384185791,
+        "speedupLuiVsEffectUi": 1,
+        "ratioLuiToEffectUi": 1
+      },
+      "open": {
+        "effectUiMs": 0.10000002384185791,
+        "luiMs": 0.10000002384185791,
+        "speedupLuiVsEffectUi": 1,
+        "ratioLuiToEffectUi": 1
+      }
+    },
+    "owner-boundary": {
+      "mount": {
+        "effectUiMs": 10.600000023841858,
+        "luiMs": 7.800000011920929,
+        "speedupLuiVsEffectUi": 1.358974359954054,
+        "ratioLuiToEffectUi": 0.7358490560732943
+      },
+      "hydrate": {
+        "effectUiMs": 9.600000023841858,
+        "luiMs": 10.699999988079071,
+        "speedupLuiVsEffectUi": 0.8971962649100254,
+        "ratioLuiToEffectUi": 1.1145833293234721
+      },
+      "toggle": {
+        "effectUiMs": 4.800000011920929,
+        "luiMs": 2.300000011920929,
+        "speedupLuiVsEffectUi": 2.0869565161054213,
+        "ratioLuiToEffectUi": 0.4791666679601702
+      },
+      "reverse": {
+        "effectUiMs": 4.699999988079071,
+        "luiMs": 3.300000011920929,
+        "speedupLuiVsEffectUi": 1.4242424154850843,
+        "ratioLuiToEffectUi": 0.70212766389169
+      },
+      "click": {
+        "effectUiMs": 0,
+        "luiMs": 0,
+        "speedupLuiVsEffectUi": null,
+        "ratioLuiToEffectUi": null
+      },
+      "touch": {
+        "effectUiMs": 0,
+        "luiMs": 0,
+        "speedupLuiVsEffectUi": null,
+        "ratioLuiToEffectUi": null
+      },
+      "open": {
+        "effectUiMs": 0,
+        "luiMs": 0,
+        "speedupLuiVsEffectUi": null,
+        "ratioLuiToEffectUi": null
+      }
+    },
+    "owner-readers": {
+      "mount": {
+        "effectUiMs": 13.800000011920929,
+        "luiMs": 11,
+        "speedupLuiVsEffectUi": 1.2545454556291753,
+        "ratioLuiToEffectUi": 0.7971014485867979
+      },
+      "hydrate": {
+        "effectUiMs": 15.099999964237213,
+        "luiMs": 12.400000035762787,
+        "speedupLuiVsEffectUi": 1.217741929087691,
+        "ratioLuiToEffectUi": 0.8211920572934374
+      },
+      "toggle": {
+        "effectUiMs": 0.10000002384185791,
+        "luiMs": 0.10000002384185791,
+        "speedupLuiVsEffectUi": 1,
+        "ratioLuiToEffectUi": 1
+      },
+      "reverse": {
+        "effectUiMs": 0.699999988079071,
+        "luiMs": 1.0999999642372131,
+        "speedupLuiVsEffectUi": 0.6363636462156441,
+        "ratioLuiToEffectUi": 1.5714285471001446
+      },
+      "click": {
+        "effectUiMs": 0,
+        "luiMs": 0,
+        "speedupLuiVsEffectUi": null,
+        "ratioLuiToEffectUi": null
+      },
+      "touch": {
+        "effectUiMs": 0.10000002384185791,
+        "luiMs": 0.10000002384185791,
+        "speedupLuiVsEffectUi": 1,
+        "ratioLuiToEffectUi": 1
+      },
+      "open": {
+        "effectUiMs": 5.199999988079071,
+        "luiMs": 3.299999952316284,
+        "speedupLuiVsEffectUi": 1.575757594914257,
+        "ratioLuiToEffectUi": 0.6346153769002864
+      }
+    }
+  },
+  "rounds": {
+    "plain": [
+      {
+        "mount": 5.100000023841858,
+        "hydrate": 5.5,
+        "toggle": 1.699999988079071,
+        "reverse": 1.7999999523162842,
+        "click": 1.199999988079071,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 5.400000035762787,
+        "hydrate": 6.100000023841858,
+        "toggle": 2.199999988079071,
+        "reverse": 2.299999952316284,
+        "click": 1.5,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 4.699999988079071,
+        "hydrate": 4.300000011920929,
+        "toggle": 1.5999999642372131,
+        "reverse": 1.600000023841858,
+        "click": 1,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 5,
+        "hydrate": 4.800000011920929,
+        "toggle": 1.7999999523162842,
+        "reverse": 1.800000011920929,
+        "click": 1.0999999642372131,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 4.799999952316284,
+        "hydrate": 4.5,
+        "toggle": 1.600000023841858,
+        "reverse": 1.699999988079071,
+        "click": 1.100000023841858,
+        "mountHops": 0,
+        "updateHops": 0
+      }
+    ],
+    "normal": [
+      {
+        "mount": 7.700000047683716,
+        "hydrate": 9.900000035762787,
+        "toggle": 0.19999998807907104,
+        "reverse": 0.699999988079071,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 7.599999964237213,
+        "hydrate": 9.100000023841858,
+        "toggle": 0.19999998807907104,
+        "reverse": 0.7000000476837158,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 8.200000047683716,
+        "hydrate": 11.099999964237213,
+        "toggle": 0.20000004768371582,
+        "reverse": 0.800000011920929,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 8,
+        "hydrate": 11.800000011920929,
+        "toggle": 0.19999998807907104,
+        "reverse": 0.800000011920929,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 8,
+        "hydrate": 9.699999988079071,
+        "toggle": 0.20000004768371582,
+        "reverse": 0.699999988079071,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      }
+    ],
+    "headless": [
+      {
+        "mount": 8.099999964237213,
+        "hydrate": 12.200000047683716,
+        "toggle": 4.299999952316284,
+        "reverse": 4.600000023841858,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 7.199999988079071,
+        "hydrate": 11.399999976158142,
+        "toggle": 3.900000035762787,
+        "reverse": 3.800000011920929,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 8.100000023841858,
+        "hydrate": 11.699999988079071,
+        "toggle": 4.199999988079071,
+        "reverse": 4.5,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 8.299999952316284,
+        "hydrate": 12.700000047683716,
+        "toggle": 4.300000011920929,
+        "reverse": 4.600000023841858,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 7.600000023841858,
+        "hydrate": 12,
+        "toggle": 3.600000023841858,
+        "reverse": 3.699999988079071,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      }
+    ],
+    "wrapped": [
+      {
+        "mount": 10.600000023841858,
+        "hydrate": 18.899999976158142,
+        "toggle": 0.19999998807907104,
+        "reverse": 0.699999988079071,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 8.900000035762787,
+        "hydrate": 18.69999998807907,
+        "toggle": 0.10000002384185791,
+        "reverse": 0.699999988079071,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 9.5,
+        "hydrate": 19.400000035762787,
+        "toggle": 0.19999998807907104,
+        "reverse": 0.7000000476837158,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 10.199999988079071,
+        "hydrate": 19.799999952316284,
+        "toggle": 0.10000002384185791,
+        "reverse": 0.800000011920929,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 9.399999976158142,
+        "hydrate": 19.400000035762787,
+        "toggle": 0.19999998807907104,
+        "reverse": 0.7000000476837158,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      }
+    ],
+    "owner-headless": [
+      {
+        "mount": 9.699999988079071,
+        "hydrate": 11.5,
+        "toggle": 4.099999964237213,
+        "reverse": 3.699999988079071,
+        "click": 0,
+        "touch": 2.900000035762787,
+        "open": 3,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 10.100000023841858,
+        "hydrate": 13.699999988079071,
+        "toggle": 4.199999988079071,
+        "reverse": 3.699999988079071,
+        "click": 0,
+        "touch": 3.099999964237213,
+        "open": 3,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 9.5,
+        "hydrate": 11,
+        "toggle": 3.899999976158142,
+        "reverse": 3.600000023841858,
+        "click": 0,
+        "touch": 3.099999964237213,
+        "open": 3,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 10.5,
+        "hydrate": 10.600000023841858,
+        "toggle": 4.399999976158142,
+        "reverse": 3.800000011920929,
+        "click": 0,
+        "touch": 3,
+        "open": 3,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 10.199999988079071,
+        "hydrate": 12,
+        "toggle": 4.399999976158142,
+        "reverse": 4.300000011920929,
+        "click": 0,
+        "touch": 3.099999964237213,
+        "open": 3.399999976158142,
+        "mountHops": 0,
+        "updateHops": 0
+      }
+    ],
+    "owner-wrapped": [
+      {
+        "mount": 10,
+        "hydrate": 17,
+        "toggle": 0.19999998807907104,
+        "reverse": 0.699999988079071,
+        "click": 0,
+        "touch": 0.10000002384185791,
+        "open": 0.10000002384185791,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 9.299999952316284,
+        "hydrate": 16.69999998807907,
+        "toggle": 0.19999998807907104,
+        "reverse": 0.699999988079071,
+        "click": 0,
+        "touch": 0.10000002384185791,
+        "open": 0.10000002384185791,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 10,
+        "hydrate": 19.799999952316284,
+        "toggle": 0.20000004768371582,
+        "reverse": 0.800000011920929,
+        "click": 0,
+        "touch": 0.10000002384185791,
+        "open": 0.10000002384185791,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 10.300000011920929,
+        "hydrate": 19.30000001192093,
+        "toggle": 0.19999998807907104,
+        "reverse": 0.800000011920929,
+        "click": 0,
+        "touch": 0.10000002384185791,
+        "open": 0.10000002384185791,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 10.199999988079071,
+        "hydrate": 20.69999998807907,
+        "toggle": 0.2999999523162842,
+        "reverse": 0.800000011920929,
+        "click": 0,
+        "touch": 0.10000002384185791,
+        "open": 0.10000002384185791,
+        "mountHops": 0,
+        "updateHops": 0
+      }
+    ],
+    "owner-boundary": [
+      {
+        "mount": 8.800000011920929,
+        "hydrate": 9.600000023841858,
+        "toggle": 4.800000011920929,
+        "reverse": 4.699999988079071,
+        "click": 0,
+        "touch": 0,
+        "open": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 10.600000023841858,
+        "hydrate": 9.700000047683716,
+        "toggle": 4.700000047683716,
+        "reverse": 4,
+        "click": 0,
+        "touch": 0,
+        "open": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 9.399999976158142,
+        "hydrate": 9.600000023841858,
+        "toggle": 5.099999964237213,
+        "reverse": 4.900000035762787,
+        "click": 0,
+        "touch": 0,
+        "open": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 11.899999976158142,
+        "hydrate": 9.600000023841858,
+        "toggle": 4.599999964237213,
+        "reverse": 4.5,
+        "click": 0,
+        "touch": 0,
+        "open": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 11.599999964237213,
+        "hydrate": 9.699999988079071,
+        "toggle": 5.099999964237213,
+        "reverse": 5,
+        "click": 0,
+        "touch": 0,
+        "open": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      }
+    ],
+    "owner-readers": [
+      {
+        "mount": 13.5,
+        "hydrate": 16.400000035762787,
+        "toggle": 0.10000002384185791,
+        "reverse": 0.699999988079071,
+        "click": 0,
+        "touch": 0.10000002384185791,
+        "open": 4.600000023841858,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 13.899999976158142,
+        "hydrate": 15.099999964237213,
+        "toggle": 0.19999998807907104,
+        "reverse": 0.7000000476837158,
+        "click": 0,
+        "touch": 0.09999996423721313,
+        "open": 5.199999988079071,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 13.800000011920929,
+        "hydrate": 15.899999976158142,
+        "toggle": 0.10000002384185791,
+        "reverse": 0.699999988079071,
+        "click": 0,
+        "touch": 0.10000002384185791,
+        "open": 5.300000011920929,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 13.600000023841858,
+        "hydrate": 14.5,
+        "toggle": 0.10000002384185791,
+        "reverse": 0.699999988079071,
+        "click": 0,
+        "touch": 0.10000002384185791,
+        "open": 4.699999988079071,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 14.5,
+        "hydrate": 14,
+        "toggle": 0.10000002384185791,
+        "reverse": 0.7000000476837158,
+        "click": 0,
+        "touch": 0.09999996423721313,
+        "open": 5.199999988079071,
+        "mountHops": 0,
+        "updateHops": 0
+      }
+    ],
+    "lui-plain": [
+      {
+        "mount": 4.399999976158142,
+        "hydrate": 7.199999988079071,
+        "toggle": 1.4000000357627869,
+        "reverse": 1.9000000357627869,
+        "click": 0.9000000357627869,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 4.900000035762787,
+        "hydrate": 7.300000011920929,
+        "toggle": 1.5999999642372131,
+        "reverse": 1.899999976158142,
+        "click": 1,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 5.400000035762787,
+        "hydrate": 7.299999952316284,
+        "toggle": 1.7999999523162842,
+        "reverse": 1.899999976158142,
+        "click": 1.300000011920929,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 6.5,
+        "hydrate": 8.699999988079071,
+        "toggle": 1.800000011920929,
+        "reverse": 2.200000047683716,
+        "click": 1.199999988079071,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 6.800000011920929,
+        "hydrate": 7.5,
+        "toggle": 1.5999999642372131,
+        "reverse": 2.400000035762787,
+        "click": 1,
+        "mountHops": 0,
+        "updateHops": 0
+      }
+    ],
+    "lui-normal": [
+      {
+        "mount": 7,
+        "hydrate": 9.699999988079071,
+        "toggle": 0.19999998807907104,
+        "reverse": 1,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 8.899999976158142,
+        "hydrate": 10.199999988079071,
+        "toggle": 0.19999998807907104,
+        "reverse": 1.100000023841858,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 8.199999988079071,
+        "hydrate": 10.899999976158142,
+        "toggle": 0.19999998807907104,
+        "reverse": 1.0999999642372131,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 7.200000047683716,
+        "hydrate": 11.400000035762787,
+        "toggle": 0.19999998807907104,
+        "reverse": 1.100000023841858,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 8.800000011920929,
+        "hydrate": 10.300000011920929,
+        "toggle": 0.19999998807907104,
+        "reverse": 1.2000000476837158,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      }
+    ],
+    "lui-headless": [
+      {
+        "mount": 9.900000035762787,
+        "hydrate": 9.600000023841858,
+        "toggle": 1.5,
+        "reverse": 2.5,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 9.300000011920929,
+        "hydrate": 10.399999976158142,
+        "toggle": 1.399999976158142,
+        "reverse": 2.5,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 9.800000011920929,
+        "hydrate": 10.099999964237213,
+        "toggle": 1.300000011920929,
+        "reverse": 2.5,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 8.900000035762787,
+        "hydrate": 10.899999976158142,
+        "toggle": 1.199999988079071,
+        "reverse": 2.299999952316284,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 9.600000023841858,
+        "hydrate": 10.099999964237213,
+        "toggle": 1.199999988079071,
+        "reverse": 2.200000047683716,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      }
+    ],
+    "lui-wrapped": [
+      {
+        "mount": 11.699999988079071,
+        "hydrate": 13.199999988079071,
+        "toggle": 0.19999998807907104,
+        "reverse": 1.100000023841858,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 11.299999952316284,
+        "hydrate": 12.599999964237213,
+        "toggle": 0.20000004768371582,
+        "reverse": 1.0999999642372131,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 11.599999964237213,
+        "hydrate": 12.399999976158142,
+        "toggle": 0.19999998807907104,
+        "reverse": 1.100000023841858,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 11.5,
+        "hydrate": 11.800000011920929,
+        "toggle": 0.19999998807907104,
+        "reverse": 1,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 10.900000035762787,
+        "hydrate": 12.800000011920929,
+        "toggle": 0.19999998807907104,
+        "reverse": 1.0999999642372131,
+        "click": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      }
+    ],
+    "lui-owner-headless": [
+      {
+        "mount": 8.599999964237213,
+        "hydrate": 10.800000011920929,
+        "toggle": 1.5,
+        "reverse": 2.5,
+        "click": 0,
+        "touch": 1.199999988079071,
+        "open": 1,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 9.599999964237213,
+        "hydrate": 10.600000023841858,
+        "toggle": 1.5999999642372131,
+        "reverse": 2.300000011920929,
+        "click": 0,
+        "touch": 1,
+        "open": 1,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 9.300000011920929,
+        "hydrate": 10.300000011920929,
+        "toggle": 1.600000023841858,
+        "reverse": 3.100000023841858,
+        "click": 0,
+        "touch": 1.0999999642372131,
+        "open": 1,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 9.199999988079071,
+        "hydrate": 10.599999964237213,
+        "toggle": 1.300000011920929,
+        "reverse": 2.199999988079071,
+        "click": 0,
+        "touch": 1.100000023841858,
+        "open": 1.100000023841858,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 9.200000047683716,
+        "hydrate": 11.300000011920929,
+        "toggle": 1.699999988079071,
+        "reverse": 2.699999988079071,
+        "click": 0,
+        "touch": 1.100000023841858,
+        "open": 1,
+        "mountHops": 0,
+        "updateHops": 0
+      }
+    ],
+    "lui-owner-wrapped": [
+      {
+        "mount": 11.900000035762787,
+        "hydrate": 12.199999988079071,
+        "toggle": 0.19999998807907104,
+        "reverse": 1.100000023841858,
+        "click": 0,
+        "touch": 0.10000002384185791,
+        "open": 0.09999996423721313,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 13.100000023841858,
+        "hydrate": 13.5,
+        "toggle": 0.19999998807907104,
+        "reverse": 1.300000011920929,
+        "click": 0,
+        "touch": 0.10000002384185791,
+        "open": 0.10000002384185791,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 11.199999988079071,
+        "hydrate": 12.5,
+        "toggle": 0.19999998807907104,
+        "reverse": 1.100000023841858,
+        "click": 0,
+        "touch": 0.10000002384185791,
+        "open": 0.10000002384185791,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 11.599999964237213,
+        "hydrate": 13.399999976158142,
+        "toggle": 0.19999998807907104,
+        "reverse": 1.199999988079071,
+        "click": 0,
+        "touch": 0.10000002384185791,
+        "open": 0.10000002384185791,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 11.899999976158142,
+        "hydrate": 15.099999964237213,
+        "toggle": 0.19999998807907104,
+        "reverse": 1.199999988079071,
+        "click": 0,
+        "touch": 0.10000002384185791,
+        "open": 0.10000002384185791,
+        "mountHops": 0,
+        "updateHops": 0
+      }
+    ],
+    "lui-owner-boundary": [
+      {
+        "mount": 7.800000011920929,
+        "hydrate": 10.699999988079071,
+        "toggle": 2.199999988079071,
+        "reverse": 3.5,
+        "click": 0,
+        "touch": 0,
+        "open": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 7.200000047683716,
+        "hydrate": 9.900000035762787,
+        "toggle": 1.7000000476837158,
+        "reverse": 2.300000011920929,
+        "click": 0,
+        "touch": 0,
+        "open": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 8.299999952316284,
+        "hydrate": 11.600000023841858,
+        "toggle": 2.300000011920929,
+        "reverse": 3.300000011920929,
+        "click": 0,
+        "touch": 0,
+        "open": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 7,
+        "hydrate": 11.199999988079071,
+        "toggle": 2.300000011920929,
+        "reverse": 3.300000011920929,
+        "click": 0,
+        "touch": 0,
+        "open": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 8.599999964237213,
+        "hydrate": 10.699999988079071,
+        "toggle": 2.5,
+        "reverse": 2.899999976158142,
+        "click": 0,
+        "touch": 0,
+        "open": 0,
+        "mountHops": 0,
+        "updateHops": 0
+      }
+    ],
+    "lui-owner-readers": [
+      {
+        "mount": 11.300000011920929,
+        "hydrate": 13.5,
+        "toggle": 0.10000002384185791,
+        "reverse": 1.199999988079071,
+        "click": 0,
+        "touch": 0.10000002384185791,
+        "open": 3.299999952316284,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 11,
+        "hydrate": 12.800000011920929,
+        "toggle": 0.19999998807907104,
+        "reverse": 1.100000023841858,
+        "click": 0,
+        "touch": 0.10000002384185791,
+        "open": 3.5,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 10.399999976158142,
+        "hydrate": 12,
+        "toggle": 0.10000002384185791,
+        "reverse": 1.0999999642372131,
+        "click": 0,
+        "touch": 0.10000002384185791,
+        "open": 3,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 12.399999976158142,
+        "hydrate": 12.400000035762787,
+        "toggle": 0.19999998807907104,
+        "reverse": 1.0999999642372131,
+        "click": 0,
+        "touch": 0.10000002384185791,
+        "open": 3.300000011920929,
+        "mountHops": 0,
+        "updateHops": 0
+      },
+      {
+        "mount": 10.5,
+        "hydrate": 11.400000035762787,
+        "toggle": 0.10000002384185791,
+        "reverse": 1.0999999642372131,
+        "click": 0,
+        "touch": 0.10000002384185791,
+        "open": 2.900000035762787,
+        "mountHops": 0,
+        "updateHops": 0
+      }
+    ]
+  }
+}
