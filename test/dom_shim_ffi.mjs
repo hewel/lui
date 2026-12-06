@@ -5,6 +5,7 @@ const VOID_TAGS = new Set([
   "link", "meta", "param", "source", "track", "wbr",
 ]);
 
+const HTML_NS = "http://www.w3.org/1999/xhtml";
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 function decodeEntities(str) {
@@ -317,7 +318,7 @@ class ShimClassList {
 }
 
 class ShimElement extends ShimNode {
-  constructor(tag, namespaceURI = null) {
+  constructor(tag, namespaceURI = HTML_NS) {
     super(1);
     this.namespaceURI = namespaceURI;
     this.localName = namespaceURI === SVG_NS ? tag : String(tag).toLowerCase();
@@ -521,7 +522,7 @@ function parseHtmlFragment(html) {
     const rawTag = html.slice(pos, tagEnd);
     const parent = stack[stack.length - 1];
     const inSvg = rawTag === "svg" || (parent.namespaceURI === SVG_NS && parent.localName !== "foreignObject");
-    const el = new ShimElement(rawTag, inSvg ? SVG_NS : null);
+    const el = new ShimElement(rawTag, inSvg ? SVG_NS : HTML_NS);
     pos = tagEnd;
 
     let selfClosing = false;
@@ -595,7 +596,7 @@ class ShimDocument extends ShimNode {
     this.title = "";
   }
 
-  createElement(tag) { return new ShimElement(tag, null); }
+  createElement(tag) { return new ShimElement(tag); }
   createElementNS(ns, tag) { return new ShimElement(tag, ns); }
   createTextNode(text) { return new ShimText(text); }
   createComment(text) { return new ShimComment(text); }
@@ -715,4 +716,88 @@ export function get_prop_checked(el) {
 export function get_attr(el, name) {
   const v = el.getAttribute(name);
   return v === null || v === undefined ? "" : v;
+}
+
+export function has_attr(el, name) {
+  return el.hasAttribute(name);
+}
+
+export function namespace_uri(el) {
+  return el.namespaceURI;
+}
+
+export function define_custom_element(tag, lightDom) {
+  // Simulate defining an element after parsing: existing instances upgrade in place.
+  class Definition {
+    connectedCallback(el) {
+      for (const child of parseHtmlFragment(lightDom)) el.appendChild(child);
+    }
+  }
+  window.customElements = { get: (name) => name === tag ? Definition : undefined };
+  const definition = new Definition();
+  for (const el of document.querySelectorAll(tag)) definition.connectedCallback(el);
+}
+
+export function dispatch_scroll(el) {
+  el.dispatchEvent(new ShimEvent("scroll", { bubbles: false, cancelable: false }));
+}
+
+export function listener_count(el, type) {
+  return (el._listeners.get(`${type}:false`)?.length ?? 0)
+    + (el._listeners.get(`${type}:true`)?.length ?? 0);
+}
+
+// Opt-in history fixture. A traversal is requested synchronously, then the test
+// advances one browser turn (including popstate) explicitly.
+export function install_history() {
+  const target = new ShimNode(0);
+  const entries = [{ state: null, url: "/" }];
+  const pending = [];
+  let index = 0;
+  let failNextGo = false;
+  const location = window.location;
+  const syncLocation = () => {
+    const { pathname, search, hash } = new URL(entries[index].url, "https://example.test");
+    Object.assign(location, { pathname, search, hash });
+  };
+  window.addEventListener = target.addEventListener.bind(target);
+  window.removeEventListener = target.removeEventListener.bind(target);
+  window.history = {
+    get state() { return entries[index].state; },
+    pushState(state, _title, url) {
+      entries.splice(++index, entries.length, { state, url });
+      syncLocation();
+    },
+    replaceState(state, _title, url) {
+      entries[index] = { state, url };
+      syncLocation();
+    },
+    go(delta) {
+      if (failNextGo) {
+        failNextGo = false;
+        throw new Error("history.go failed");
+      }
+      pending.push(delta);
+    },
+    failNextGo() { failNextGo = true; },
+    turn() {
+      if (pending.length === 0) return false;
+      const next = index + pending.shift();
+      if (next < 0 || next >= entries.length) return false;
+      index = next;
+      syncLocation();
+      const event = new ShimEvent("popstate", { bubbles: false });
+      event.state = entries[index].state;
+      target.dispatchEvent(event);
+      return true;
+    },
+  };
+}
+
+export function history_turn() {
+  return window.history.turn();
+}
+
+export function fail_next_history_go() {
+  window.history.failNextGo();
 }
