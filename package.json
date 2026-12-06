@@ -1,0 +1,19 @@
+{
+  "name": "lui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:gleam": "gleam build --target javascript --warnings-as-errors",
+    "build:bundle": "rolldown -c rolldown.config.mjs",
+    "build": "pnpm run build:gleam && pnpm run build:bundle",
+    "test": "gleam test",
+    "format:check": "gleam format --check src test",
+    "bench:rows": "node benchmark/compare_rows.mjs --rounds 5 --out benchmark/results/v2_rows.json",
+    "bench:headless": "node benchmark/compare_headless.mjs 1000 5 --out benchmark/results/v2_headless.json",
+    "bench:bundle": "node benchmark/compare_bundle_size.mjs --out benchmark/results/v2_bundle_size.json"
+  },
+  "devDependencies": {
+    "rolldown": "^1.3.3"
+  }
+}
