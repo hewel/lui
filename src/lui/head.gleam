@@ -3,8 +3,8 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
-import lui/internal/attribute
 import lui/internal/ffi
+import lui/internal/policy
 
 pub type Direction {
   Ltr
@@ -236,13 +236,13 @@ fn apply_flat_entry(acc: FlatAcc, entry: HeadEntry) -> FlatAcc {
     BodyClass(raw) ->
       FlatAcc(..acc, body_classes: append_tokens(acc.body_classes, raw))
     HtmlData(name, value) ->
-      case attribute.valid_data_attribute(name) {
+      case policy.allow_head_data_attr(name) {
         True ->
           FlatAcc(..acc, html_data: upsert_pair(acc.html_data, name, value))
         False -> acc
       }
     BodyData(name, value) ->
-      case attribute.valid_data_attribute(name) {
+      case policy.allow_head_data_attr(name) {
         True ->
           FlatAcc(..acc, body_data: upsert_pair(acc.body_data, name, value))
         False -> acc
@@ -469,7 +469,7 @@ fn collect_own_entries(
         tpl,
       )
       HtmlData(name, value) ->
-        case attribute.valid_data_attribute(name) {
+        case policy.allow_head_data_attr(name) {
           True -> #(
             TreeState(
               ..st,
@@ -485,7 +485,7 @@ fn collect_own_entries(
           False -> acc
         }
       BodyData(name, value) ->
-        case attribute.valid_data_attribute(name) {
+        case policy.allow_head_data_attr(name) {
           True -> #(
             TreeState(
               ..st,
@@ -636,11 +636,11 @@ fn from_reduced(
     })
   let html_pairs =
     list.filter(reduced.html_data, fn(pair) {
-      attribute.valid_data_attribute(pair.0)
+      policy.allow_head_data_attr(pair.0)
     })
   let body_pairs =
     list.filter(reduced.body_data, fn(pair) {
-      attribute.valid_data_attribute(pair.0)
+      policy.allow_head_data_attr(pair.0)
     })
   let html_data =
     list.fold(html_pairs, dict.new(), fn(acc, pair) {
@@ -854,18 +854,7 @@ fn safe_link(
 }
 
 fn safe_link_attrs(attrs: List(#(String, String))) -> List(#(String, String)) {
-  list.filter(attrs, fn(pair) {
-    let #(name, value) = pair
-    case string.lowercase(name) {
-      "rel" | "href" | "data-eui" -> False
-      _ ->
-        attribute.valid_attribute_name(attribute.Html, name)
-        && !{
-          attribute.url_attribute(attribute.Html, name)
-          && ffi.is_blocked_url(value)
-        }
-    }
-  })
+  list.filter(attrs, fn(pair) { policy.allow_head_link_attr(pair.0, pair.1) })
 }
 
 fn upsert_meta(list_in: List(MetaTag), tag: MetaTag) -> List(MetaTag) {

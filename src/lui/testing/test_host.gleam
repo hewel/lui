@@ -1,18 +1,26 @@
+import gleam/dict.{type Dict}
 import gleam/float
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import lui/head.{type ResolvedHead}
+import lui/internal/attribute.{type Namespace, Html, Svg}
 import lui/internal/ffi.{type MutMap, type Ref, type Vec}
+import lui/internal/path_ns
+import lui/internal/policy
 import lui/mount
 import lui/renderer.{
-  type EventDispatchResult, type Host, type HostEventRecord, type NodeType,
-  CommentNode, ElementNode, Host, OtherNode, TextNode,
+  type EventDispatchResult, type Host, type HostEventRecord, type HydrationHost,
+  type NodeType, CommentNode, ElementNode, EventDispatchResult, Host,
+  HostEventRecord, HydrationHost, OtherNode, TextNode,
 }
 import lui/view.{
-  type EventOptions, type EventPayload, type PropValue, BoolProp, FloatProp,
-  IntProp, NeverPrevent, PreventAlways, PreventOnHandled, StringProp,
+  type Attr, type EventHandler, type EventOptions, type EventPayload, type Node,
+  type PropValue, Attribute, BoolProp, ChildKindNode, DynamicProp, ElementKind,
+  EmptyKind, FloatProp, FragmentKind, HeadlessKind, IntProp, KeepAliveKind,
+  LazyKind, ModalProp, NeverPrevent, PreventAlways, PreventOnHandled, Property,
+  RefKey, SlotKind, StringProp, TextKind,
 }
 
 /// Classification of an in-memory `TestNode`.
@@ -38,11 +46,14 @@ pub opaque type TestNode {
   TestNode(
     id: Int,
     kind: TestNodeKind,
+    key: Option(String),
     text: Ref(String),
     class_name: Ref(String),
     attrs: MutMap(String, String),
     styles: MutMap(String, String),
     props: MutMap(String, PropValue),
+    prehydrate_dirty: MutMap(String, PropValue),
+    prehydrate_baseline: MutMap(String, PropValue),
     events: MutMap(
       String,
       #(EventOptions, fn(EventPayload) -> EventDispatchResult),
@@ -60,10 +71,20 @@ pub opaque type TestTreeState {
 
 /// In-memory document tree paired with a `renderer.Host(TestNode)`.
 ///
-/// Pass `tree.root` (or `test_host.root(tree)`) as the mount container to
-/// `runtime.mount_root`.
+/// Pass `tree.root` (or `test_host.root(tree)`) as the mount container.
 pub type TestTree {
   TestTree(root: TestNode, state: TestTreeState)
+}
+
+/// Projected immutable view snapshot backed by a fresh `TestNode` tree for
+/// `lui/testing/scene`.
+@internal
+pub type ProjectedScene(msg) {
+  ProjectedScene(
+    root: TestNode,
+    child_specs: List(#(String, String)),
+    take_dispatched: fn() -> List(msg),
+  )
 }
 
 // --- Host Construction ---
@@ -82,10 +103,26 @@ pub fn make_test_host_with_schedule(
   make_test_host_internal(Some(schedule))
 }
 
+/// Create an in-memory `HydrationHost(TestNode)` and `TestTree` supporting
+/// namespace inspection, attribute lookup, pre-hydration dirty-control capture,
+/// and stale attribute/style reconciliation on adopted elements.
+pub fn make_hydration_host() -> #(HydrationHost(TestNode), TestTree) {
+  let #(host, tree) = make_test_host_internal(None)
+  let hydration_host =
+    HydrationHost(
+      host: host,
+      is_svg_element: is_svg_node,
+      get_attr: get_attr,
+      capture_dirty_control: capture_dirty_control,
+      reconcile_adopted_attrs: reconcile_adopted_attrs,
+    )
+  #(hydration_host, tree)
+}
+
 fn make_test_host_internal(
   schedule: Option(fn(fn() -> Nil) -> Nil),
 ) -> #(Host(TestNode), TestTree) {
-  let root_container = new_node(TestContainer, "")
+  let root_container = new_node(TestContainer, None, "")
   let head_ref = ffi.new_ref(head.empty_resolved())
   let commits_ref = ffi.new_ref(0)
   let disposed_ref = ffi.new_ref(False)
@@ -102,11 +139,11 @@ fn make_test_host_internal(
 
   let host =
     Host(
-      create_element: fn(tag) { new_node(TestElement(tag, False), "") },
-      create_svg_element: fn(tag) { new_node(TestElement(tag, True), "") },
-      create_text: fn(content) { new_node(TestText, content) },
-      create_comment: fn(content) { new_node(TestComment, content) },
-      create_container: fn() { new_node(TestContainer, "") },
+      create_element: fn(tag) { new_node(TestElement(tag, False), None, "") },
+      create_svg_element: fn(tag) { new_node(TestElement(tag, True), None, "") },
+      create_text: fn(content) { new_node(TestText, None, content) },
+      create_comment: fn(content) { new_node(TestComment, None, content) },
+      create_container: fn() { new_node(TestContainer, None, "") },
       set_text: fn(node, content) { ffi.set_ref(node.text, content) },
       set_class: fn(node, cls) { ffi.set_ref(node.class_name, cls) },
       set_attr: set_node_attr,
@@ -152,15 +189,22 @@ fn make_test_host_internal(
   #(host, tree)
 }
 
-fn new_node(kind: TestNodeKind, initial_text: String) -> TestNode {
+fn new_node(
+  kind: TestNodeKind,
+  key: Option(String),
+  initial_text: String,
+) -> TestNode {
   TestNode(
     id: ffi.next_uid(),
     kind: kind,
+    key: key,
     text: ffi.new_ref(initial_text),
     class_name: ffi.new_ref(""),
     attrs: ffi.map_new(),
     styles: ffi.map_new(),
     props: ffi.map_new(),
+    prehydrate_dirty: ffi.map_new(),
+    prehydrate_baseline: ffi.map_new(),
     events: ffi.map_new(),
     event_record: ffi.new_ref(None),
     children: ffi.vec_new(),
@@ -212,6 +256,12 @@ pub fn node_kind(node: TestNode) -> TestNodeKind {
   node.kind
 }
 
+/// Return the optional VDOM key captured when projecting a `view.Node`.
+@internal
+pub fn node_key(node: TestNode) -> Option(String) {
+  node.key
+}
+
 /// Return the element tag name, or `""` for non-element nodes.
 pub fn tag_name(node: TestNode) -> String {
   case node.kind {
@@ -249,7 +299,7 @@ pub fn has_class(node: TestNode, class_name: String) -> Bool {
     [] -> False
     _ -> {
       let actual = split_ws(ffi.get_ref(node.class_name))
-      list.all(wanted, fn(tok) { list.contains(actual, tok) })
+      list.all(wanted, fn(token) { list.contains(actual, token) })
     }
   }
 }
@@ -269,6 +319,11 @@ pub fn get_prop(node: TestNode, name: String) -> Option(PropValue) {
   ffi.map_get(node.props, name)
 }
 
+/// Return all DOM/host property entries currently set on a `TestNode`.
+pub fn get_props(node: TestNode) -> List(#(String, PropValue)) {
+  ffi.map_entries(node.props)
+}
+
 /// Read the string `"value"` property of a form control, falling back to its `"value"` attribute.
 pub fn get_value(node: TestNode) -> Option(String) {
   case ffi.map_get(node.props, "value") {
@@ -277,7 +332,7 @@ pub fn get_value(node: TestNode) -> Option(String) {
     Some(FloatProp(f)) -> Some(float.to_string(f))
     Some(BoolProp(True)) -> Some("true")
     Some(BoolProp(False)) -> Some("false")
-    _ -> get_attr(node, "value")
+    Some(ModalProp) | Some(DynamicProp(_)) | None -> get_attr(node, "value")
   }
 }
 
@@ -285,7 +340,12 @@ pub fn get_value(node: TestNode) -> Option(String) {
 pub fn get_checked(node: TestNode) -> Bool {
   case ffi.map_get(node.props, "checked") {
     Some(BoolProp(b)) -> b
-    _ -> option.is_some(get_attr(node, "checked"))
+    Some(StringProp(_))
+    | Some(IntProp(_))
+    | Some(FloatProp(_))
+    | Some(ModalProp)
+    | Some(DynamicProp(_))
+    | None -> option.is_some(get_attr(node, "checked"))
   }
 }
 
@@ -300,7 +360,7 @@ pub fn get_parent(node: TestNode) -> Option(TestNode) {
 }
 
 /// Convert an opaque `mount.HostNode` received inside a `Mount` callback to a `TestNode`.
-pub fn as_test_node(node: mount.HostNode) -> TestNode {
+pub fn to_test_node(node: mount.HostNode) -> TestNode {
   ffi.unsafe_coerce(node)
 }
 
@@ -314,7 +374,7 @@ pub fn to_host_node(node: TestNode) -> mount.HostNode {
 /// Serialize a `TestNode` (and its subtree) into an HTML string.
 pub fn to_html(node: TestNode) -> String {
   case node.kind {
-    TestText -> escape_html_text(ffi.get_ref(node.text))
+    TestText -> policy.escape_text(ffi.get_ref(node.text))
     TestComment -> "<!--" <> ffi.get_ref(node.text) <> "-->"
     TestContainer ->
       node.children
@@ -322,7 +382,7 @@ pub fn to_html(node: TestNode) -> String {
       |> list.map(to_html)
       |> string.concat
     TestElement(tag, is_svg) -> {
-      let attrs_str = serialize_element_attrs(node)
+      let attrs_str = serialize_element_attrs(node, is_svg)
       case !is_svg && view.is_void_tag(tag) {
         True -> "<" <> tag <> attrs_str <> ">"
         False -> {
@@ -338,18 +398,18 @@ pub fn to_html(node: TestNode) -> String {
   }
 }
 
-fn serialize_element_attrs(node: TestNode) -> String {
+fn serialize_element_attrs(node: TestNode, is_svg: Bool) -> String {
   let class_part = case ffi.get_ref(node.class_name) {
     "" -> []
-    cls -> [" class=\"" <> escape_html_attr(cls) <> "\""]
+    cls -> [" class=\"" <> policy.escape_attr(cls) <> "\""]
   }
   let attr_entries = ffi.map_entries(node.attrs)
   let attr_parts =
     list.map(attr_entries, fn(pair) {
       let #(name, value) = pair
-      case value == "" && is_boolean_attr(name) {
+      case !is_svg && value == "" && policy.is_html_boolean_attr(name) {
         True -> " " <> name
-        False -> " " <> name <> "=\"" <> escape_html_attr(value) <> "\""
+        False -> " " <> name <> "=\"" <> policy.escape_attr(value) <> "\""
       }
     })
   let style_entries = ffi.map_entries(node.styles)
@@ -362,7 +422,7 @@ fn serialize_element_attrs(node: TestNode) -> String {
         entries
         |> list.map(fn(pair) { pair.0 <> ": " <> pair.1 })
         |> string.join("; ")
-      [" style=\"" <> escape_html_attr(joined) <> "\""]
+      [" style=\"" <> policy.escape_attr(joined) <> "\""]
     }
   }
   list.flatten([class_part, attr_parts, style_part])
@@ -411,8 +471,8 @@ fn collect_matching(
     TestElement(_, _) | TestContainer ->
       node.children
       |> ffi.vec_to_list
-      |> list.fold(next_acc, fn(a, child) {
-        collect_matching(child, predicate, a)
+      |> list.fold(next_acc, fn(acc, child) {
+        collect_matching(child, predicate, acc)
       })
     TestText | TestComment -> next_acc
   }
@@ -424,7 +484,7 @@ pub fn query_all_by_tag(root: TestNode, tag: String) -> List(TestNode) {
   query_all(root, fn(node) {
     case node.kind {
       TestElement(t, _) -> string.lowercase(t) == target
-      _ -> False
+      TestText | TestComment | TestContainer -> False
     }
   })
 }
@@ -440,7 +500,7 @@ pub fn query_all_by_class(
     _ ->
       query_all(root, fn(node) {
         let actual = split_ws(ffi.get_ref(node.class_name))
-        list.all(wanted, fn(tok) { list.contains(actual, tok) })
+        list.all(wanted, fn(token) { list.contains(actual, token) })
       })
   }
 }
@@ -487,13 +547,13 @@ pub fn query_by_text(root: TestNode, text: String) -> Option(TestNode) {
 pub fn query_all_by_text(root: TestNode, text: String) -> List(TestNode) {
   let target_trimmed = string.trim(text)
   let exact =
-    collect_innermost_text(root, fn(n) {
-      string.trim(text_content(n)) == target_trimmed
+    collect_innermost_text(root, fn(node) {
+      string.trim(text_content(node)) == target_trimmed
     })
   case exact {
     [] ->
-      collect_innermost_text(root, fn(n) {
-        string.contains(text_content(n), text)
+      collect_innermost_text(root, fn(node) {
+        string.contains(text_content(node), text)
       })
     found -> found
   }
@@ -575,7 +635,14 @@ pub fn fire_event_detailed(
   event_name: String,
   payload: EventPayload,
 ) -> FireResult {
-  let allow_bubble = !is_non_bubbling_event(event_name)
+  case event_name == "input" || event_name == "change" {
+    True -> {
+      ffi.map_clear(node.prehydrate_dirty)
+      ffi.map_clear(node.prehydrate_baseline)
+    }
+    False -> Nil
+  }
+  let allow_bubble = !policy.is_direct_event(event_name)
   bubble_event(node, event_name, payload, allow_bubble, False, False)
 }
 
@@ -688,21 +755,623 @@ fn dispatch_direct_event(
   }
 }
 
-fn is_non_bubbling_event(name: String) -> Bool {
-  case name {
-    "focus"
-    | "blur"
-    | "mouseenter"
-    | "mouseleave"
-    | "pointerenter"
-    | "pointerleave"
-    | "scroll"
-    | "toggle"
-    | "load"
-    | "error"
-    | "close"
-    | "cancel" -> True
-    _ -> False
+// --- View Projection for lui/testing/scene ---
+
+/// Project a pure `view.Node(msg)` onto a fresh `TestNode` tree using the
+/// unified namespace, attribute policy, locator, bubbling, and HTML serializer
+/// engine. Child and headless boundaries are recorded as `#(name, key)` pairs
+/// without mounting them.
+@internal
+pub fn project_view(
+  node: Node(msg),
+  slots: Dict(String, Node(msg)),
+) -> ProjectedScene(msg) {
+  let root_container = new_node(TestContainer, None, "")
+  let child_specs = ffi.vec_new()
+  let dispatched = ffi.new_ref([])
+  project_into(root_container, Html, node, slots, child_specs, dispatched)
+  ProjectedScene(
+    root: root_container,
+    child_specs: ffi.vec_to_list(child_specs),
+    take_dispatched: fn() {
+      let messages = ffi.get_ref(dispatched)
+      ffi.set_ref(dispatched, [])
+      messages
+    },
+  )
+}
+
+fn project_into(
+  parent: TestNode,
+  parent_ns: Namespace,
+  node: Node(msg),
+  slots: Dict(String, Node(msg)),
+  child_specs: Vec(#(String, String)),
+  dispatched: Ref(List(msg)),
+) -> Nil {
+  case view.node_kind(node) {
+    EmptyKind -> Nil
+    TextKind ->
+      case view.text_content(node) {
+        "" -> Nil
+        content ->
+          insert_single_before(parent, new_node(TestText, None, content), None)
+      }
+    FragmentKind ->
+      list.each(view.fragment_nodes(node), fn(child) {
+        project_into(parent, parent_ns, child, slots, child_specs, dispatched)
+      })
+    LazyKind -> {
+      let render_fn = view.lazy_render(node)
+      project_into(
+        parent,
+        parent_ns,
+        render_fn(),
+        slots,
+        child_specs,
+        dispatched,
+      )
+    }
+    KeepAliveKind ->
+      project_into(
+        parent,
+        parent_ns,
+        view.kept_child(node),
+        slots,
+        child_specs,
+        dispatched,
+      )
+    SlotKind ->
+      case dict.get(slots, view.slot_name(node)) {
+        Ok(slot_node) ->
+          project_into(
+            parent,
+            parent_ns,
+            slot_node,
+            slots,
+            child_specs,
+            dispatched,
+          )
+        Error(_) -> Nil
+      }
+    ChildKindNode -> {
+      let spec = view.child_spec(node)
+      ffi.vec_push(child_specs, #(view.child_name(spec), view.child_key(spec)))
+    }
+    HeadlessKind -> {
+      let spec = view.headless_spec(node)
+      ffi.vec_push(child_specs, #(
+        view.headless_name(spec),
+        view.headless_key(spec),
+      ))
+    }
+    ElementKind -> {
+      let tag = view.element_tag(node)
+      let el_ns = path_ns.resolve_element_namespace(parent_ns, tag)
+      let is_svg = case el_ns {
+        Svg -> True
+        Html -> False
+      }
+      let element =
+        new_node(TestElement(tag, is_svg), view.element_key(node), "")
+      let initial_class = view.element_class(node)
+      ffi.set_ref(element.class_name, initial_class)
+      list.each(view.element_attrs(node), fn(attr) {
+        case attr {
+          Attribute("class", value) ->
+            case initial_class == "" {
+              True -> ffi.set_ref(element.class_name, value)
+              False -> Nil
+            }
+          Attribute(name, value) -> set_node_attr(element, name, value)
+          Property(name, value) -> set_node_prop(element, name, value)
+          RefKey(_) -> Nil
+        }
+      })
+      list.each(view.element_styles(node), fn(pair) {
+        set_node_style(element, pair.0, pair.1)
+      })
+      attach_scene_events(element, view.element_events(node), dispatched)
+      insert_single_before(parent, element, None)
+      let child_ns = path_ns.child_namespace_for(el_ns, tag)
+      list.each(view.element_children(node), fn(child) {
+        project_into(element, child_ns, child, slots, child_specs, dispatched)
+      })
+    }
+  }
+}
+
+fn attach_scene_events(
+  element: TestNode,
+  handlers: List(EventHandler(msg)),
+  dispatched: Ref(List(msg)),
+) -> Nil {
+  case handlers {
+    [] -> Nil
+    _ -> {
+      let names = list.map(handlers, view.event_name)
+      let record =
+        HostEventRecord(
+          event_names: names,
+          dispatch: fn(event_name, payload) {
+            let #(msgs_rev, prevent_default, capture_pointer) =
+              list.fold(handlers, #([], NeverPrevent, False), fn(acc, handler) {
+                let #(acc_msgs, acc_pd, acc_cp) = acc
+                case view.event_name(handler) == event_name {
+                  False -> acc
+                  True -> {
+                    let options = view.event_options(handler)
+                    let next_pd =
+                      view.prevent_default_merge(
+                        acc_pd,
+                        options.prevent_default,
+                      )
+                    let next_cp = acc_cp || options.capture_pointer
+                    case view.scene_message(handler, payload) {
+                      Some(message) -> #(
+                        [message, ..acc_msgs],
+                        next_pd,
+                        next_cp,
+                      )
+                      None -> #(acc_msgs, next_pd, next_cp)
+                    }
+                  }
+                }
+              })
+            let messages = list.reverse(msgs_rev)
+            let handled = messages != []
+            case handled {
+              True -> ffi.set_ref(dispatched, messages)
+              False -> Nil
+            }
+            EventDispatchResult(
+              handled: handled,
+              prevent_default: prevent_default,
+              capture_pointer: capture_pointer,
+            )
+          },
+          options_for: fn(event_name) {
+            case
+              list.find(handlers, fn(handler) {
+                view.event_name(handler) == event_name
+              })
+            {
+              Ok(handler) -> Some(view.event_options(handler))
+              Error(_) -> None
+            }
+          },
+        )
+      ffi.set_ref(element.event_record, Some(record))
+    }
+  }
+}
+
+// --- Hydration Hooks for TestNode ---
+
+fn is_svg_node(node: TestNode) -> Bool {
+  case node.kind {
+    TestElement(_, True) -> True
+    TestElement(_, False) | TestText | TestComment | TestContainer -> False
+  }
+}
+
+fn node_namespace(node: TestNode) -> Namespace {
+  case node.kind {
+    TestElement(_, True) -> Svg
+    TestElement(_, False) | TestText | TestComment | TestContainer -> Html
+  }
+}
+
+fn capture_dirty_control(node: TestNode, tag: String) -> Nil {
+  case node.kind {
+    TestElement(_, False) ->
+      case ffi.ascii_lower(tag) {
+        "input" -> capture_dirty_input(node)
+        "textarea" -> capture_dirty_textarea(node)
+        "option" -> capture_dirty_option(node)
+        "select" -> capture_dirty_select(node)
+        _ -> Nil
+      }
+    TestElement(_, True) | TestText | TestComment | TestContainer -> Nil
+  }
+}
+
+fn capture_dirty_input(node: TestNode) -> Nil {
+  let input_type =
+    case ffi.map_get(node.props, "type") {
+      Some(StringProp(t)) -> t
+      _ -> option.unwrap(get_attr(node, "type"), "text")
+    }
+    |> ffi.ascii_lower
+  case input_type == "checkbox" || input_type == "radio" {
+    True -> {
+      let default_checked = option.is_some(get_attr(node, "checked"))
+      let live_checked = get_checked(node)
+      case live_checked != default_checked {
+        True ->
+          ffi.map_set(node.prehydrate_dirty, "checked", BoolProp(live_checked))
+        False -> Nil
+      }
+    }
+    False -> {
+      let default_value = option.unwrap(get_attr(node, "value"), "")
+      let live_value = option.unwrap(get_value(node), "")
+      case live_value != default_value {
+        True ->
+          ffi.map_set(node.prehydrate_dirty, "value", StringProp(live_value))
+        False -> Nil
+      }
+    }
+  }
+}
+
+fn capture_dirty_textarea(node: TestNode) -> Nil {
+  let default_value = text_content(node)
+  let live_value = option.unwrap(get_value(node), default_value)
+  case live_value != default_value {
+    True -> ffi.map_set(node.prehydrate_dirty, "value", StringProp(live_value))
+    False -> Nil
+  }
+}
+
+fn capture_dirty_option(node: TestNode) -> Nil {
+  let effective_default = case find_owning_select(node) {
+    Some(select_node) -> {
+      let #(options, _, default_indices, _) =
+        compute_select_effective_defaults(select_node)
+      option_index_of(options, node.id, 0)
+      |> option.map(fn(index) { list.contains(default_indices, index) })
+      |> option.unwrap(option.is_some(get_attr(node, "selected")))
+    }
+    None -> option.is_some(get_attr(node, "selected"))
+  }
+  let live_selected = option_live_selected(node, effective_default)
+  case live_selected != effective_default {
+    True ->
+      ffi.map_set(node.prehydrate_dirty, "selected", BoolProp(live_selected))
+    False -> Nil
+  }
+}
+
+fn capture_dirty_select(node: TestNode) -> Nil {
+  let #(options, is_multiple, default_indices, default_value) =
+    compute_select_effective_defaults(node)
+  let any_option_dirty =
+    list.index_fold(options, False, fn(dirty_acc, opt, index) {
+      let effective_default = list.contains(default_indices, index)
+      let live_selected = option_live_selected(opt, effective_default)
+      case live_selected != effective_default {
+        True -> {
+          ffi.map_set(opt.prehydrate_dirty, "selected", BoolProp(live_selected))
+          True
+        }
+        False -> dirty_acc
+      }
+    })
+  let live_value = select_live_value(node, options, default_value)
+  let select_dirty =
+    any_option_dirty
+    || { !is_multiple && options != [] && live_value != default_value }
+  case select_dirty {
+    True -> ffi.map_set(node.prehydrate_dirty, "value", StringProp(live_value))
+    False -> Nil
+  }
+}
+
+fn find_owning_select(node: TestNode) -> Option(TestNode) {
+  case ffi.get_ref(node.parent) {
+    None -> None
+    Some(parent) ->
+      case parent.kind {
+        TestElement(tag, False) ->
+          case ffi.ascii_lower(tag) {
+            "select" -> Some(parent)
+            "optgroup" -> find_owning_select(parent)
+            _ -> None
+          }
+        TestElement(_, True) | TestText | TestComment | TestContainer -> None
+      }
+  }
+}
+
+fn collect_select_options(node: TestNode) -> List(TestNode) {
+  node.children
+  |> ffi.vec_to_list
+  |> list.flat_map(fn(child) {
+    case child.kind {
+      TestElement(tag, False) ->
+        case ffi.ascii_lower(tag) {
+          "option" -> [child]
+          "optgroup" -> collect_select_options(child)
+          _ -> []
+        }
+      TestElement(_, True) | TestText | TestComment | TestContainer -> []
+    }
+  })
+}
+
+fn compute_select_effective_defaults(
+  select_node: TestNode,
+) -> #(List(TestNode), Bool, List(Int), String) {
+  let options = collect_select_options(select_node)
+  let is_multiple = option.is_some(get_attr(select_node, "multiple"))
+  let size_gt_one = case get_attr(select_node, "size") {
+    Some(raw_size) ->
+      case int.parse(string.trim(raw_size)) {
+        Ok(n) -> n > 1
+        Error(_) -> False
+      }
+    None -> False
+  }
+  let explicit_indices =
+    list.index_fold(options, [], fn(acc, opt, index) {
+      case option.is_some(get_attr(opt, "selected")) {
+        True -> [index, ..acc]
+        False -> acc
+      }
+    })
+    |> list.reverse
+  let default_indices = case is_multiple {
+    True -> explicit_indices
+    False ->
+      case list.last(explicit_indices) {
+        Ok(last_idx) -> [last_idx]
+        Error(_) ->
+          case size_gt_one {
+            True -> []
+            False ->
+              case first_enabled_option_index(options, 0) {
+                Some(idx) -> [idx]
+                None -> []
+              }
+          }
+      }
+  }
+  let default_value = case default_indices {
+    [first_idx, ..] ->
+      case list_nth(options, first_idx) {
+        Some(opt) -> option_value_text(opt)
+        None -> ""
+      }
+    [] -> ""
+  }
+  #(options, is_multiple, default_indices, default_value)
+}
+
+fn first_enabled_option_index(
+  options: List(TestNode),
+  index: Int,
+) -> Option(Int) {
+  case options {
+    [] -> None
+    [opt, ..rest] ->
+      case is_option_disabled(opt) {
+        True -> first_enabled_option_index(rest, index + 1)
+        False -> Some(index)
+      }
+  }
+}
+
+fn is_option_disabled(opt: TestNode) -> Bool {
+  case option.is_some(get_attr(opt, "disabled")) {
+    True -> True
+    False ->
+      case ffi.get_ref(opt.parent) {
+        Some(parent) ->
+          case parent.kind {
+            TestElement(tag, False) ->
+              ffi.ascii_lower(tag) == "optgroup"
+              && option.is_some(get_attr(parent, "disabled"))
+            TestElement(_, True) | TestText | TestComment | TestContainer ->
+              False
+          }
+        None -> False
+      }
+  }
+}
+
+fn option_live_selected(opt: TestNode, fallback_default: Bool) -> Bool {
+  case ffi.map_get(opt.props, "selected") {
+    Some(BoolProp(b)) -> b
+    _ -> fallback_default
+  }
+}
+
+fn option_value_text(opt: TestNode) -> String {
+  case get_attr(opt, "value") {
+    Some(v) -> v
+    None -> text_content(opt)
+  }
+}
+
+fn select_live_value(
+  select_node: TestNode,
+  options: List(TestNode),
+  fallback_default: String,
+) -> String {
+  case get_value(select_node) {
+    Some(v) -> v
+    None ->
+      case
+        list.find(options, fn(opt) {
+          case ffi.map_get(opt.props, "selected") {
+            Some(BoolProp(True)) -> True
+            _ -> False
+          }
+        })
+      {
+        Ok(selected_opt) -> option_value_text(selected_opt)
+        Error(_) -> fallback_default
+      }
+  }
+}
+
+fn option_index_of(
+  options: List(TestNode),
+  target_id: Int,
+  index: Int,
+) -> Option(Int) {
+  case options {
+    [] -> None
+    [opt, ..rest] ->
+      case opt.id == target_id {
+        True -> Some(index)
+        False -> option_index_of(rest, target_id, index + 1)
+      }
+  }
+}
+
+fn list_nth(items: List(a), index: Int) -> Option(a) {
+  case items, index {
+    [], _ -> None
+    [head, ..], 0 -> Some(head)
+    [_, ..tail], n if n > 0 -> list_nth(tail, n - 1)
+    _, _ -> None
+  }
+}
+
+fn reconcile_adopted_attrs(
+  node: TestNode,
+  class_name: String,
+  attrs: List(Attr),
+  styles: List(#(String, String)),
+) -> Nil {
+  case node.kind {
+    TestElement(tag, is_svg) -> {
+      let ns = case is_svg {
+        True -> Svg
+        False -> Html
+      }
+      case path_ns.is_html_custom_element(ns, tag) {
+        // Custom elements own their own light DOM attributes and inline styles.
+        True -> Nil
+        False -> {
+          let desired_attrs: MutMap(String, Bool) = ffi.map_new()
+          let desired_styles: MutMap(String, Bool) = ffi.map_new()
+          case class_name != "" {
+            True -> ffi.map_set(desired_attrs, "class", True)
+            False -> Nil
+          }
+          list.each(attrs, fn(attr) {
+            case attr {
+              Attribute("class", value) ->
+                case value != "" {
+                  True -> ffi.map_set(desired_attrs, "class", True)
+                  False -> Nil
+                }
+              Attribute(name, value) ->
+                case
+                  attribute.valid_attribute_name(ns, name)
+                  && !policy.blocked_url_attr(ns, name, value)
+                {
+                  True -> {
+                    let key = case is_svg {
+                      True -> name
+                      False -> ffi.ascii_lower(name)
+                    }
+                    ffi.map_set(desired_attrs, key, True)
+                  }
+                  False -> Nil
+                }
+              Property(prop_name, prop_val) ->
+                case prop_name {
+                  "value" -> ffi.map_set(desired_attrs, "value", True)
+                  "checked" ->
+                    case prop_is_truthy(prop_val) {
+                      True -> ffi.map_set(desired_attrs, "checked", True)
+                      False -> Nil
+                    }
+                  "selected" ->
+                    case prop_is_truthy(prop_val) {
+                      True -> ffi.map_set(desired_attrs, "selected", True)
+                      False -> Nil
+                    }
+                  "open" ->
+                    case prop_val {
+                      ModalProp -> Nil
+                      other ->
+                        case prop_is_truthy(other) {
+                          True -> ffi.map_set(desired_attrs, "open", True)
+                          False -> Nil
+                        }
+                    }
+                  _ -> Nil
+                }
+              RefKey(_) -> Nil
+            }
+          })
+          list.each(styles, fn(pair) {
+            let #(style_name, _style_val) = pair
+            case attribute.valid_style_name(style_name) {
+              True ->
+                ffi.map_set(
+                  desired_styles,
+                  normalize_style_key(style_name),
+                  True,
+                )
+              False -> Nil
+            }
+          })
+          case ffi.map_size(desired_styles) > 0 {
+            True -> ffi.map_set(desired_attrs, "style", True)
+            False -> Nil
+          }
+          case ffi.map_has(desired_attrs, "class") {
+            True -> Nil
+            False -> ffi.set_ref(node.class_name, "")
+          }
+          list.each(ffi.map_entries(node.attrs), fn(pair) {
+            let #(raw_name, _val) = pair
+            let check_name = case is_svg {
+              True -> raw_name
+              False -> ffi.ascii_lower(raw_name)
+            }
+            case ffi.map_has(desired_attrs, check_name) {
+              True -> Nil
+              False -> {
+                let _ = ffi.map_delete(node.attrs, raw_name)
+                Nil
+              }
+            }
+          })
+          case ffi.map_size(desired_styles) == 0 {
+            True -> ffi.map_clear(node.styles)
+            False ->
+              list.each(ffi.map_entries(node.styles), fn(pair) {
+                let #(raw_style, _val) = pair
+                case
+                  ffi.map_has(desired_styles, normalize_style_key(raw_style))
+                {
+                  True -> Nil
+                  False -> {
+                    let _ = ffi.map_delete(node.styles, raw_style)
+                    Nil
+                  }
+                }
+              })
+          }
+        }
+      }
+    }
+    TestText | TestComment | TestContainer -> Nil
+  }
+}
+
+fn prop_is_truthy(value: PropValue) -> Bool {
+  case value {
+    BoolProp(b) -> b
+    StringProp(s) -> s != ""
+    IntProp(i) -> i != 0
+    FloatProp(f) -> f != 0.0
+    ModalProp -> False
+    DynamicProp(_) -> True
+  }
+}
+
+fn normalize_style_key(name: String) -> String {
+  case string.starts_with(name, "--") {
+    True -> name
+    False -> ffi.ascii_lower(name)
   }
 }
 
@@ -712,7 +1381,7 @@ fn set_node_attr(node: TestNode, name: String, value: String) -> Nil {
   case name == "class" {
     True -> ffi.set_ref(node.class_name, value)
     False ->
-      case renderer.is_blocked_url_attr(name) && ffi.is_blocked_url(value) {
+      case policy.blocked_url_attr(node_namespace(node), name, value) {
         True -> {
           let _ = ffi.map_delete(node.attrs, name)
           Nil
@@ -750,19 +1419,53 @@ fn remove_node_style(node: TestNode, name: String) -> Nil {
 fn set_node_prop(node: TestNode, name: String, value: PropValue) -> Nil {
   case value {
     StringProp(v) ->
-      case renderer.is_blocked_url_attr(name) && ffi.is_blocked_url(v) {
+      case policy.blocked_url_attr(node_namespace(node), name, v) {
         True -> {
           let _ = ffi.map_delete(node.props, name)
           Nil
         }
-        False -> ffi.map_set(node.props, name, value)
+        False -> write_controlled_or_ordinary_prop(node, name, value)
       }
-    _ -> ffi.map_set(node.props, name, value)
+    BoolProp(_) | IntProp(_) | FloatProp(_) | ModalProp | DynamicProp(_) ->
+      write_controlled_or_ordinary_prop(node, name, value)
+  }
+}
+
+fn write_controlled_or_ordinary_prop(
+  node: TestNode,
+  name: String,
+  value: PropValue,
+) -> Nil {
+  case policy.is_controlled_prop(name) {
+    False -> ffi.map_set(node.props, name, value)
+    True ->
+      case ffi.map_get(node.prehydrate_dirty, name) {
+        None -> ffi.map_set(node.props, name, value)
+        Some(dirty_value) ->
+          case ffi.map_get(node.prehydrate_baseline, name) {
+            None -> {
+              // Preserve the pre-hydration user value on the initial SSR prop write.
+              ffi.map_set(node.prehydrate_baseline, name, value)
+              ffi.map_set(node.props, name, dirty_value)
+            }
+            Some(baseline) ->
+              case value == baseline {
+                True -> ffi.map_set(node.props, name, dirty_value)
+                False -> {
+                  let _ = ffi.map_delete(node.prehydrate_dirty, name)
+                  let _ = ffi.map_delete(node.prehydrate_baseline, name)
+                  ffi.map_set(node.props, name, value)
+                }
+              }
+          }
+      }
   }
 }
 
 fn remove_node_prop(node: TestNode, name: String) -> Nil {
   let _ = ffi.map_delete(node.props, name)
+  let _ = ffi.map_delete(node.prehydrate_dirty, name)
+  let _ = ffi.map_delete(node.prehydrate_baseline, name)
   Nil
 }
 
@@ -942,9 +1645,11 @@ fn shift_right(v: Vec(a), cursor: Int, target: Int) -> Nil {
   }
 }
 
-// --- Formatting & Token Helpers ---
+// --- Token Helpers ---
 
-fn split_ws(raw: String) -> List(String) {
+/// Split a whitespace-delimited class list into non-empty tokens.
+@internal
+pub fn split_ws(raw: String) -> List(String) {
   raw
   |> string.split(" ")
   |> list.flat_map(fn(s) { string.split(s, "\t") })
@@ -952,40 +1657,4 @@ fn split_ws(raw: String) -> List(String) {
   |> list.flat_map(fn(s) { string.split(s, "\r") })
   |> list.map(string.trim)
   |> list.filter(fn(t) { t != "" })
-}
-
-fn escape_html_text(s: String) -> String {
-  s
-  |> string.replace(in: _, each: "&", with: "&amp;")
-  |> string.replace(in: _, each: "<", with: "&lt;")
-  |> string.replace(in: _, each: ">", with: "&gt;")
-}
-
-fn escape_html_attr(s: String) -> String {
-  s
-  |> escape_html_text
-  |> string.replace(in: _, each: "\"", with: "&quot;")
-}
-
-fn is_boolean_attr(name: String) -> Bool {
-  case name {
-    "disabled"
-    | "hidden"
-    | "checked"
-    | "selected"
-    | "readonly"
-    | "required"
-    | "multiple"
-    | "open"
-    | "autofocus"
-    | "novalidate"
-    | "defer"
-    | "async"
-    | "controls"
-    | "loop"
-    | "muted"
-    | "playsinline"
-    | "autoplay" -> True
-    _ -> False
-  }
 }

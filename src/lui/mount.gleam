@@ -11,7 +11,7 @@ pub type Cleanup =
   fn() -> Nil
 
 /// Execution strategy when an element's mount keeps the same `name` across renders.
-pub type MountRunner {
+type MountRunner {
   /// Tears down and re-runs `run` when `args_key` changes; stays alive when unchanged.
   SimpleMount(run: fn(HostNode, fn(Erased) -> Nil) -> Cleanup)
   /// Stays alive across `args_key` changes for the same `name`, receiving new `args_key`
@@ -25,7 +25,7 @@ pub type MountRunner {
 ///
 /// `resolve` is kept separate from `runner` so `map` never introduces stale closures
 /// when a mount persists across re-renders.
-pub type Mount(msg) {
+pub opaque type Mount(msg) {
   Mount(
     name: String,
     args_key: String,
@@ -108,4 +108,50 @@ pub fn as_noop(m: Mount(a)) -> Mount(b) {
     resolve: fn(_) { None },
     paint: m.paint,
   )
+}
+
+@internal
+pub fn mount_name(m: Mount(msg)) -> String {
+  m.name
+}
+
+@internal
+pub fn mount_args_key(m: Mount(msg)) -> String {
+  m.args_key
+}
+
+@internal
+pub fn mount_before_commit(m: Mount(msg)) -> Bool {
+  m.before_commit
+}
+
+@internal
+pub fn mount_is_live(m: Mount(msg)) -> Bool {
+  case m.runner {
+    LiveMount(_) -> True
+    SimpleMount(_) -> False
+  }
+}
+
+@internal
+pub fn mount_paint(m: Mount(msg)) -> Option(fn(HostNode) -> Nil) {
+  m.paint
+}
+
+@internal
+pub fn mount_resolve(m: Mount(msg)) -> fn(Erased) -> Option(msg) {
+  m.resolve
+}
+
+@internal
+pub fn dispatch_runner(
+  m: Mount(msg),
+  on_simple: fn(fn(HostNode, fn(Erased) -> Nil) -> Cleanup) -> a,
+  on_live: fn(fn(HostNode, fn(Erased) -> Nil) -> #(fn(String) -> Nil, Cleanup)) ->
+    a,
+) -> a {
+  case m.runner {
+    SimpleMount(run) -> on_simple(run)
+    LiveMount(start) -> on_live(start)
+  }
 }

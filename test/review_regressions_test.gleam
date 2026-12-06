@@ -1,10 +1,13 @@
 import gleam/dict
+import gleam/dynamic/decode
 import gleam/int
+import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import gleeunit/should
 import lui
+import lui/codec
 import lui/command
 import lui/component
 import lui/feature
@@ -15,6 +18,7 @@ import lui/html/hydrate
 import lui/html/server
 import lui/internal/attribute
 import lui/internal/ffi
+import lui/internal/instance
 import lui/internal/kernel
 import lui/query
 import lui/renderer
@@ -99,6 +103,15 @@ fn history_current_pathname() -> String
 
 @external(javascript, "./dom_shim_ffi.mjs", "throw_null_proto")
 fn throw_null_proto() -> Nil
+
+@external(javascript, "./dom_shim_ffi.mjs", "throw_error")
+fn throw_error(message: String) -> a
+
+fn client_with_clock(now: fn() -> Int) -> query.QueryClient {
+  query.new_client_with_options(
+    query.default_client_options() |> query.with_clock(now),
+  )
+}
 
 @external(javascript, "./dom_shim_ffi.mjs", "get_prop_selected")
 fn option_selected(node: DomNode) -> Bool
@@ -188,7 +201,7 @@ pub fn blocked_href_is_absent_on_ssr_mount_and_update_test() {
     component.new(
       name: "UrlAttribute",
       init: step.stay,
-      update: fn(_, url, _) { step.set(url) },
+      update: fn(_, url, _) { step.stay(url) },
       view: fn(_, url, _) {
         html.a([html.text("read")]) |> html.id("url") |> html.attr("HREF", url)
       },
@@ -239,10 +252,15 @@ pub fn head_links_filter_unsafe_targets_and_extra_attributes_test() {
   let expected =
     "<link rel=\"stylesheet\" href=\"/app.css\" media=\"print\" data-eui=\"link key:sheet\">"
   let app =
-    static_view("LinkHead", fn(_) { html.empty() })
+    component.logic(
+      name: "LinkHead",
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(_, _, _) { step.stay(Nil) },
+    )
     |> component.with_head(fn(_, _) { entries })
-  let #(serialized, _, _) =
-    server.render_head_tags(server.render_to_html(app, Nil).head)
+    |> component.with_view(fn(_, _, _) { html.empty() })
+  let serialized =
+    server.render_head_markup(server.render_to_html(app, Nil).head).head_html
   serialized |> should.equal(expected)
   let container = install_document("", "", "", "")
   let root = lui.mount(app, Nil, container)
@@ -258,7 +276,7 @@ pub fn head_links_filter_unsafe_targets_and_extra_attributes_test() {
       head.LinkTag("blocked", "preload", unsafe, []),
       head.LinkTag(..safe_link, attrs: extras),
     ])
-  let #(serialized, _, _) = server.render_head_tags(raw)
+  let serialized = server.render_head_markup(raw).head_html
   serialized |> should.equal(expected)
   let host = browser_host.make_host(container)
   host.apply_head(raw)
@@ -283,36 +301,29 @@ pub fn feature_swap_replaces_incompatible_model_and_disposes_previous_impl_test(
   let key = feature.define("counter")
   let cleaned = ffi.vec_new()
   let impl_a =
-    component.new(
+    component.logic(
       name: "ImplA",
-      init: fn(_) { step.stay(ModelA(1)) },
-      update: fn(model, _msg: Nil, _) { step.set(ModelA(model.count + 1)) },
-      view: fn(_, model, label) {
-        html.button([
-          html.text("A:" <> label <> ":" <> int.to_string(model.count)),
-        ])
-        |> html.id("counter")
-        |> html.on_click(Nil)
-      },
+      init: fn(_: String) { step.stay(ModelA(1)) },
+      update: fn(_ctx, model, _msg: Nil) { step.stay(ModelA(model.count + 1)) },
     )
     |> component.with_subscriptions(fn(_, _) {
       subscription.make("implementation-a", "", fn(_) {
         fn() { ffi.vec_push(cleaned, "A") }
       })
     })
+    |> component.with_view(fn(_, model, label) {
+      html.button([
+        html.text("A:" <> label <> ":" <> int.to_string(model.count)),
+      ])
+      |> html.id("counter")
+      |> html.on_click(Nil)
+    })
   let impl_b =
-    component.new(
+    component.logic(
       name: "ImplB",
       init: fn(label) { step.stay(ModelB(label, 40)) },
-      update: fn(model, _msg: Nil, _) {
-        step.set(ModelB(..model, count: model.count + 2))
-      },
-      view: fn(_, model, _) {
-        html.button([
-          html.text("B:" <> model.label <> ":" <> int.to_string(model.count)),
-        ])
-        |> html.id("counter")
-        |> html.on_click(Nil)
+      update: fn(_ctx, model, _msg: Nil) {
+        step.stay(ModelB(..model, count: model.count + 2))
       },
     )
     |> component.with_subscriptions(fn(_, _) {
@@ -320,28 +331,37 @@ pub fn feature_swap_replaces_incompatible_model_and_disposes_previous_impl_test(
         fn() { ffi.vec_push(cleaned, "B") }
       })
     })
+    |> component.with_view(fn(_, model, _) {
+      html.button([
+        html.text("B:" <> model.label <> ":" <> int.to_string(model.count)),
+      ])
+      |> html.id("counter")
+      |> html.on_click(Nil)
+    })
   let registry_a = feature.provide(feature.empty(), key, impl_a)
   let registry_b = feature.provide(registry_a, key, impl_b)
   let reader =
-    component.simple(
+    component.logic(
       name: "FeatureReader",
-      init: fn() { step.stay(Nil) },
-      update: fn(_, _msg: Nil) { step.stay(Nil) },
-      view: fn(ctx, _) {
-        feature.render_plain(ctx, key, "same-child-key", "fixed", fn() {
-          html.text("missing")
-        })
-      },
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(_, _, _msg: Nil) { step.stay(Nil) },
     )
     |> feature.reads_features
+    |> component.with_view(fn(ctx, _, _) {
+      feature.render_plain(ctx, key, "same-child-key", "fixed", fn() {
+        html.text("missing")
+      })
+    })
   let app =
-    component.new(
+    component.logic(
       name: "FeatureScope",
       init: step.stay,
-      update: fn(_, registry, _) { step.set(registry) },
-      view: fn(_, _, _) { component.child_plain(reader, "reader", Nil) },
+      update: fn(_, _, registry) { step.stay(registry) },
     )
     |> feature.with_dynamic_features(fn(registry, _) { registry })
+    |> component.with_view(fn(_, _, _) {
+      component.child_plain(reader, "reader", Nil)
+    })
   let ssr_a = server.render_to_html(app, registry_a).html
   let ssr_b = server.render_to_html(app, registry_b).html
   ssr_a |> should.equal("<button id=\"counter\">A:fixed:1</button>")
@@ -411,7 +431,7 @@ pub fn cold_render_stack_parks_restores_and_evicts_screen_instances_test() {
           }),
         )
       },
-      update: fn(count, _msg: Nil, _) { step.set(count + 1) },
+      update: fn(count, _msg: Nil, _) { step.stay(count + 1) },
       view: fn(_, count, page) {
         let label = case page {
           Home -> "home"
@@ -424,20 +444,20 @@ pub fn cold_render_stack_parks_restores_and_evicts_screen_instances_test() {
       },
     )
   let app =
-    component.simple(
+    component.logic(
       name: "StackRoot",
-      init: fn() { step.stay(router.stack_init(Home)) },
-      update: fn(stack, location) {
-        step.set(router.stack_follow(routes, stack, location))
-      },
-      view: fn(_, stack) {
-        router.render_stack(stack, fn(entry) {
-          component.child_plain(screen, int.to_string(entry.id), entry.route)
-        })
+      init: fn(_: Nil) { step.stay(router.stack_init(Home)) },
+      update: fn(_ctx, stack, location) {
+        step.stay(router.stack_follow(routes, stack, location))
       },
     )
     |> component.with_subscriptions(fn(_, _) {
       router.subscription(nav, fn(loc) { loc })
+    })
+    |> component.with_view(fn(_, stack, _) {
+      router.render_stack(stack, fn(entry) {
+        component.child_plain(screen, int.to_string(entry.id), entry.route)
+      })
     })
   let container = install_document("", "", "", "")
   let root = lui.mount(app, Nil, container)
@@ -536,7 +556,7 @@ pub fn hydration_preserves_dirty_input_until_model_writes_a_new_value_test() {
     component.simple(
       name: "ControlledField",
       init: fn() { step.stay("baseline") },
-      update: fn(_, next) { step.set(next) },
+      update: fn(_, next) { step.stay(next) },
       view: fn(_, value) {
         html.input() |> html.id("field") |> html.value(value)
       },
@@ -557,36 +577,50 @@ pub fn hydration_preserves_dirty_input_until_model_writes_a_new_value_test() {
 }
 
 pub fn hydration_without_a_codec_reports_saved_state_and_uses_init_props_test() {
-  let app =
-    component.new(
+  let app_logic =
+    component.logic(
       name: "SavedCounter",
       init: step.stay,
-      update: fn(count, _msg: Nil, _) { step.set(count + 1) },
-      view: fn(_, count, _) {
-        html.span([html.text(int.to_string(count))]) |> html.id("saved")
+      update: fn(_ctx, count, _msg: Nil) { step.stay(count + 1) },
+    )
+  let render = fn(_, count, _) {
+    html.span([html.text(int.to_string(count))]) |> html.id("saved")
+  }
+  let app = app_logic |> component.with_view(render)
+  let server_codec =
+    codec.json(
+      encode: fn(count) {
+        json.array([json.int(count), json.string("wire format")], of: fn(x) {
+          x
+        })
       },
+      decode: decode.failure(0, "the client has no decoder"),
     )
   let server_app =
-    app
-    |> component.with_state_codec(
-      fn(count) { Ok(ffi.unsafe_coerce(#(count, "wire format"))) },
-      fn(_) { Error("the client has no decoder") },
-    )
+    app_logic
+    |> component.with_state_codec(server_codec)
+    |> component.with_view(render)
   let ssr = server.render_to_html(server_app, 99)
   let container = install_document("", "", "", ssr.html)
   let before = by_id("saved")
   let errors = ffi.vec_new()
+  let diagnostics = ffi.vec_new()
   let opts =
     hydrate.default_options()
     |> hydrate.with_state_json(ssr.state_json)
     |> hydrate.with_on_error(fn(path, phase, error) {
       ffi.vec_push(errors, #(path, phase, error))
     })
+    |> hydrate.with_codec_diagnostic(fn(diag) {
+      ffi.vec_push(diagnostics, diag)
+    })
   let root = hydrate.hydrate_with(app, 7, container, opts)
   let assert [#(path, "hydrate_decode", error)] = ffi.vec_to_list(errors)
   path |> should.equal("SavedCounter[]")
-  error
-  |> should.equal("Saved SSR state present for component without state_codec")
+  error |> should.equal("missing codec")
+  let assert [
+    codec.CodecDiagnostic(phase: codec.Decode, message: "missing codec", ..),
+  ] = ffi.vec_to_list(diagnostics)
   same_node(before, by_id("saved")) |> should.be_true
   browser_host.text_content(container) |> should.equal("7")
   send(root, Nil)
@@ -607,14 +641,14 @@ pub fn failed_lazy_child_without_error_fallback_disappears_and_keeps_siblings_li
     component.simple(
       name: "LazyBoundary",
       init: fn() { step.stay(0) },
-      update: fn(count, _msg: Nil) { step.set(count + 1) },
+      update: fn(count, _msg: Nil) { step.stay(count + 1) },
       view: fn(_, count) {
         html.div([
           component.lazy_child_with(
             lazy,
             Nil,
-            component.default_child_options(),
-            fn() { html.text("loading") },
+            component.child_options("")
+              |> component.with_loading(fn() { html.text("loading") }),
           ),
           html.span([html.text(int.to_string(count))]),
         ])
@@ -624,12 +658,10 @@ pub fn failed_lazy_child_without_error_fallback_disappears_and_keeps_siblings_li
     play.mount_with(
       app,
       Nil,
-      renderer.MountOptions(
-        ..renderer.default_mount_options(),
-        on_error: Some(fn(_, phase, error) {
+      renderer.default_mount_options()
+        |> renderer.with_on_error(fn(_, phase, error) {
           ffi.vec_push(errors, #(phase, error))
         }),
-      ),
     )
   play.text(p) |> should.equal("loading0")
   let assert Some(fail) = ffi.get_ref(reject)
@@ -645,16 +677,19 @@ pub fn failed_lazy_child_without_error_fallback_disappears_and_keeps_siblings_li
 pub fn throwing_props_comparator_is_contained_and_later_dispatches_flush_test() {
   let errors = ffi.vec_new()
   let child =
-    static_view("ComparatorChild", fn(label) { html.text(label) })
-    |> component.with_props_equal(fn(_, _) {
-      ffi.throw_error("comparison failed")
-    })
+    component.logic(
+      name: "ComparatorChild",
+      init: fn(_: String) { step.stay(Nil) },
+      update: fn(_, _, _) { step.stay(Nil) },
+    )
+    |> component.with_props_equal(fn(_, _) { throw_error("comparison failed") })
+    |> component.with_view(fn(_, _, label) { html.text(label) })
     |> component.with_on_error(fn(error) { html.text("caught: " <> error) })
   let app =
     component.simple(
       name: "ComparatorRoot",
       init: fn() { step.stay(0) },
-      update: fn(count, _msg: Nil) { step.set(count + 1) },
+      update: fn(count, _msg: Nil) { step.stay(count + 1) },
       view: fn(_, count) {
         html.div([
           component.child_plain(child, "faulty", case count {
@@ -671,12 +706,10 @@ pub fn throwing_props_comparator_is_contained_and_later_dispatches_flush_test() 
     play.mount_with(
       app,
       Nil,
-      renderer.MountOptions(
-        ..renderer.default_mount_options(),
-        on_error: Some(fn(_, phase, error) {
+      renderer.default_mount_options()
+        |> renderer.with_on_error(fn(_, phase, error) {
           ffi.vec_push(errors, #(phase, error))
         }),
-      ),
     )
   play.text(p) |> should.equal("initial sibling:0")
   let assert Ok(True) = play.click_by_id(p, "tick")
@@ -709,11 +742,11 @@ fn held_query() {
 }
 
 pub fn superseded_query_fetch_settles_both_command_waiters_test() {
-  let client = query.new_client_with_clock(fn() { 10 })
+  let client = client_with_clock(fn() { 10 })
   let #(def, started, cancelled) = held_query()
   let plain = ffi.vec_new()
   let typed = ffi.vec_new()
-  let fail = fn(error) { ffi.throw_error(error) }
+  let fail = fn(error) { throw_error(error) }
   let assert command.Task(run: run_plain, ..) =
     query.fetch_command(client, def, "one", fn(value) { value })
   let assert command.Task(run: run_typed, ..) =
@@ -743,7 +776,7 @@ pub fn superseded_query_fetch_settles_both_command_waiters_test() {
 }
 
 pub fn subscriber_removing_query_during_notification_prevents_stale_fetch_test() {
-  let client = query.new_client_with_clock(fn() { 10 })
+  let client = client_with_clock(fn() { 10 })
   let #(def, started, _) = held_query()
   let subscribe_and_remove = fn(key) {
     query.subscribe(client, def, key, fn(state) {
@@ -769,7 +802,7 @@ pub fn subscriber_removing_query_during_notification_prevents_stale_fetch_test()
 }
 
 pub fn stale_optimistic_rollback_preserves_newer_writes_and_fetch_results_test() {
-  let client = query.new_client_with_clock(fn() { 10 })
+  let client = client_with_clock(fn() { 10 })
   let #(def, started, _) = held_query()
   let _ = query.set_data(client, def, "one", "old")
   let first = query.set_data(client, def, "one", "draft")
@@ -787,7 +820,7 @@ pub fn stale_optimistic_rollback_preserves_newer_writes_and_fetch_results_test()
 }
 
 pub fn overlapping_invalidation_keys_cancel_and_refetch_each_match_once_test() {
-  let client = query.new_client_with_clock(fn() { 10 })
+  let client = client_with_clock(fn() { 10 })
   let #(def, started, cancelled) = held_query()
   let stop_one = query.subscribe(client, def, "one", fn(_) { Nil })
   let stop_two = query.subscribe(client, def, "two", fn(_) { Nil })
@@ -898,9 +931,9 @@ pub fn native_history_traversal_blocks_undo_echo_and_publishes_failed_undo_test(
 
 pub fn unprintable_routes_never_navigate_to_the_base_url_test() {
   let routes = route.set_base(routes(), "/app")
-  route.try_print_url(routes, Unroutable)
+  route.print_url(routes, Unroutable)
   |> should.equal(Error(route.NoMatchingEncoder))
-  route.try_print_path(routes, Unroutable)
+  route.print_path(routes, Unroutable)
   |> should.equal(Error(route.NoMatchingEncoder))
   let expected = Error(router.Unprintable(route.NoMatchingEncoder))
   router.link_href(routes, Unroutable) |> should.equal(expected)
@@ -995,7 +1028,7 @@ pub fn nested_roots_dispatch_delegated_clicks_only_to_the_owning_root_test() {
     component.simple(
       name: "OuterRoot",
       init: fn() { step.stay(0) },
-      update: fn(count, _msg: Nil) { step.set(count + 1) },
+      update: fn(count, _msg: Nil) { step.stay(count + 1) },
       view: fn(_, count) {
         html.div([
           html.button([html.text(int.to_string(count))])
@@ -1009,7 +1042,7 @@ pub fn nested_roots_dispatch_delegated_clicks_only_to_the_owning_root_test() {
     component.simple(
       name: "InnerRoot",
       init: fn() { step.stay(0) },
-      update: fn(count, _msg: Nil) { step.set(count + 1) },
+      update: fn(count, _msg: Nil) { step.stay(count + 1) },
       view: fn(_, count) {
         html.button([html.text(int.to_string(count))])
         |> html.id("inner-button")
@@ -1049,7 +1082,7 @@ pub fn removing_scroller_detaches_direct_listener_before_root_disposal_test() {
             ffi.set_ref(calls, ffi.get_ref(calls) + 1)
             step.stay(visible)
           }
-          RemoveScroller -> step.set(False)
+          RemoveScroller -> step.stay(False)
         }
       },
       view: fn(_, visible) {
@@ -1135,19 +1168,19 @@ pub fn svg_anchor_inherits_svg_but_foreign_object_children_are_html_test() {
 
 pub fn head_distinguishes_empty_and_absent_title_and_preserves_shell_classes_test() {
   let app =
-    component.simple(
+    component.logic(
       name: "ManagedHead",
-      init: fn() {
+      init: fn(_: Nil) {
         step.stay([
           head.Title(""),
           head.HtmlClass("shell-html one"),
           head.BodyClass("shell-body one"),
         ])
       },
-      update: fn(_, entries) { step.set(entries) },
-      view: fn(_, _) { html.empty() },
+      update: fn(_ctx, _, entries) { step.stay(entries) },
     )
     |> component.with_head(fn(entries, _) { entries })
+    |> component.with_view(fn(_, _, _) { html.empty() })
   let container =
     install_document(
       "class=\"shell-html\"",
@@ -1250,7 +1283,7 @@ pub fn hydration_select_untouched_edited_and_multiple_controls_test() {
     component.simple(
       name: "Picker",
       init: fn() { step.stay("two") },
-      update: fn(_, next) { step.set(next) },
+      update: fn(_, next) { step.stay(next) },
       view: fn(_, selected_val) {
         html.select([
           html.option([html.text("One")])
@@ -1331,26 +1364,25 @@ pub fn query_redacted_policy_persists_across_hydrate_and_dehydrate_test() {
     })
   let redacted_def = public_def |> query.with_redacted(True)
 
-  let server_client = query.new_client_with_clock(fn() { 10 })
-  query.register_codec(server_client, public_def, query.string_codec())
+  let server_client = client_with_clock(fn() { 10 })
+  query.register_codec(server_client, public_def, codec.string())
   let _ = query.set_data(server_client, public_def, "u1", "top-secret")
   let snapshot = query.dehydrate(server_client)
   string.contains(snapshot, "top-secret") |> should.be_true
 
-  // Pre-registered redacted codec: hydrate then dehydrate must omit secret.
-  let client1 = query.new_client_with_clock(fn() { 20 })
-  query.register_codec(client1, redacted_def, query.string_codec())
+  // Pre-registered redacted def: hydrate refuses wire staging and dehydrate stays empty.
+  let client1 = client_with_clock(fn() { 20 })
+  query.register_codec(client1, redacted_def, codec.string())
   query.hydrate(client1, snapshot) |> should.equal(Ok(Nil))
-  query.peek(client1, redacted_def, "u1")
-  |> should.equal(query.Success("top-secret", False, 10))
+  query.peek(client1, redacted_def, "u1") |> should.equal(query.Initial)
   query.dehydrate(client1) |> should.equal("{\"v\":2,\"rows\":[]}")
 
-  // Late-registered redacted codec: hydrate first, register codec after, then dehydrate.
-  let client2 = query.new_client_with_clock(fn() { 20 })
+  // Late-registered redacted def: hydrate stages pending wire, then redaction purges it
+  // instead of decoding, and dehydrate stays empty.
+  let client2 = client_with_clock(fn() { 20 })
   query.hydrate(client2, snapshot) |> should.equal(Ok(Nil))
-  query.register_codec(client2, redacted_def, query.string_codec())
-  query.peek(client2, redacted_def, "u1")
-  |> should.equal(query.Success("top-secret", False, 10))
+  query.register_codec(client2, redacted_def, codec.string())
+  query.peek(client2, redacted_def, "u1") |> should.equal(query.Initial)
   query.dehydrate(client2) |> should.equal("{\"v\":2,\"rows\":[]}")
 }
 
@@ -1360,14 +1392,14 @@ pub fn query_throwing_callbacks_never_strand_waiters_or_abort_clear_test() {
   let throwing_def =
     query.define("flaky", fn(id: String) { id }, fn(_, done) {
       case ffi.get_ref(should_throw) {
-        True -> ffi.throw_error("transport boom")
+        True -> throw_error("transport boom")
         False -> {
           done(Ok("recovered"))
           fn() { Nil }
         }
       }
     })
-  let client = query.new_client_with_clock(fn() { 1 })
+  let client = client_with_clock(fn() { 1 })
   let outcome = ffi.new_ref(None)
   let cmd =
     query.fallible_fetch_command(client, throwing_def, "k")
@@ -1403,24 +1435,20 @@ pub fn query_throwing_callbacks_never_strand_waiters_or_abort_clear_test() {
       fn() { Nil }
     })
   let _ =
-    query.subscribe(client, shared_def, "s1", fn(_) {
-      ffi.throw_error("sub boom")
-    })
+    query.subscribe(client, shared_def, "s1", fn(_) { throw_error("sub boom") })
   let w2 = ffi.new_ref(None)
   let _ =
-    query.fetch(client, shared_def, "s1", fn(_) {
-      ffi.throw_error("waiter 1 boom")
-    })
+    query.fetch(client, shared_def, "s1", fn(_) { throw_error("waiter 1 boom") })
   let _ =
     query.fetch(client, shared_def, "s1", fn(res) { ffi.set_ref(w2, Some(res)) })
   ffi.get_ref(finish)(Ok("delivered"))
   ffi.get_ref(w2) |> should.equal(Some(Ok("delivered")))
 
   // 3. Throwing transport cancel in entry 1 does not skip entry 2 cleanup during clear().
-  let client2 = query.new_client_with_clock(fn() { 2 })
+  let client2 = client_with_clock(fn() { 2 })
   let def1 =
     query.define("c1", fn(id: String) { id }, fn(_, _) {
-      fn() { ffi.throw_error("cancel 1 boom") }
+      fn() { throw_error("cancel 1 boom") }
     })
   let cancelled2 = ffi.new_ref(False)
   let def2 =
@@ -1517,7 +1545,7 @@ pub fn blocked_url_prop_clears_previous_and_data_eui_nonchars_and_throwing_lazy_
     component.simple(
       name: "PropUrlLink",
       init: fn() { step.stay("https://safe.example") },
-      update: fn(_, next) { step.set(next) },
+      update: fn(_, next) { step.stay(next) },
       view: fn(_, url) {
         html.a([html.text("go")])
         |> html.id("prop-link")
@@ -1546,7 +1574,7 @@ pub fn blocked_url_prop_clears_previous_and_data_eui_nonchars_and_throwing_lazy_
   // Throwing lazy loader transitions to LazyFailed instead of staying LazyLoading.
   let broken_lazy =
     component.lazy_load("ThrowingLazy", fn(_, _) {
-      ffi.throw_error("loader crashed")
+      throw_error("loader crashed")
     })
   component.preload(broken_lazy)
   case component.lazy_state(broken_lazy) {
@@ -1732,7 +1760,7 @@ pub fn v3_hydration_fast_and_fallback_attr_style_adoption_test() {
     component.simple(
       name: "KeyDistinction",
       init: fn() { step.stay(#(False, False)) },
-      update: fn(_, state) { step.set(state) },
+      update: fn(_, state) { step.stay(state) },
       view: fn(_, state) {
         let #(keyed, multi) = state
         let el = html.span([html.text("v")]) |> html.id("kspan")
@@ -1778,7 +1806,7 @@ pub fn v3_bulk_teardown_with_nested_components_direct_listeners_and_keep_alive_t
   let events_log = ffi.vec_new()
 
   let row_child =
-    component.new(
+    component.logic(
       name: "TearRowChild",
       init: fn(label: String) {
         step.stay(label)
@@ -1788,14 +1816,14 @@ pub fn v3_bulk_teardown_with_nested_components_direct_listeners_and_keep_alive_t
           }),
         )
       },
-      update: fn(state, _msg: Nil, _) { step.stay(state) },
-      view: fn(_, label, _) { html.span([html.text(label)]) },
+      update: fn(_ctx, state, _msg: Nil) { step.stay(state) },
     )
     |> component.with_subscriptions(fn(label, _) {
       subscription.make("row-sub:" <> label, "", fn(_) {
         fn() { ffi.vec_push(disposed, "sub:" <> label) }
       })
     })
+    |> component.with_view(fn(_, label, _) { html.span([html.text(label)]) })
 
   let ka_child =
     component.new(
@@ -1808,7 +1836,7 @@ pub fn v3_bulk_teardown_with_nested_components_direct_listeners_and_keep_alive_t
           }),
         )
       },
-      update: fn(count, _msg: Nil, _) { step.set(count + 1) },
+      update: fn(count, _msg: Nil, _) { step.stay(count + 1) },
       view: fn(_, count, _) {
         html.button([html.text("ka:" <> int.to_string(count))])
         |> html.id("ka-btn")
@@ -1831,9 +1859,9 @@ pub fn v3_bulk_teardown_with_nested_components_direct_listeners_and_keep_alive_t
             ffi.vec_push(events_log, "scroll:" <> val)
             step.stay(state)
           }
-          UpdateHandlers -> step.set(#(shown, "v2"))
-          ClearAll -> step.set(#(False, tag))
-          RestoreAll -> step.set(#(True, tag))
+          UpdateHandlers -> step.stay(#(shown, "v2"))
+          ClearAll -> step.stay(#(False, tag))
+          RestoreAll -> step.stay(#(True, tag))
         }
       },
       view: fn(_, state) {
@@ -1921,9 +1949,9 @@ pub fn astra_p1_query_redaction_monotonic_and_callback_containment_test() {
 
   // Storing with a redacted def then registering a public codec (or reading via public def)
   // must NEVER downgrade confidentiality of cached entries.
-  let client = query.new_client_with_clock(fn() { 10 })
+  let client = client_with_clock(fn() { 10 })
   let _ = query.set_data(client, redacted_def, "s1", "bearer-secret")
-  query.register_codec(client, public_def, query.string_codec())
+  query.register_codec(client, public_def, codec.string())
   query.peek(client, public_def, "s1")
   |> should.equal(query.Success("bearer-secret", False, 10))
   query.dehydrate(client) |> should.equal("{\"v\":2,\"rows\":[]}")
@@ -1937,7 +1965,7 @@ pub fn astra_p1_query_redaction_monotonic_and_callback_containment_test() {
   let stale_def = public_def |> query.with_stale_ms(60_000)
   let unsub_throwing =
     query.subscribe(client, stale_def, "s1", fn(_) {
-      ffi.throw_error("initial subscriber boom")
+      throw_error("initial subscriber boom")
     })
   unsub_throwing()
 
@@ -1945,7 +1973,7 @@ pub fn astra_p1_query_redaction_monotonic_and_callback_containment_test() {
   let observed = ffi.vec_new()
   let throwing_def =
     query.define("sync_boom", fn(id: String) { id }, fn(_, _) {
-      ffi.throw_error("sync transport crash")
+      throw_error("sync transport crash")
     })
   let unsub_boom =
     query.subscribe(client, throwing_def, "k1", fn(state) {
@@ -1968,7 +1996,7 @@ pub fn astra_p1_blocked_form_action_prop_clears_reflected_content_attr_test() {
     component.simple(
       name: "FormActionBtn",
       init: fn() { step.stay(0) },
-      update: fn(_, next) { step.set(next) },
+      update: fn(_, next) { step.stay(next) },
       view: fn(_, mode) {
         let base = html.button([html.text("Submit")]) |> html.id("submit-btn")
         case mode {
@@ -2026,7 +2054,7 @@ pub fn astra_p1_lazy_fragment_teardown_preserves_parked_keep_alive_events_test()
       init: fn() { step.stay(0) },
       update: fn(n, msg) {
         case msg {
-          FragKaClick -> step.set(n + 1)
+          FragKaClick -> step.stay(n + 1)
         }
       },
       view: fn(_, n) {
@@ -2042,7 +2070,7 @@ pub fn astra_p1_lazy_fragment_teardown_preserves_parked_keep_alive_events_test()
       init: fn() { step.stay(True) },
       update: fn(shown, msg) {
         case msg {
-          FragKaToggle -> step.set(!shown)
+          FragKaToggle -> step.stay(!shown)
         }
       },
       view: fn(_, shown) {
@@ -2219,7 +2247,7 @@ pub fn astra_p1_blocked_native_pop_reentrant_out_of_range_forward_keeps_sync_tes
   let rel3 =
     router.block(r3, "throwing-guard", fn(_) {
       let _ = router.forward(r3)
-      ffi.throw_error("blocker boom")
+      throw_error("blocker boom")
     })
   router.back(r3) |> should.equal(Ok(router.Requested))
   history_turn() |> should.be_true
@@ -2259,7 +2287,7 @@ pub fn astra_p1_blocked_native_pop_reentrant_out_of_range_forward_keeps_sync_tes
 pub fn astra_p1_inst_extra_opt_exact_option_nil_semantics_test() {
   let container = install_document("", "", "", "")
   let inst =
-    kernel.inst_new(
+    instance.new(
       1,
       "OptCheck",
       "k",
@@ -2285,38 +2313,36 @@ pub fn astra_p1_inst_extra_opt_exact_option_nil_semantics_test() {
     )
 
   // Fresh instance (before extra is allocated)
-  let fresh_parts: option.Option(Nil) = kernel.inst_extra_opt(inst, "lastParts")
-  fresh_parts |> should.equal(None)
-  kernel.inst_has_last_parts(inst) |> should.be_false
+  instance.has_last_parts(inst) |> should.be_false
+  instance.last_parts(inst) |> should.equal(None)
+  let fresh_cursor: option.Option(Nil) = instance.mount_cursor(inst)
+  fresh_cursor |> should.equal(None)
 
-  // Allocate extra via an unrelated field: unset lastParts & collection fields MUST remain None
-  kernel.inst_set_extra_opt(inst, "parentAnchor", Some(container))
-  let unset_parts: option.Option(Nil) = kernel.inst_extra_opt(inst, "lastParts")
-  unset_parts |> should.equal(None)
-  let unset_children: option.Option(Nil) =
-    kernel.inst_extra_opt(inst, "children")
-  unset_children |> should.equal(None)
-  let unset_custom: option.Option(Nil) = kernel.inst_extra_opt(inst, "custom")
-  unset_custom |> should.equal(None)
+  // Allocate extra via an unrelated field: unset lastParts & optional slots MUST remain None
+  instance.set_lazy_unsub(inst, Some(fn() { Nil }))
+  instance.has_last_parts(inst) |> should.be_false
+  instance.last_parts(inst) |> should.equal(None)
+  let unset_cursor: option.Option(Nil) = instance.mount_cursor(inst)
+  unset_cursor |> should.equal(None)
+  let unset_backlink: option.Option(Nil) = instance.kept_backlink(inst)
+  unset_backlink |> should.equal(None)
 
-  // Explicit Some(Nil) round-trip via generic accessor keeps dedicated bitflag in sync
-  kernel.inst_set_extra_opt(inst, "lastParts", Some(Nil))
-  let some_nil_parts: option.Option(Nil) =
-    kernel.inst_extra_opt(inst, "lastParts")
-  some_nil_parts |> should.equal(Some(Nil))
-  kernel.inst_has_last_parts(inst) |> should.be_true
+  // Explicit Some(Nil) round-trip via LuiExtra optional slot preserves exact Option(Nil)
+  instance.set_mount_cursor(inst, Some(Nil))
+  let some_nil_cursor: option.Option(Nil) = instance.mount_cursor(inst)
+  some_nil_cursor |> should.equal(Some(Nil))
+  instance.set_mount_cursor(inst, None)
+  let cleared_cursor: option.Option(Nil) = instance.mount_cursor(inst)
+  cleared_cursor |> should.equal(None)
 
-  // Clearing via generic accessor resets both slot and bitflag back to None
-  kernel.inst_set_extra_opt(inst, "lastParts", None)
-  let cleared_parts: option.Option(Nil) =
-    kernel.inst_extra_opt(inst, "lastParts")
-  cleared_parts |> should.equal(None)
-  kernel.inst_has_last_parts(inst) |> should.be_false
+  // Dedicated last_parts storing Nil keeps bitflag and Option(Erased) in sync
+  instance.set_last_parts(inst, ffi.unsafe_coerce(Nil))
+  instance.has_last_parts(inst) |> should.be_true
+  option.map(instance.last_parts(inst), ffi.unsafe_coerce)
+  |> should.equal(Some(Nil))
 
-  // Dedicated setter storing Nil is also visible as Some(Nil) via generic accessor
-  kernel.inst_set_last_parts(inst, ffi.unsafe_coerce(Nil))
-  let via_dedicated: option.Option(Nil) =
-    kernel.inst_extra_opt(inst, "lastParts")
-  via_dedicated |> should.equal(Some(Nil))
-  kernel.inst_has_last_parts(inst) |> should.be_true
+  // Clearing resets both slot and bitflag back to None
+  instance.clear_last_parts(inst)
+  instance.has_last_parts(inst) |> should.be_false
+  instance.last_parts(inst) |> should.equal(None)
 }

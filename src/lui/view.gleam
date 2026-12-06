@@ -1,3 +1,4 @@
+import gleam/dynamic.{type Dynamic}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
@@ -5,7 +6,7 @@ import lui/internal/ffi.{type Erased}
 import lui/internal/keep_alive_engine
 import lui/internal/mount_engine
 import lui/mount.{type Mount}
-import lui/step.{type SharedKey}
+import lui/step.{type ReadKey}
 
 /// Typed DOM/host property value (used for controlled inputs, `<dialog>` modal,
 /// `[popover]`, and custom element JS properties).
@@ -15,7 +16,7 @@ pub type PropValue {
   IntProp(Int)
   FloatProp(Float)
   ModalProp
-  ErasedProp(Erased)
+  DynamicProp(Dynamic)
 }
 
 /// Element attribute, DOM property, or scoped element ref key.
@@ -112,20 +113,17 @@ pub type EventPayload {
     dropped: Bool,
   )
   PastePayload(text: String)
-  CustomPayload(detail: Erased)
+  CustomPayload(detail: Dynamic)
 }
 
-/// Element event handler, including pre-bound headless part handlers (`BoundEvent`).
-pub type EventHandler(msg) {
-  /// Standard event handler scoped to the current component's `msg`. Returning `None` ignores the event.
+/// Opaque element event handler, including pre-bound headless part handlers.
+pub opaque type EventHandler(msg) {
   EventHandler(
     event: String,
     options: EventOptions,
     handler: fn(EventPayload) -> Option(msg),
   )
-  /// Zero-closure fast path for static message handlers (e.g. `on_click(Select(id))`).
   StaticHandler(event: String, options: EventOptions, message: msg)
-  /// Headless part event handler bound directly to `owner_instance_id` (deepest `owner_depth` fires first).
   BoundEvent(
     event: String,
     options: EventOptions,
@@ -135,26 +133,10 @@ pub type EventHandler(msg) {
   )
 }
 
-/// Element mount lifecycle attachment, supporting both consumer and headless owner scopes.
-pub type MountHook(msg) {
+/// Opaque element mount lifecycle attachment, supporting both consumer and headless owner scopes.
+pub opaque type MountHook(msg) {
   OwnMount(mount: Mount(msg))
   BoundMount(owner_instance_id: Int, owner_depth: Int, mount: Mount(Erased))
-}
-
-/// Pre-bound event spec carried inside an opaque headless `Part`.
-pub type BoundEventSpec {
-  BoundEventSpec(
-    event: String,
-    options: EventOptions,
-    owner_instance_id: Int,
-    owner_depth: Int,
-    dispatch_erased: fn(EventPayload) -> Option(Erased),
-  )
-}
-
-/// Pre-bound mount spec carried inside an opaque headless `Part`.
-pub type BoundMountSpec {
-  BoundMountSpec(owner_instance_id: Int, owner_depth: Int, mount: Mount(Erased))
 }
 
 /// Opaque headless part enhancement token returned inside plain Gleam records from
@@ -169,20 +151,17 @@ pub opaque type Part {
   )
 }
 
-/// Discriminator for mounted child component kinds.
-pub type ChildKind {
+/// Opaque discriminator for mounted child component kinds.
+pub opaque type ChildKind {
   NormalChild(component: Erased)
   LazyChild(handle: Erased)
   FeatureChild(feature_id: String)
-  /// Feature implementation provided via `FeatureRegistry`, carrying a unique local
-  /// implementation token so swapping implementations cleanly disposes and remounts.
   ProvidedSyncFeature(token: Int, component: Erased)
-  /// Lazy feature implementation provided via `FeatureRegistry` with a unique local token.
   ProvidedLazyFeature(token: Int, handle: Erased)
 }
 
-/// Specification for a mounted child component (`Normal`, `Lazy`, or `Feature`).
-pub type ChildSpec(msg) {
+/// Opaque specification for a mounted child component (`Normal`, `Lazy`, or `Feature`).
+pub opaque type ChildSpec(msg) {
   ChildSpec(
     kind: ChildKind,
     component_name: String,
@@ -196,8 +175,8 @@ pub type ChildSpec(msg) {
   )
 }
 
-/// Specification for a mounted headless component providing `parts` to a consumer closure.
-pub type HeadlessSpec(msg) {
+/// Opaque specification for a mounted headless component providing `parts` to a consumer closure.
+pub opaque type HeadlessSpec(msg) {
   HeadlessSpec(
     component: Erased,
     component_name: String,
@@ -210,18 +189,22 @@ pub type HeadlessSpec(msg) {
   )
 }
 
-/// Eviction policy for `KeepAlive` nodes.
-pub type KeepAlivePolicy {
+/// Opaque eviction policy for `KeepAlive` nodes.
+pub opaque type KeepAlivePolicy {
   KeepAlways
-  /// Predicate receives `(key, erased_model, erased_props)` and returns `True` to keep parked.
-  KeepWhen(predicate: fn(String, Erased, Erased) -> Bool)
+  KeepWhenKey(predicate: fn(String) -> Bool)
+  KeepWhenChild(
+    component_name: String,
+    child_key: String,
+    predicate: fn(Erased, Erased) -> Bool,
+  )
 }
 
-/// Host-agnostic VDOM AST.
+/// Opaque host-agnostic VDOM AST.
 ///
 /// `Element` keeps a flat, compact layout with dedicated `class_name: String` to avoid
 /// allocating an `Attr("class", ...)` wrapper on every row in hot benchmarks.
-pub type Node(msg) {
+pub opaque type Node(msg) {
   Element(
     tag: String,
     key: Option(String),
@@ -260,7 +243,7 @@ pub opaque type ViewContext(msg) {
   LiveViewContext(instance: ffi.ContextInstance)
 }
 
-// --- EventOptions Helpers ---
+// --- EventHandler Constructors & EventOptions Helpers ---
 
 const default_event_options_const =
   EventOptions(
@@ -274,6 +257,24 @@ const default_event_options_const =
 
 pub fn default_event_options() -> EventOptions {
   default_event_options_const
+}
+
+/// Create a dynamic event handler scoped to the current component's `msg`.
+pub fn on(
+  event: String,
+  options: EventOptions,
+  handler: fn(EventPayload) -> Option(msg),
+) -> EventHandler(msg) {
+  EventHandler(event: event, options: options, handler: handler)
+}
+
+/// Create a zero-closure static event handler dispatching `message` on `event`.
+pub fn static_handler(
+  event: String,
+  options: EventOptions,
+  message: msg,
+) -> EventHandler(msg) {
+  StaticHandler(event: event, options: options, message: message)
 }
 
 /// Merge two `PreventDefault` settings (`PreventAlways > PreventOnHandled > NeverPrevent`).
@@ -292,7 +293,8 @@ pub fn prevent_default_merge(
 
 // --- ViewContext ---
 
-/// Construct a `ViewContext` (used by `lui/runtime` and test harnesses).
+/// Package-internal `ViewContext` factory for `lui/internal/runtime` and `lui/testing/scene`.
+@internal
 pub fn make_context(
   instance_id: Int,
   get_path: fn() -> String,
@@ -307,7 +309,8 @@ pub fn make_context(
   )
 }
 
-/// Construct a zero-closure live `ViewContext` backed directly by a mounted instance.
+/// Package-internal zero-closure live `ViewContext` backed directly by a mounted instance.
+@internal
 pub fn make_live_context(instance: ffi.ContextInstance) -> ViewContext(msg) {
   LiveViewContext(instance: instance)
 }
@@ -340,20 +343,17 @@ pub fn path(ctx: ViewContext(msg)) -> String {
 }
 
 /// Render a named slot insertion point (`SlotOutlet`).
-pub fn slot(_ctx: ViewContext(msg), name: String) -> Node(msg) {
+pub fn slot(name: String) -> Node(msg) {
   SlotOutlet(name: name)
 }
 
 /// Read the latest value from the nearest enclosing shared-state owner for `key`.
-pub fn read(
-  ctx: ViewContext(msg),
-  key: SharedKey(value, owner_msg),
-) -> Option(value) {
+pub fn read(ctx: ViewContext(msg), key: ReadKey(value)) -> Option(value) {
   let raw_opt = case ctx {
     LiveViewContext(instance) ->
-      ffi.call_share_read(instance, step.shared_key_id(key))
+      ffi.call_share_read(instance, step.read_key_id(key))
     ViewContext(read_shared: read_shared, ..) ->
-      read_shared(step.shared_key_id(key))
+      read_shared(step.read_key_id(key))
   }
   case raw_opt {
     None -> None
@@ -364,14 +364,14 @@ pub fn read(
 /// Read shared state with a fallback default value when no enclosing owner exists.
 pub fn read_or(
   ctx: ViewContext(msg),
-  key: SharedKey(value, owner_msg),
+  key: ReadKey(value),
   default: value,
 ) -> value {
   let raw_opt = case ctx {
     LiveViewContext(instance) ->
-      ffi.call_share_read(instance, step.shared_key_id(key))
+      ffi.call_share_read(instance, step.read_key_id(key))
     ViewContext(read_shared: read_shared, ..) ->
-      read_shared(step.shared_key_id(key))
+      read_shared(step.read_key_id(key))
   }
   case raw_opt {
     None -> default
@@ -403,7 +403,7 @@ pub fn is_running_group(
   }
 }
 
-/// Internal runtime instance ID of this `ViewContext`.
+/// Runtime instance ID of this `ViewContext`.
 pub fn instance_id(ctx: ViewContext(msg)) -> Int {
   case ctx {
     LiveViewContext(instance) -> ffi.ctx_instance_id(instance)
@@ -426,50 +426,8 @@ pub fn empty_part() -> Part {
   empty_part_const
 }
 
-/// Create an opaque headless `Part` (used by `lui/component`'s `PartContext`).
-pub fn make_part(
-  class_name: String,
-  attrs: List(Attr),
-  styles: List(#(String, String)),
-  bound_events: List(BoundEventSpec),
-  bound_mounts: List(BoundMountSpec),
-) -> Part {
-  let evs = case bound_events {
-    [] -> []
-    _ ->
-      list.map(bound_events, fn(b) {
-        BoundEvent(
-          event: b.event,
-          options: b.options,
-          owner_instance_id: b.owner_instance_id,
-          owner_depth: b.owner_depth,
-          dispatch_erased: b.dispatch_erased,
-        )
-      })
-  }
-  let ms = case bound_mounts {
-    [] -> []
-    _ -> {
-      mount_engine.register()
-      list.map(bound_mounts, fn(m) {
-        BoundMount(
-          owner_instance_id: m.owner_instance_id,
-          owner_depth: m.owner_depth,
-          mount: m.mount,
-        )
-      })
-    }
-  }
-  Part(
-    class_name: class_name,
-    attrs: attrs,
-    styles: styles,
-    bound_events: evs,
-    bound_mounts: ms,
-  )
-}
-
-/// Direct zero-remap constructor for `Part` (used by `lui/component.enhance_full`).
+/// Package-internal direct zero-remap constructor for `Part` (used by `lui/component.enhance_full`).
+@internal
 pub fn make_part_direct(
   class_name: String,
   attrs: List(Attr),
@@ -522,8 +480,7 @@ pub fn compose_parts(a: Part, b: Part) -> Part {
 /// - Token-list attributes (`class`, `rel`, `aria-controls`, `aria-describedby`,
 ///   `aria-flowto`, `aria-labelledby`, `aria-owns`) merge additively without duplicates.
 /// - Other part attributes, properties, and styles override existing consumer values.
-/// - Part event handlers and mounts attach as `BoundEvent`/`BoundMount` targeting the
-///   headless component owner instance.
+/// - Part event handlers and mounts attach targeting the headless component owner instance.
 pub fn apply_part(node: Node(msg), part: Part) -> Node(msg) {
   case node {
     Element(tag, key, class_name, attrs, styles, events, mounts, children) -> {
@@ -677,13 +634,16 @@ pub fn lazy3(
   )
 }
 
-/// Internal helper to register the tree-shakeable KeepAlive engine.
+/// Package-internal helper to register the tree-shakeable KeepAlive engine.
+@internal
 pub fn register_keep_alive() -> Nil {
   keep_alive_engine.register(fn(raw_policy) {
     let policy: KeepAlivePolicy = ffi.unsafe_coerce(raw_policy)
     case policy {
-      KeepAlways -> None
-      KeepWhen(pred) -> Some(pred)
+      KeepAlways -> keep_alive_engine.KaAlways
+      KeepWhenKey(pred) -> keep_alive_engine.KaWhenKey(pred)
+      KeepWhenChild(component_name, child_key, pred) ->
+        keep_alive_engine.KaWhenChild(component_name, child_key, pred)
     }
   })
 }
@@ -701,11 +661,7 @@ pub fn keep_alive_when(
   child: Node(msg),
 ) -> Node(msg) {
   register_keep_alive()
-  KeepAlive(
-    key: key,
-    policy: KeepWhen(fn(k, _model, _props) { keep(k) }),
-    child: child,
-  )
+  KeepAlive(key: key, policy: KeepWhenKey(keep), child: child)
 }
 
 /// Set reconciliation key on an `Element`.
@@ -1017,6 +973,727 @@ pub fn is_void_tag(tag: String) -> Bool {
     | "track"
     | "wbr" -> True
     _ -> False
+  }
+}
+
+// =============================================================================
+// Package-Internal Zero-Alloc AST Projections & Constructors
+// (Consumed by `lui/internal/kernel`, `lui/internal/runtime`, `lui/html/server`,
+//  `lui/component`, and `lui/testing/scene`.)
+// =============================================================================
+
+@internal
+pub type NodeKind {
+  ElementKind
+  TextKind
+  FragmentKind
+  LazyKind
+  ChildKindNode
+  HeadlessKind
+  SlotKind
+  KeepAliveKind
+  EmptyKind
+}
+
+@internal
+pub fn node_kind(node: Node(msg)) -> NodeKind {
+  case node {
+    Element(..) -> ElementKind
+    Text(_) -> TextKind
+    Fragment(_) -> FragmentKind
+    Lazy(..) -> LazyKind
+    Child(_) -> ChildKindNode
+    Headless(_) -> HeadlessKind
+    SlotOutlet(_) -> SlotKind
+    KeepAlive(..) -> KeepAliveKind
+    Empty -> EmptyKind
+  }
+}
+
+@internal
+pub fn element_tag(node: Node(msg)) -> String {
+  case node {
+    Element(tag: tag, ..) -> tag
+    _ -> ""
+  }
+}
+
+@internal
+pub fn element_key(node: Node(msg)) -> Option(String) {
+  case node {
+    Element(key: key, ..) -> key
+    _ -> None
+  }
+}
+
+@internal
+pub fn element_class(node: Node(msg)) -> String {
+  case node {
+    Element(class_name: class_name, ..) -> class_name
+    _ -> ""
+  }
+}
+
+@internal
+pub fn element_attrs(node: Node(msg)) -> List(Attr) {
+  case node {
+    Element(attrs: attrs, ..) -> attrs
+    _ -> []
+  }
+}
+
+@internal
+pub fn element_styles(node: Node(msg)) -> List(#(String, String)) {
+  case node {
+    Element(styles: styles, ..) -> styles
+    _ -> []
+  }
+}
+
+@internal
+pub fn element_events(node: Node(msg)) -> List(EventHandler(msg)) {
+  case node {
+    Element(events: events, ..) -> events
+    _ -> []
+  }
+}
+
+@internal
+pub fn element_mounts(node: Node(msg)) -> List(MountHook(msg)) {
+  case node {
+    Element(mounts: mounts, ..) -> mounts
+    _ -> []
+  }
+}
+
+@internal
+pub fn element_children(node: Node(msg)) -> List(Node(msg)) {
+  case node {
+    Element(children: children, ..) -> children
+    _ -> []
+  }
+}
+
+@internal
+pub fn text_content(node: Node(msg)) -> String {
+  case node {
+    Text(content) -> content
+    _ -> ""
+  }
+}
+
+@internal
+pub fn fragment_nodes(node: Node(msg)) -> List(Node(msg)) {
+  case node {
+    Fragment(children) -> children
+    _ -> []
+  }
+}
+
+fn empty_node_thunk() -> Node(msg) {
+  Empty
+}
+
+@internal
+pub fn lazy_render(node: Node(msg)) -> fn() -> Node(msg) {
+  case node {
+    Lazy(render: render, ..) -> render
+    _ -> empty_node_thunk
+  }
+}
+
+@internal
+pub fn lazy_key(node: Node(msg)) -> String {
+  case node {
+    Lazy(key: key, ..) -> key
+    _ -> ""
+  }
+}
+
+@internal
+pub fn lazy_arg1(node: Node(msg)) -> Erased {
+  case node {
+    Lazy(arg1: arg1, ..) -> arg1
+    _ -> ffi.unsafe_coerce(Nil)
+  }
+}
+
+@internal
+pub fn lazy_arg2(node: Node(msg)) -> Erased {
+  case node {
+    Lazy(arg2: arg2, ..) -> arg2
+    _ -> ffi.unsafe_coerce(Nil)
+  }
+}
+
+@internal
+pub fn lazy_arg3(node: Node(msg)) -> Erased {
+  case node {
+    Lazy(arg3: arg3, ..) -> arg3
+    _ -> ffi.unsafe_coerce(Nil)
+  }
+}
+
+@internal
+pub fn lazy_arity(node: Node(msg)) -> Int {
+  case node {
+    Lazy(arity: arity, ..) -> arity
+    _ -> 0
+  }
+}
+
+fn empty_headless_render(_parts: Erased) -> Node(msg) {
+  Empty
+}
+
+@internal
+pub fn child_spec(node: Node(msg)) -> ChildSpec(msg) {
+  case node {
+    Child(spec) -> spec
+    _ ->
+      ChildSpec(
+        kind: FeatureChild(""),
+        component_name: "",
+        key: "",
+        props: ffi.unsafe_coerce(Nil),
+        on_emit: None,
+        slots: [],
+        loading_fallback: None,
+        fallback: None,
+        on_failure: None,
+      )
+  }
+}
+
+@internal
+pub fn headless_spec(node: Node(msg)) -> HeadlessSpec(msg) {
+  case node {
+    Headless(spec) -> spec
+    _ ->
+      HeadlessSpec(
+        component: ffi.unsafe_coerce(Nil),
+        component_name: "",
+        key: "",
+        props: ffi.unsafe_coerce(Nil),
+        on_emit: None,
+        render: empty_headless_render,
+        fallback: None,
+        on_failure: None,
+      )
+  }
+}
+
+@internal
+pub fn slot_name(node: Node(msg)) -> String {
+  case node {
+    SlotOutlet(name) -> name
+    _ -> ""
+  }
+}
+
+@internal
+pub fn kept_child(node: Node(msg)) -> Node(msg) {
+  case node {
+    KeepAlive(child: child, ..) -> child
+    _ -> Empty
+  }
+}
+
+@internal
+pub fn keep_alive_key(node: Node(msg)) -> String {
+  case node {
+    KeepAlive(key: key, ..) -> key
+    _ -> ""
+  }
+}
+
+@internal
+pub fn keep_alive_policy(node: Node(msg)) -> KeepAlivePolicy {
+  case node {
+    KeepAlive(policy: policy, ..) -> policy
+    _ -> KeepAlways
+  }
+}
+
+@internal
+pub type ChildKindTag {
+  NormalChildTag
+  LazyChildTag
+  FeatureChildTag
+  ProvidedSyncFeatureTag
+  ProvidedLazyFeatureTag
+}
+
+@internal
+pub fn child_kind_tag(spec: ChildSpec(msg)) -> ChildKindTag {
+  case spec.kind {
+    NormalChild(_) -> NormalChildTag
+    LazyChild(_) -> LazyChildTag
+    FeatureChild(_) -> FeatureChildTag
+    ProvidedSyncFeature(_, _) -> ProvidedSyncFeatureTag
+    ProvidedLazyFeature(_, _) -> ProvidedLazyFeatureTag
+  }
+}
+
+@internal
+pub fn child_kind_payload(spec: ChildSpec(msg)) -> Erased {
+  case spec.kind {
+    NormalChild(comp) -> comp
+    LazyChild(handle) -> handle
+    ProvidedSyncFeature(_, comp) -> comp
+    ProvidedLazyFeature(_, handle) -> handle
+    FeatureChild(_) -> ffi.unsafe_coerce(Nil)
+  }
+}
+
+@internal
+pub fn child_kind_feature_id(spec: ChildSpec(msg)) -> String {
+  case spec.kind {
+    FeatureChild(id) -> id
+    _ -> ""
+  }
+}
+
+@internal
+pub fn child_kind_token(spec: ChildSpec(msg)) -> Int {
+  case spec.kind {
+    ProvidedSyncFeature(token, _) -> token
+    ProvidedLazyFeature(token, _) -> token
+    _ -> 0
+  }
+}
+
+@internal
+pub fn child_name(spec: ChildSpec(msg)) -> String {
+  spec.component_name
+}
+
+@internal
+pub fn child_key(spec: ChildSpec(msg)) -> String {
+  spec.key
+}
+
+@internal
+pub fn child_props(spec: ChildSpec(msg)) -> Erased {
+  spec.props
+}
+
+@internal
+pub fn child_on_emit(
+  spec: ChildSpec(msg),
+) -> Option(fn(Erased) -> Option(msg)) {
+  spec.on_emit
+}
+
+@internal
+pub fn child_slots(spec: ChildSpec(msg)) -> List(#(String, Node(msg))) {
+  spec.slots
+}
+
+@internal
+pub fn child_loading_fallback(
+  spec: ChildSpec(msg),
+) -> Option(fn() -> Node(msg)) {
+  spec.loading_fallback
+}
+
+@internal
+pub fn child_fallback(spec: ChildSpec(msg)) -> Option(fn(String) -> Node(msg)) {
+  spec.fallback
+}
+
+@internal
+pub fn child_on_failure(
+  spec: ChildSpec(msg),
+) -> Option(fn(String) -> Option(msg)) {
+  spec.on_failure
+}
+
+@internal
+pub fn headless_name(spec: HeadlessSpec(msg)) -> String {
+  spec.component_name
+}
+
+@internal
+pub fn headless_key(spec: HeadlessSpec(msg)) -> String {
+  spec.key
+}
+
+@internal
+pub fn headless_component(spec: HeadlessSpec(msg)) -> Erased {
+  spec.component
+}
+
+@internal
+pub fn headless_props(spec: HeadlessSpec(msg)) -> Erased {
+  spec.props
+}
+
+@internal
+pub fn headless_on_emit(
+  spec: HeadlessSpec(msg),
+) -> Option(fn(Erased) -> Option(msg)) {
+  spec.on_emit
+}
+
+@internal
+pub fn headless_render(spec: HeadlessSpec(msg)) -> fn(Erased) -> Node(msg) {
+  spec.render
+}
+
+@internal
+pub fn headless_fallback(
+  spec: HeadlessSpec(msg),
+) -> Option(fn(String) -> Node(msg)) {
+  spec.fallback
+}
+
+@internal
+pub fn headless_on_failure(
+  spec: HeadlessSpec(msg),
+) -> Option(fn(String) -> Option(msg)) {
+  spec.on_failure
+}
+
+// --- Package-Internal Child / Headless / KeepAlive Node Constructors ---
+
+@internal
+pub fn normal_child_node(
+  comp: Erased,
+  name: String,
+  key: String,
+  props: Erased,
+  on_emit: Option(fn(Erased) -> Option(msg)),
+  slots: List(#(String, Node(msg))),
+  fallback: Option(fn(String) -> Node(msg)),
+  on_failure: Option(fn(String) -> Option(msg)),
+) -> Node(msg) {
+  Child(ChildSpec(
+    kind: NormalChild(comp),
+    component_name: name,
+    key: key,
+    props: props,
+    on_emit: on_emit,
+    slots: slots,
+    loading_fallback: None,
+    fallback: fallback,
+    on_failure: on_failure,
+  ))
+}
+
+@internal
+pub fn lazy_child_node(
+  handle: Erased,
+  name: String,
+  key: String,
+  props: Erased,
+  on_emit: Option(fn(Erased) -> Option(msg)),
+  slots: List(#(String, Node(msg))),
+  loading_fallback: Option(fn() -> Node(msg)),
+  fallback: Option(fn(String) -> Node(msg)),
+  on_failure: Option(fn(String) -> Option(msg)),
+) -> Node(msg) {
+  Child(ChildSpec(
+    kind: LazyChild(handle),
+    component_name: name,
+    key: key,
+    props: props,
+    on_emit: on_emit,
+    slots: slots,
+    loading_fallback: loading_fallback,
+    fallback: fallback,
+    on_failure: on_failure,
+  ))
+}
+
+@internal
+pub fn feature_child_node(
+  feature_id: String,
+  name: String,
+  key: String,
+  props: Erased,
+  on_emit: Option(fn(Erased) -> Option(msg)),
+  slots: List(#(String, Node(msg))),
+  loading_fallback: Option(fn() -> Node(msg)),
+  fallback: Option(fn(String) -> Node(msg)),
+  on_failure: Option(fn(String) -> Option(msg)),
+) -> Node(msg) {
+  Child(ChildSpec(
+    kind: FeatureChild(feature_id),
+    component_name: name,
+    key: key,
+    props: props,
+    on_emit: on_emit,
+    slots: slots,
+    loading_fallback: loading_fallback,
+    fallback: fallback,
+    on_failure: on_failure,
+  ))
+}
+
+@internal
+pub fn provided_sync_child_node(
+  token: Int,
+  comp: Erased,
+  name: String,
+  key: String,
+  props: Erased,
+  on_emit: Option(fn(Erased) -> Option(msg)),
+  slots: List(#(String, Node(msg))),
+  loading_fallback: Option(fn() -> Node(msg)),
+  fallback: Option(fn(String) -> Node(msg)),
+  on_failure: Option(fn(String) -> Option(msg)),
+) -> Node(msg) {
+  Child(ChildSpec(
+    kind: ProvidedSyncFeature(token, comp),
+    component_name: name,
+    key: key,
+    props: props,
+    on_emit: on_emit,
+    slots: slots,
+    loading_fallback: loading_fallback,
+    fallback: fallback,
+    on_failure: on_failure,
+  ))
+}
+
+@internal
+pub fn provided_lazy_child_node(
+  token: Int,
+  handle: Erased,
+  name: String,
+  key: String,
+  props: Erased,
+  on_emit: Option(fn(Erased) -> Option(msg)),
+  slots: List(#(String, Node(msg))),
+  loading_fallback: Option(fn() -> Node(msg)),
+  fallback: Option(fn(String) -> Node(msg)),
+  on_failure: Option(fn(String) -> Option(msg)),
+) -> Node(msg) {
+  Child(ChildSpec(
+    kind: ProvidedLazyFeature(token, handle),
+    component_name: name,
+    key: key,
+    props: props,
+    on_emit: on_emit,
+    slots: slots,
+    loading_fallback: loading_fallback,
+    fallback: fallback,
+    on_failure: on_failure,
+  ))
+}
+
+@internal
+pub fn headless_node(
+  comp: Erased,
+  name: String,
+  key: String,
+  props: Erased,
+  on_emit: Option(fn(Erased) -> Option(msg)),
+  render: fn(Erased) -> Node(msg),
+  fallback: Option(fn(String) -> Node(msg)),
+  on_failure: Option(fn(String) -> Option(msg)),
+) -> Node(msg) {
+  Headless(HeadlessSpec(
+    component: comp,
+    component_name: name,
+    key: key,
+    props: props,
+    on_emit: on_emit,
+    render: render,
+    fallback: fallback,
+    on_failure: on_failure,
+  ))
+}
+
+@internal
+pub fn keep_alive_child_node(
+  key: String,
+  component_name: String,
+  child_key: String,
+  predicate: fn(Erased, Erased) -> Bool,
+  child: Node(msg),
+) -> Node(msg) {
+  register_keep_alive()
+  KeepAlive(
+    key: key,
+    policy: KeepWhenChild(component_name, child_key, predicate),
+    child: child,
+  )
+}
+
+// --- Package-Internal EventHandler & MountHook Projections ---
+
+@internal
+pub type EventHandlerKind {
+  DynamicEventKind
+  StaticEventKind
+  BoundEventKind
+}
+
+@internal
+pub fn event_handler_kind(handler: EventHandler(msg)) -> EventHandlerKind {
+  case handler {
+    EventHandler(..) -> DynamicEventKind
+    StaticHandler(..) -> StaticEventKind
+    BoundEvent(..) -> BoundEventKind
+  }
+}
+
+@internal
+pub fn event_name(handler: EventHandler(msg)) -> String {
+  case handler {
+    EventHandler(event: name, ..) -> name
+    StaticHandler(event: name, ..) -> name
+    BoundEvent(event: name, ..) -> name
+  }
+}
+
+@internal
+pub fn event_options(handler: EventHandler(msg)) -> EventOptions {
+  case handler {
+    EventHandler(options: opts, ..) -> opts
+    StaticHandler(options: opts, ..) -> opts
+    BoundEvent(options: opts, ..) -> opts
+  }
+}
+
+@internal
+pub fn scene_message(
+  handler: EventHandler(msg),
+  payload: EventPayload,
+) -> Option(msg) {
+  case handler {
+    EventHandler(_, _, f) -> f(payload)
+    StaticHandler(_, _, m) -> Some(m)
+    BoundEvent(..) -> None
+  }
+}
+
+fn ignore_event_payload(_payload: EventPayload) -> Option(Erased) {
+  None
+}
+
+@internal
+pub fn event_static_erased(handler: EventHandler(msg)) -> Erased {
+  case handler {
+    StaticHandler(_, _, m) -> ffi.unsafe_coerce(m)
+    _ -> ffi.unsafe_coerce(Nil)
+  }
+}
+
+@internal
+pub fn event_dynamic_erased(
+  handler: EventHandler(msg),
+) -> fn(EventPayload) -> Option(Erased) {
+  case handler {
+    EventHandler(_, _, f) -> ffi.unsafe_coerce(f)
+    _ -> ignore_event_payload
+  }
+}
+
+@internal
+pub fn event_bound_owner_id(handler: EventHandler(msg)) -> Int {
+  case handler {
+    BoundEvent(owner_instance_id: id, ..) -> id
+    _ -> 0
+  }
+}
+
+@internal
+pub fn event_bound_depth(handler: EventHandler(msg)) -> Int {
+  case handler {
+    BoundEvent(owner_depth: depth, ..) -> depth
+    _ -> 0
+  }
+}
+
+@internal
+pub fn event_bound_dispatch(
+  handler: EventHandler(msg),
+) -> fn(EventPayload) -> Option(Erased) {
+  case handler {
+    BoundEvent(dispatch_erased: dispatch, ..) -> dispatch
+    _ -> ignore_event_payload
+  }
+}
+
+@internal
+pub fn bind_event_handler(
+  handler: EventHandler(msg),
+  owner_id: Int,
+  owner_depth: Int,
+) -> EventHandler(Erased) {
+  case handler {
+    EventHandler(name, options, f) ->
+      BoundEvent(
+        event: name,
+        options: options,
+        owner_instance_id: owner_id,
+        owner_depth: owner_depth,
+        dispatch_erased: fn(payload) {
+          option.map(f(payload), ffi.unsafe_coerce)
+        },
+      )
+    StaticHandler(name, options, message) ->
+      BoundEvent(
+        event: name,
+        options: options,
+        owner_instance_id: owner_id,
+        owner_depth: owner_depth,
+        dispatch_erased: ffi.make_static_bound_dispatch(ffi.unsafe_coerce(
+          message,
+        )),
+      )
+    BoundEvent(name, options, existing_owner_id, existing_depth, dispatch) ->
+      BoundEvent(
+        event: name,
+        options: options,
+        owner_instance_id: existing_owner_id,
+        owner_depth: existing_depth,
+        dispatch_erased: dispatch,
+      )
+  }
+}
+
+@internal
+pub fn make_bound_mount(
+  owner_id: Int,
+  owner_depth: Int,
+  m: Mount(Erased),
+) -> MountHook(Erased) {
+  BoundMount(owner_instance_id: owner_id, owner_depth: owner_depth, mount: m)
+}
+
+@internal
+pub fn mount_hook_is_own(hook: MountHook(msg)) -> Bool {
+  case hook {
+    OwnMount(_) -> True
+    BoundMount(..) -> False
+  }
+}
+
+@internal
+pub fn mount_hook_owner_id(hook: MountHook(msg)) -> Int {
+  case hook {
+    OwnMount(_) -> 0
+    BoundMount(owner_instance_id: id, ..) -> id
+  }
+}
+
+@internal
+pub fn mount_hook_owner_depth(hook: MountHook(msg)) -> Int {
+  case hook {
+    OwnMount(_) -> 0
+    BoundMount(owner_depth: depth, ..) -> depth
+  }
+}
+
+@internal
+pub fn mount_hook_mount(hook: MountHook(msg)) -> Mount(Erased) {
+  case hook {
+    OwnMount(m) -> ffi.unsafe_coerce(m)
+    BoundMount(mount: m, ..) -> m
   }
 }
 

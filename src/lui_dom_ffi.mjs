@@ -36,8 +36,8 @@ import {
   PropValue$isFloatProp,
   PropValue$FloatProp$0,
   PropValue$isModalProp,
-  PropValue$isErasedProp,
-  PropValue$ErasedProp$0,
+  PropValue$isDynamicProp,
+  PropValue$DynamicProp$0,
   Attr$isAttribute,
   Attr$Attribute$name,
   Attr$Attribute$value,
@@ -108,6 +108,9 @@ import {
   url_attribute_js,
   is_blocked_url,
   ascii_lower,
+  is_direct_event,
+  is_controlled_prop,
+  allow_head_link_attr,
 } from "./lui_ffi.mjs";
 
 const HTML_NS = "http://www.w3.org/1999/xhtml";
@@ -118,31 +121,6 @@ const MODAL_SENTINEL = /*#__PURE__*/ Symbol("lui.modal");
 const EV_MODE_MAP = 0;
 const EV_MODE_RECORD = 1;
 const EV_MODE_LIVE = 2;
-
-const CONTROLLED_PROPS = /*#__PURE__*/ new Set([
-  "value",
-  "checked",
-  "selected",
-  "open",
-  "popoverOpen",
-]);
-
-// Non-bubbling / element-local events attached directly on the target element
-// and cleaned up automatically when the element or handler is removed.
-const NON_BUBBLING_EVENTS = /*#__PURE__*/ new Set([
-  "focus",
-  "blur",
-  "scroll",
-  "load",
-  "error",
-  "mouseenter",
-  "mouseleave",
-  "pointerenter",
-  "pointerleave",
-  "toggle",
-  "close",
-  "cancel",
-]);
 
 const POINTER_EVENTS = /*#__PURE__*/ new Set([
   "click",
@@ -211,7 +189,7 @@ function unwrapPropValue(propValue) {
   if (PropValue$isIntProp(propValue)) return PropValue$IntProp$0(propValue);
   if (PropValue$isFloatProp(propValue)) return PropValue$FloatProp$0(propValue);
   if (PropValue$isModalProp(propValue)) return MODAL_SENTINEL;
-  if (PropValue$isErasedProp(propValue)) return PropValue$ErasedProp$0(propValue);
+  if (PropValue$isDynamicProp(propValue)) return PropValue$DynamicProp$0(propValue);
   return propValue;
 }
 
@@ -2144,20 +2122,15 @@ function applyDocumentHeadImpl(head, adoptExistingSsrClasses) {
     const nextAttrNames = new Set(["rel", "href", "data-eui"]);
     for (let j = 0; j < attrs.length; j++) {
       const [k, v] = attrs[j];
-      const lowerK = k.toLowerCase();
-      if (lowerK === "rel" || lowerK === "href" || lowerK === "data-eui") {
-        continue;
-      }
-      if (!valid_attribute_name_js(false, k)) continue;
-      if (url_attribute_js(false, k) && is_blocked_url(v)) continue;
-      nextAttrNames.add(lowerK);
+      if (!allow_head_link_attr(k, v)) continue;
+      nextAttrNames.add(ascii_lower(k));
       el.setAttribute(k, v);
     }
     if (el.attributes) {
       const existingNames = [];
       for (let j = 0; j < el.attributes.length; j++) {
         const attrName = el.attributes[j].name;
-        if (!nextAttrNames.has(attrName.toLowerCase())) {
+        if (!nextAttrNames.has(ascii_lower(attrName))) {
           existingNames.push(attrName);
         }
       }
@@ -2253,7 +2226,7 @@ export function host_set_prop(state, node, name, propValue) {
     return undefined;
   }
 
-  if (CONTROLLED_PROPS.has(name)) {
+  if (is_controlled_prop(name)) {
     ensureControlledListeners(state);
     if (!node.__lui_ctrl) {
       node.__lui_ctrl = new Map();
@@ -2364,7 +2337,7 @@ export function host_set_event(state, node, evType, options, handler) {
     node.__lui_ev_owner = state;
   }
   evStore[evType] = { options, handler };
-  if (NON_BUBBLING_EVENTS.has(evType)) {
+  if (is_direct_event(evType)) {
     attachDirectListener(state, node, evType);
   } else if (!state.listening.has(evType)) {
     ensureDelegated(state, evType);
@@ -2379,7 +2352,7 @@ export function host_remove_event(state, node, evType) {
       delete evStore[evType];
     }
   }
-  if (NON_BUBBLING_EVENTS.has(evType)) {
+  if (is_direct_event(evType)) {
     detachDirectListener(state, node, evType);
   }
   return undefined;
@@ -2436,7 +2409,7 @@ function reconcileEventListeners(state, node, names) {
   let directNeeded = null;
   while (List$isNonEmpty(cur)) {
     const evType = List$NonEmpty$first(cur);
-    if (NON_BUBBLING_EVENTS.has(evType)) {
+    if (is_direct_event(evType)) {
       if (directNeeded === null) directNeeded = new Set();
       directNeeded.add(evType);
       attachDirectListener(state, node, evType);

@@ -1,13 +1,11 @@
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import lui/component.{type Component, type Part}
 import lui/mount.{type Mount}
 import lui/view.{
-  type EventOptions, type EventPayload, type Node, type PropValue, BoolProp,
-  CheckedPayload, EventHandler, EventOptions, InputPayload, ModalProp,
-  PreventOnHandled, SlotOutlet, StaticHandler, StringProp, TogglePayload,
-  ValuePayload,
+  type EventOptions, type EventPayload, type Node, type Part, type PropValue,
+  BoolProp, CheckedPayload, EventOptions, InputPayload, ModalProp,
+  PreventOnHandled, StringProp, TogglePayload, ValuePayload,
 }
 
 // =============================================================================
@@ -70,19 +68,9 @@ pub fn keep_alive_forever(key: String, child: Node(msg)) -> Node(msg) {
   view.keep_alive(key, child)
 }
 
-/// Park a child component conditionally while `predicate(key, model, props)` returns `True`.
-pub fn keep_alive_when(
-  key: String,
-  comp: Component(props, model, msg, event),
-  predicate: fn(String, model, props) -> Bool,
-  child: Node(parent_msg),
-) -> Node(parent_msg) {
-  component.keep_alive_when(key, comp, predicate, child)
-}
-
 /// Render a named slot insertion point (`SlotOutlet`).
 pub fn slot(name: String) -> Node(msg) {
-  SlotOutlet(name: name)
+  view.slot(name)
 }
 
 /// Create an element with an arbitrary HTML, SVG, or custom-element tag name.
@@ -785,6 +773,19 @@ pub fn attr_opt(
   }
 }
 
+/// Set an HTML/SVG attribute only when `enabled` is `True`.
+pub fn attr_if(
+  node: Node(msg),
+  name: String,
+  value: String,
+  enabled: Bool,
+) -> Node(msg) {
+  case enabled {
+    True -> view.with_attr(node, name, value)
+    False -> node
+  }
+}
+
 /// Set a boolean presence attribute (`""` when `True`, omitted when `False`).
 pub fn bool_attr(node: Node(msg), name: String, enabled: Bool) -> Node(msg) {
   view.with_bool_attr(node, name, enabled)
@@ -818,6 +819,25 @@ pub fn role(node: Node(msg), r: String) -> Node(msg) {
 /// Set an `aria-<name>` attribute.
 pub fn aria(node: Node(msg), name: String, value: String) -> Node(msg) {
   view.with_attr(node, "aria-" <> name, value)
+}
+
+/// Set `aria-expanded` to `"true"` or `"false"` (never omitted on `False`).
+pub fn aria_expanded(node: Node(msg), expanded: Bool) -> Node(msg) {
+  let value = case expanded {
+    True -> "true"
+    False -> "false"
+  }
+  view.with_attr(node, "aria-expanded", value)
+}
+
+/// Set the `aria-controls` attribute.
+pub fn aria_controls(node: Node(msg), id: String) -> Node(msg) {
+  view.with_attr(node, "aria-controls", id)
+}
+
+/// Set the `aria-current` attribute.
+pub fn aria_current(node: Node(msg), value: String) -> Node(msg) {
+  view.with_attr(node, "aria-current", value)
 }
 
 pub fn disabled(node: Node(msg), is_disabled: Bool) -> Node(msg) {
@@ -982,11 +1002,7 @@ pub fn popover(node: Node(msg), mode: String, is_open: Bool) -> Node(msg) {
 pub fn on_click(node: Node(msg), msg: msg) -> Node(msg) {
   view.with_event(
     node,
-    StaticHandler(
-      event: "click",
-      options: view.default_event_options(),
-      message: msg,
-    ),
+    view.static_handler("click", view.default_event_options(), msg),
   )
 }
 
@@ -995,25 +1011,14 @@ pub fn on_click_with(
   node: Node(msg),
   handler: fn(EventPayload) -> Option(msg),
 ) -> Node(msg) {
-  view.with_event(
-    node,
-    EventHandler(
-      event: "click",
-      options: view.default_event_options(),
-      handler: handler,
-    ),
-  )
+  view.with_event(node, view.on("click", view.default_event_options(), handler))
 }
 
 /// Fast-path static `dblclick` handler.
 pub fn on_dblclick(node: Node(msg), msg: msg) -> Node(msg) {
   view.with_event(
     node,
-    StaticHandler(
-      event: "dblclick",
-      options: view.default_event_options(),
-      message: msg,
-    ),
+    view.static_handler("dblclick", view.default_event_options(), msg),
   )
 }
 
@@ -1021,18 +1026,14 @@ pub fn on_dblclick(node: Node(msg), msg: msg) -> Node(msg) {
 pub fn on_input(node: Node(msg), handler: fn(String) -> msg) -> Node(msg) {
   view.with_event(
     node,
-    EventHandler(
-      event: "input",
-      options: view.default_event_options(),
-      handler: fn(payload) {
-        case payload {
-          InputPayload(val, ..) -> Some(handler(val))
-          ValuePayload(val) -> Some(handler(val))
-          CheckedPayload(_, val) -> Some(handler(val))
-          _ -> None
-        }
-      },
-    ),
+    view.on("input", view.default_event_options(), fn(payload) {
+      case payload {
+        InputPayload(val, ..) -> Some(handler(val))
+        ValuePayload(val) -> Some(handler(val))
+        CheckedPayload(_, val) -> Some(handler(val))
+        _ -> None
+      }
+    }),
   )
 }
 
@@ -1041,32 +1042,21 @@ pub fn on_input_opt(
   node: Node(msg),
   handler: fn(EventPayload) -> Option(msg),
 ) -> Node(msg) {
-  view.with_event(
-    node,
-    EventHandler(
-      event: "input",
-      options: view.default_event_options(),
-      handler: handler,
-    ),
-  )
+  view.with_event(node, view.on("input", view.default_event_options(), handler))
 }
 
 /// `change` handler delivering the element's string `value`.
 pub fn on_change(node: Node(msg), handler: fn(String) -> msg) -> Node(msg) {
   view.with_event(
     node,
-    EventHandler(
-      event: "change",
-      options: view.default_event_options(),
-      handler: fn(payload) {
-        case payload {
-          ValuePayload(val) -> Some(handler(val))
-          CheckedPayload(_, val) -> Some(handler(val))
-          InputPayload(val, ..) -> Some(handler(val))
-          _ -> None
-        }
-      },
-    ),
+    view.on("change", view.default_event_options(), fn(payload) {
+      case payload {
+        ValuePayload(val) -> Some(handler(val))
+        CheckedPayload(_, val) -> Some(handler(val))
+        InputPayload(val, ..) -> Some(handler(val))
+        _ -> None
+      }
+    }),
   )
 }
 
@@ -1074,16 +1064,12 @@ pub fn on_change(node: Node(msg), handler: fn(String) -> msg) -> Node(msg) {
 pub fn on_checked(node: Node(msg), handler: fn(Bool) -> msg) -> Node(msg) {
   view.with_event(
     node,
-    EventHandler(
-      event: "change",
-      options: view.default_event_options(),
-      handler: fn(payload) {
-        case payload {
-          CheckedPayload(is_checked, _) -> Some(handler(is_checked))
-          _ -> None
-        }
-      },
-    ),
+    view.on("change", view.default_event_options(), fn(payload) {
+      case payload {
+        CheckedPayload(is_checked, _) -> Some(handler(is_checked))
+        _ -> None
+      }
+    }),
   )
 }
 
@@ -1094,10 +1080,7 @@ pub fn on_submit(node: Node(msg), msg: msg) -> Node(msg) {
       ..view.default_event_options(),
       prevent_default: PreventOnHandled,
     )
-  view.with_event(
-    node,
-    StaticHandler(event: "submit", options: opts, message: msg),
-  )
+  view.with_event(node, view.static_handler("submit", opts, msg))
 }
 
 /// Form `submit` handler receiving `SubmitPayload` (automatically prevents default when handled).
@@ -1110,10 +1093,7 @@ pub fn on_submit_with(
       ..view.default_event_options(),
       prevent_default: PreventOnHandled,
     )
-  view.with_event(
-    node,
-    EventHandler(event: "submit", options: opts, handler: handler),
-  )
+  view.with_event(node, view.on("submit", opts, handler))
 }
 
 /// `keydown` handler receiving `KeyPayload`. Return `None` to ignore unhandled keys.
@@ -1123,11 +1103,7 @@ pub fn on_keydown(
 ) -> Node(msg) {
   view.with_event(
     node,
-    EventHandler(
-      event: "keydown",
-      options: view.default_event_options(),
-      handler: handler,
-    ),
+    view.on("keydown", view.default_event_options(), handler),
   )
 }
 
@@ -1136,25 +1112,14 @@ pub fn on_keyup(
   node: Node(msg),
   handler: fn(EventPayload) -> Option(msg),
 ) -> Node(msg) {
-  view.with_event(
-    node,
-    EventHandler(
-      event: "keyup",
-      options: view.default_event_options(),
-      handler: handler,
-    ),
-  )
+  view.with_event(node, view.on("keyup", view.default_event_options(), handler))
 }
 
 /// Non-bubbling `focus` handler dispatching a static message.
 pub fn on_focus(node: Node(msg), msg: msg) -> Node(msg) {
   view.with_event(
     node,
-    StaticHandler(
-      event: "focus",
-      options: view.default_event_options(),
-      message: msg,
-    ),
+    view.static_handler("focus", view.default_event_options(), msg),
   )
 }
 
@@ -1163,25 +1128,14 @@ pub fn on_focus_with(
   node: Node(msg),
   handler: fn(EventPayload) -> Option(msg),
 ) -> Node(msg) {
-  view.with_event(
-    node,
-    EventHandler(
-      event: "focus",
-      options: view.default_event_options(),
-      handler: handler,
-    ),
-  )
+  view.with_event(node, view.on("focus", view.default_event_options(), handler))
 }
 
 /// Non-bubbling `blur` handler dispatching a static message.
 pub fn on_blur(node: Node(msg), msg: msg) -> Node(msg) {
   view.with_event(
     node,
-    StaticHandler(
-      event: "blur",
-      options: view.default_event_options(),
-      message: msg,
-    ),
+    view.static_handler("blur", view.default_event_options(), msg),
   )
 }
 
@@ -1190,14 +1144,7 @@ pub fn on_blur_with(
   node: Node(msg),
   handler: fn(EventPayload) -> Option(msg),
 ) -> Node(msg) {
-  view.with_event(
-    node,
-    EventHandler(
-      event: "blur",
-      options: view.default_event_options(),
-      handler: handler,
-    ),
-  )
+  view.with_event(node, view.on("blur", view.default_event_options(), handler))
 }
 
 /// `pointerdown` handler receiving `PointerPayload`.
@@ -1207,11 +1154,7 @@ pub fn on_pointerdown(
 ) -> Node(msg) {
   view.with_event(
     node,
-    EventHandler(
-      event: "pointerdown",
-      options: view.default_event_options(),
-      handler: handler,
-    ),
+    view.on("pointerdown", view.default_event_options(), handler),
   )
 }
 
@@ -1222,11 +1165,7 @@ pub fn on_pointermove(
 ) -> Node(msg) {
   view.with_event(
     node,
-    EventHandler(
-      event: "pointermove",
-      options: view.default_event_options(),
-      handler: handler,
-    ),
+    view.on("pointermove", view.default_event_options(), handler),
   )
 }
 
@@ -1237,11 +1176,7 @@ pub fn on_pointerup(
 ) -> Node(msg) {
   view.with_event(
     node,
-    EventHandler(
-      event: "pointerup",
-      options: view.default_event_options(),
-      handler: handler,
-    ),
+    view.on("pointerup", view.default_event_options(), handler),
   )
 }
 
@@ -1252,11 +1187,7 @@ pub fn on_scroll(
 ) -> Node(msg) {
   view.with_event(
     node,
-    EventHandler(
-      event: "scroll",
-      options: view.default_event_options(),
-      handler: handler,
-    ),
+    view.on("scroll", view.default_event_options(), handler),
   )
 }
 
@@ -1264,16 +1195,12 @@ pub fn on_scroll(
 pub fn on_toggle(node: Node(msg), handler: fn(Bool) -> msg) -> Node(msg) {
   view.with_event(
     node,
-    EventHandler(
-      event: "toggle",
-      options: view.default_event_options(),
-      handler: fn(payload) {
-        case payload {
-          TogglePayload(is_open, ..) -> Some(handler(is_open))
-          _ -> None
-        }
-      },
-    ),
+    view.on("toggle", view.default_event_options(), fn(payload) {
+      case payload {
+        TogglePayload(is_open, ..) -> Some(handler(is_open))
+        _ -> None
+      }
+    }),
   )
 }
 
@@ -1284,10 +1211,7 @@ pub fn on(
   opts: EventOptions,
   handler: fn(EventPayload) -> Option(msg),
 ) -> Node(msg) {
-  view.with_event(
-    node,
-    EventHandler(event: event, options: opts, handler: handler),
-  )
+  view.with_event(node, view.on(event, opts, handler))
 }
 
 /// Mark an element draggable with declarative `dataTransfer` payload and `effectAllowed`.
@@ -1304,9 +1228,7 @@ pub fn draggable(
     )
   node
   |> view.with_attr("draggable", "true")
-  |> view.with_event(
-    EventHandler(event: "dragstart", options: opts, handler: fn(_) { None }),
-  )
+  |> view.with_event(view.on("dragstart", opts, fn(_) { None }))
 }
 
 /// Mark an element as a drop target accepting matching MIME types with `dropEffect`.
@@ -1322,12 +1244,8 @@ pub fn drop_target(
       drop_effect: drop_effect,
     )
   node
-  |> view.with_event(
-    EventHandler(event: "dragover", options: opts, handler: fn(_) { None }),
-  )
-  |> view.with_event(
-    EventHandler(event: "dragenter", options: opts, handler: fn(_) { None }),
-  )
+  |> view.with_event(view.on("dragover", opts, fn(_) { None }))
+  |> view.with_event(view.on("dragenter", opts, fn(_) { None }))
 }
 
 /// Attach a keyed host-node `Mount` lifecycle hook to an element.

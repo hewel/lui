@@ -946,3 +946,7 @@ export function history_current_pathname() {
 export function throw_null_proto() {
   throw Object.create(null);
 }
+
+export function throw_error(message) {
+  throw new Error(message);
+}

@@ -1,12 +1,14 @@
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import lui/codec
 import lui/component.{type Component}
 import lui/head.{type ResolvedHead}
+import lui/html/hydrate.{type HydrateOptions}
 import lui/internal/ffi.{type Ref}
 import lui/internal/runtime
 import lui/renderer.{
-  type LogEntry, type MountOptions, type MountedRoot, type PendingCommandInfo,
-  type TreeSnapshot,
+  type HydrationHost, type LogEntry, type MountOptions, type MountedRoot,
+  type PendingCommandInfo, type TreeSnapshot,
 }
 import lui/testing/test_host.{type FireResult, type TestNode, type TestTree}
 import lui/view.{type EventPayload, EmptyPayload, InputPayload, SubmitPayload}
@@ -21,7 +23,7 @@ pub opaque type Play(props, model, msg, event) {
   )
 }
 
-// --- Mounting & Lifecycle ---
+// --- Mounting, Hydration & Lifecycle ---
 
 /// Mount `comp` with `props` onto a fresh in-memory `TestHost` using default
 /// `MountOptions`, and synchronously flush initial renders.
@@ -41,6 +43,55 @@ pub fn mount_with(
 ) -> Play(props, model, msg, event) {
   let #(host, tree) = test_host.make_test_host()
   let mounted = runtime.mount_root_logged(host, tree.root, comp, props, opts)
+  renderer.flush_sync(mounted)
+  Play(mounted: mounted, tree: tree, last_fire: ffi.new_ref(None))
+}
+
+/// Mount `comp` with `props`, custom `MountOptions`, and a custom flush
+/// `schedule` override for deterministic flush-coalescing tests without eagerly
+/// draining scheduled follow-up work.
+pub fn mount_with_schedule(
+  comp: Component(props, model, msg, event),
+  props: props,
+  opts: MountOptions,
+  schedule: fn(fn() -> Nil) -> Nil,
+) -> Play(props, model, msg, event) {
+  let #(host, tree) = test_host.make_test_host_with_schedule(schedule)
+  let mounted = runtime.mount_root_logged(host, tree.root, comp, props, opts)
+  Play(mounted: mounted, tree: tree, last_fire: ffi.new_ref(None))
+}
+
+/// Mount `comp` with `props` using default `MountOptions`, pass the live `Play`
+/// driver to `run`, and guarantee idempotent disposal even if `run` throws.
+pub fn with_mounted(
+  comp: Component(props, model, msg, event),
+  props: props,
+  run: fn(Play(props, model, msg, event)) -> a,
+) -> a {
+  with_mounted_options(comp, props, renderer.default_mount_options(), run)
+}
+
+/// Mount `comp` with `props` and custom `MountOptions`, pass the live `Play`
+/// driver to `run`, and guarantee idempotent disposal even if `run` throws.
+pub fn with_mounted_options(
+  comp: Component(props, model, msg, event),
+  props: props,
+  opts: MountOptions,
+  run: fn(Play(props, model, msg, event)) -> a,
+) -> a {
+  let p = mount_with(comp, props, opts)
+  ffi.try_finally(fn() { run(p) }, fn() { dispose(p) })
+}
+
+/// Hydrate `comp` onto a caller-seeded `TestTree` via a `HydrationHost(TestNode)`.
+pub fn hydrate(
+  host: HydrationHost(TestNode),
+  tree: TestTree,
+  comp: Component(props, model, msg, event),
+  props: props,
+  opts: HydrateOptions,
+) -> Play(props, model, msg, event) {
+  let mounted = hydrate.hydrate_on_host(host, tree.root, comp, props, opts)
   renderer.flush_sync(mounted)
   Play(mounted: mounted, tree: tree, last_fire: ffi.new_ref(None))
 }
@@ -279,6 +330,11 @@ pub fn commits(p: Play(props, model, msg, event)) -> Int {
   test_host.commits(p.tree)
 }
 
+/// Return `True` once hydration adoption has completed on the mounted root.
+pub fn is_adopted(p: Play(props, model, msg, event)) -> Bool {
+  renderer.is_adopted(p.mounted)
+}
+
 /// Inspect the current model of the mounted root component.
 pub fn model(p: Play(props, model, msg, event)) -> model {
   ffi.unsafe_coerce(runtime.get_root_model(p.mounted))
@@ -304,7 +360,7 @@ pub fn pending_commands(
 
 /// Capture a serializable `TreeSnapshot` of the live mounted tree.
 pub fn snapshot(p: Play(props, model, msg, event)) -> TreeSnapshot {
-  runtime.snapshot_tree(p.mounted)
+  runtime.snapshot_tree(p.mounted, fn(c, v) { codec.to_json(c, v) })
 }
 
 /// Return the underlying `MountedRoot(msg)` handle.

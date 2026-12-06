@@ -1,15 +1,18 @@
 import gleam/dict.{type Dict}
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import lui/command.{type Command}
 import lui/component.{
-  type Component, type HeadlessComponent, type Logic, type ReadSpec,
-  type SharedKey, type UpdateContext,
+  type Component, type HeadlessComponent, type Logic, type LogicData,
+  type ReadSpec, type UpdateContext,
 }
 import lui/head.{type HeadEntry, type ResolvedHead}
 import lui/internal/ffi.{type Erased}
-import lui/internal/kernel
-import lui/step.{type ListAction, type OwnerSend, type Step}
+import lui/internal/path_ns
+import lui/step.{
+  type ListAction, type OwnerSend, type ReadKey, type SharedKey, type Step,
+}
 import lui/subscription.{type Subscription}
 
 /// Pure, DOM-free state-machine testing harness for `Component`, `Logic`,
@@ -35,22 +38,12 @@ pub opaque type Story(props, model, msg, event) {
 
 // --- Constructors ---
 
-/// Start a pure `Story` from a `Component` and initial `props` by executing `comp.init(props)`.
+/// Start a pure `Story` from a `Component` and initial `props` by executing its `init`.
 pub fn start(
   comp: Component(props, model, msg, event),
   props: props,
 ) -> Story(props, model, msg, event) {
-  let initial = comp.init(props)
-  make_story(
-    name: comp.name,
-    update_fn: comp.update,
-    reads: comp.reads,
-    head_fn: comp.head,
-    head_reducer: comp.head_reducer,
-    subscriptions_fn: comp.subscriptions,
-    props: props,
-    initial: initial,
-  )
+  start_logic(component.component_logic(comp), props)
 }
 
 /// Start a pure `Story` from a host-neutral `Logic` definition.
@@ -58,17 +51,9 @@ pub fn start_logic(
   logic: Logic(props, model, msg, event),
   props: props,
 ) -> Story(props, model, msg, event) {
-  let initial = logic.init(props)
-  make_story(
-    name: logic.name,
-    update_fn: logic.update,
-    reads: logic.reads,
-    head_fn: logic.head,
-    head_reducer: logic.head_reducer,
-    subscriptions_fn: logic.subscriptions,
-    props: props,
-    initial: initial,
-  )
+  let data = component.logic_data(logic)
+  let initial = data.init(props)
+  make_story(data: data, props: props, initial: initial)
 }
 
 /// Start a pure `Story` from a `HeadlessComponent` definition.
@@ -76,41 +61,21 @@ pub fn start_headless(
   comp: HeadlessComponent(props, model, msg, event, parts),
   props: props,
 ) -> Story(props, model, msg, event) {
-  let initial = comp.init(props)
-  make_story(
-    name: comp.name,
-    update_fn: comp.update,
-    reads: comp.reads,
-    head_fn: comp.head,
-    head_reducer: comp.head_reducer,
-    subscriptions_fn: comp.subscriptions,
-    props: props,
-    initial: initial,
-  )
+  start_logic(component.headless_logic(comp), props)
 }
 
 fn make_story(
-  name name: String,
-  update_fn update_fn: fn(UpdateContext(props), model, msg) ->
-    Step(model, msg, event),
-  reads reads: List(ReadSpec(msg)),
-  head_fn head_fn: Option(fn(model, props) -> List(HeadEntry)),
-  head_reducer head_reducer: Option(
-    fn(model, props, ResolvedHead) -> ResolvedHead,
-  ),
-  subscriptions_fn subscriptions_fn: Option(
-    fn(model, props) -> Subscription(msg),
-  ),
+  data data: LogicData(props, model, msg, event),
   props props: props,
   initial initial: Step(model, msg, event),
 ) -> Story(props, model, msg, event) {
   Story(
-    name: name,
-    update_fn: update_fn,
-    reads: reads,
-    head_fn: head_fn,
-    head_reducer: head_reducer,
-    subscriptions_fn: subscriptions_fn,
+    name: data.name,
+    update_fn: data.update,
+    reads: data.reads,
+    head_fn: data.head,
+    head_reducer: data.head_reducer,
+    subscriptions_fn: data.subscriptions,
     props: props,
     model: initial.model,
     shared_values: dict.new(),
@@ -174,10 +139,10 @@ pub fn given(
 /// Inject or replace a typed shared-state context value read by `update_read`.
 pub fn with_shared(
   story: Story(props, model, msg, event),
-  key: SharedKey(value, owner_msg),
+  key: ReadKey(value),
   value: value,
 ) -> Story(props, model, msg, event) {
-  let key_id = step.shared_key_id(key)
+  let key_id = step.read_key_id(key)
   let next_shared =
     dict.insert(story.shared_values, key_id, ffi.unsafe_coerce(value))
   Story(..story, shared_values: next_shared)
@@ -187,22 +152,18 @@ pub fn with_shared(
 /// messages declared by the component.
 pub fn notify_shared(
   story: Story(props, model, msg, event),
-  key: SharedKey(value, owner_msg),
+  key: ReadKey(value),
   value: value,
 ) -> Story(props, model, msg, event) {
-  let key_id = step.shared_key_id(key)
+  let key_id = step.read_key_id(key)
   let raw = ffi.unsafe_coerce(value)
   let updated =
     Story(..story, shared_values: dict.insert(story.shared_values, key_id, raw))
   let triggered =
     list.filter_map(updated.reads, fn(spec) {
-      case spec.key_id == key_id, spec.on_change {
-        True, Some(on_change) ->
-          case on_change(raw) {
-            Some(m) -> Ok(m)
-            None -> Error(Nil)
-          }
-        _, _ -> Error(Nil)
+      case component.read_change(spec, key_id, raw) {
+        Some(message) -> Ok(message)
+        None -> Error(Nil)
       }
     })
   send_all(updated, triggered)
@@ -267,11 +228,10 @@ pub fn owner_sends_for(
   story: Story(props, model, msg, event),
   key: SharedKey(value, owner_msg),
 ) -> List(owner_msg) {
-  let target_id = step.shared_key_id(key)
   list.filter_map(story.owner_sends, fn(item) {
-    case item.key_id == target_id {
-      True -> Ok(ffi.unsafe_coerce(item.message))
-      False -> Error(Nil)
+    case step.owner_message_for(item, key) {
+      Some(message) -> Ok(message)
+      None -> Error(Nil)
     }
   })
 }
@@ -292,6 +252,16 @@ pub fn view_transition(
 
 /// Evaluate the component's `head` (and optional `head_reducer`) for the current state.
 pub fn head(story: Story(props, model, msg, event)) -> ResolvedHead {
+  head_at(story, path_ns.child_segment(story.name, ""))
+}
+
+/// Evaluate the component's `head` (and optional `head_reducer`) at a specific
+/// canonical instance path (used by `lui/testing/scene`).
+@internal
+pub fn head_at(
+  story: Story(props, model, msg, event),
+  path: String,
+) -> ResolvedHead {
   let entries = case story.head_fn {
     None -> []
     Some(f) -> f(story.model, story.props)
@@ -301,13 +271,20 @@ pub fn head(story: Story(props, model, msg, event)) -> ResolvedHead {
     Some(r) -> Some(fn(h) { r(story.model, story.props, h) })
   }
   head.fold_head_tree(
-    head.HeadNode(
-      path: kernel.child_segment(story.name, ""),
-      entries: entries,
-      reducer: reducer,
-      children: [],
-    ),
+    head.HeadNode(path: path, entries: entries, reducer: reducer, children: []),
   )
+}
+
+/// Look up a raw injected shared-state entry by internal key ID (used by `lui/testing/scene`).
+@internal
+pub fn read_shared_raw(
+  story: Story(props, model, msg, event),
+  key_id: String,
+) -> Option(Erased) {
+  case dict.get(story.shared_values, key_id) {
+    Ok(val) -> Some(val)
+    Error(_) -> None
+  }
 }
 
 /// Evaluate the component's active `Subscription(msg)` for the current state.
@@ -315,7 +292,7 @@ pub fn subscriptions(
   story: Story(props, model, msg, event),
 ) -> Subscription(msg) {
   case story.subscriptions_fn {
-    None -> subscription.None
+    None -> subscription.none()
     Some(f) -> f(story.model, story.props)
   }
 }
@@ -324,41 +301,51 @@ pub fn subscriptions(
 
 /// Breadth-first search over reachable component states checking `invariant`.
 ///
-/// Returns `Ok(visited_count)` if every explored state (up to `max_depth` and
-/// `max_states`) satisfies `invariant`, or `Error(counterexample_msgs)` containing
-/// the shortest message sequence leading to a state violating `invariant`.
+/// Clamps `max_depth` to `int.max(0, max_depth)` and `max_states` to
+/// `int.max(1, max_states)`. Returns `Ok(visited_count)` if every explored
+/// state satisfies `invariant`, or `Error(counterexample_msgs)` containing the
+/// shortest message sequence leading to a state violating `invariant` (`Error([])`
+/// if the initial state fails). Never evaluates successors once `max_states`
+/// distinct states have been reached.
 pub fn explore(
   comp: Component(props, model, msg, event),
   props: props,
   messages: fn(model) -> List(msg),
   invariant: fn(model) -> Bool,
-  max_depth: Int,
-  max_states: Int,
+  max_depth max_depth: Int,
+  max_states max_states: Int,
 ) -> Result(Int, List(msg)) {
-  let init_model = comp.init(props).model
+  let effective_depth = int.max(0, max_depth)
+  let effective_states = int.max(1, max_states)
+  let data = component.logic_data(component.component_logic(comp))
+  let init_model = data.init(props).model
   case invariant(init_model) {
     False -> Error([])
-    True -> {
-      let ctx = component.make_update_context(props, fn(_) { None })
-      let visited = dict.insert(dict.new(), init_model, Nil)
-      bfs_loop(
-        comp,
-        ctx,
-        messages,
-        invariant,
-        max_depth,
-        max_states,
-        [#(init_model, [], 0)],
-        [],
-        visited,
-        1,
-      )
-    }
+    True ->
+      case effective_depth == 0 || 1 >= effective_states {
+        True -> Ok(1)
+        False -> {
+          let ctx = component.make_update_context(props, fn(_) { None })
+          let visited = dict.insert(dict.new(), init_model, Nil)
+          bfs_loop(
+            data.update,
+            ctx,
+            messages,
+            invariant,
+            effective_depth,
+            effective_states,
+            [#(init_model, [], 0)],
+            [],
+            visited,
+            1,
+          )
+        }
+      }
   }
 }
 
 fn bfs_loop(
-  comp: Component(props, model, msg, event),
+  update_fn: fn(UpdateContext(props), model, msg) -> Step(model, msg, event),
   ctx: UpdateContext(props),
   messages: fn(model) -> List(msg),
   invariant: fn(model) -> Bool,
@@ -369,74 +356,79 @@ fn bfs_loop(
   visited: Dict(model, Nil),
   count: Int,
 ) -> Result(Int, List(msg)) {
-  case front, back {
-    [], [] -> Ok(count)
-    [], _ ->
-      bfs_loop(
-        comp,
-        ctx,
-        messages,
-        invariant,
-        max_depth,
-        max_states,
-        list.reverse(back),
-        [],
-        visited,
-        count,
-      )
-    [#(curr, path_rev, depth), ..rest_front], _ ->
-      case depth >= max_depth {
-        True ->
+  case count >= max_states {
+    True -> Ok(count)
+    False ->
+      case front, back {
+        [], [] -> Ok(count)
+        [], _ ->
           bfs_loop(
-            comp,
+            update_fn,
             ctx,
             messages,
             invariant,
             max_depth,
             max_states,
-            rest_front,
-            back,
+            list.reverse(back),
+            [],
             visited,
             count,
           )
-        False ->
-          case
-            expand_messages(
-              comp,
-              ctx,
-              curr,
-              path_rev,
-              depth,
-              messages(curr),
-              invariant,
-              max_states,
-              back,
-              visited,
-              count,
-            )
-          {
-            Error(counterexample) -> Error(counterexample)
-            Ok(#(True, _next_back, _next_visited, next_count)) -> Ok(next_count)
-            Ok(#(False, next_back, next_visited, next_count)) ->
+        [#(curr, path_rev, depth), ..rest_front], _ ->
+          case depth >= max_depth {
+            True ->
               bfs_loop(
-                comp,
+                update_fn,
                 ctx,
                 messages,
                 invariant,
                 max_depth,
                 max_states,
                 rest_front,
-                next_back,
-                next_visited,
-                next_count,
+                back,
+                visited,
+                count,
               )
+            False ->
+              case
+                expand_messages(
+                  update_fn,
+                  ctx,
+                  curr,
+                  path_rev,
+                  depth,
+                  messages(curr),
+                  invariant,
+                  max_states,
+                  back,
+                  visited,
+                  count,
+                )
+              {
+                Error(counterexample) -> Error(counterexample)
+                Ok(#(True, _next_back, _next_visited, next_count)) ->
+                  Ok(next_count)
+                Ok(#(False, next_back, next_visited, next_count)) ->
+                  bfs_loop(
+                    update_fn,
+                    ctx,
+                    messages,
+                    invariant,
+                    max_depth,
+                    max_states,
+                    rest_front,
+                    next_back,
+                    next_visited,
+                    next_count,
+                  )
+              }
           }
       }
   }
 }
 
 fn expand_messages(
-  comp: Component(props, model, msg, event),
+  update_fn: fn(UpdateContext(props), model, msg) -> Step(model, msg, event),
   ctx: UpdateContext(props),
   curr: model,
   path_rev: List(msg),
@@ -451,39 +443,41 @@ fn expand_messages(
   #(Bool, List(#(model, List(msg), Int)), Dict(model, Nil), Int),
   List(msg),
 ) {
-  case msgs {
-    [] -> Ok(#(False, back, visited, count))
-    [m, ..rest] -> {
-      let next_model = comp.update(ctx, curr, m).model
-      case invariant(next_model) {
-        False -> Error(list.reverse([m, ..path_rev]))
+  case count >= max_states, msgs {
+    True, _ -> Ok(#(True, back, visited, count))
+    False, [] -> Ok(#(False, back, visited, count))
+    False, [m, ..rest] -> {
+      let next_model = update_fn(ctx, curr, m).model
+      case dict.has_key(visited, next_model) {
         True ->
-          case dict.has_key(visited, next_model) {
-            True ->
-              expand_messages(
-                comp,
-                ctx,
-                curr,
-                path_rev,
-                depth,
-                rest,
-                invariant,
-                max_states,
-                back,
-                visited,
-                count,
-              )
-            False ->
-              case count >= max_states {
-                True -> Ok(#(True, back, visited, count))
-                False -> {
-                  let next_visited = dict.insert(visited, next_model, Nil)
-                  let next_back = [
-                    #(next_model, [m, ..path_rev], depth + 1),
-                    ..back
-                  ]
+          expand_messages(
+            update_fn,
+            ctx,
+            curr,
+            path_rev,
+            depth,
+            rest,
+            invariant,
+            max_states,
+            back,
+            visited,
+            count,
+          )
+        False ->
+          case invariant(next_model) {
+            False -> Error(list.reverse([m, ..path_rev]))
+            True -> {
+              let next_count = count + 1
+              let next_visited = dict.insert(visited, next_model, Nil)
+              let next_back = [
+                #(next_model, [m, ..path_rev], depth + 1),
+                ..back
+              ]
+              case next_count >= max_states {
+                True -> Ok(#(True, next_back, next_visited, next_count))
+                False ->
                   expand_messages(
-                    comp,
+                    update_fn,
                     ctx,
                     curr,
                     path_rev,
@@ -493,10 +487,10 @@ fn expand_messages(
                     max_states,
                     next_back,
                     next_visited,
-                    count + 1,
+                    next_count,
                   )
-                }
               }
+            }
           }
       }
     }
@@ -509,10 +503,7 @@ fn make_update_ctx(
   story: Story(props, model, msg, event),
 ) -> UpdateContext(props) {
   component.make_update_context(story.props, fn(key_id) {
-    case dict.get(story.shared_values, key_id) {
-      Ok(val) -> Some(val)
-      Error(_) -> None
-    }
+    read_shared_raw(story, key_id)
   })
 }
 

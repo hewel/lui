@@ -1,13 +1,15 @@
+import gleam/dynamic/decode.{type Decoder}
 import gleam/int
+import gleam/json
 import gleam/list
 import gleam/option.{Some}
-import lui/component.{type Component}
+import lui/codec.{type Codec}
+import lui/component.{type Component, type Logic}
 import lui/head
 import lui/html
 import lui/html/browser_host.{type DomNode}
 import lui/html/hydrate
 import lui/html/server.{type SsrResult}
-import lui/internal/ffi.{type Erased, type Vec}
 import lui/renderer.{type MountedRoot}
 import lui/step.{type Step}
 import lui/view.{type Node}
@@ -122,21 +124,25 @@ pub fn build_rows(from: Int, count: Int, seed: Int) -> #(List(Row), Int) {
 
 fn build_rows_loop(
   from: Int,
-  i: Int,
+  index: Int,
   count: Int,
   seed: Int,
   acc: List(Row),
 ) -> #(List(Row), Int) {
-  case i >= count {
+  case index >= count {
     True -> #(list.reverse(acc), seed)
     False -> {
-      let #(s1, adj_i) = next_random(seed, 25)
-      let #(s2, col_i) = next_random(s1, 11)
-      let #(s3, noun_i) = next_random(s2, 13)
+      let #(s1, adj_index) = next_random(seed, 25)
+      let #(s2, col_index) = next_random(s1, 11)
+      let #(s3, noun_index) = next_random(s2, 13)
       let label =
-        adjective(adj_i) <> " " <> colour(col_i) <> " " <> noun(noun_i)
-      let row = Row(id: from + i, label: label)
-      build_rows_loop(from, i + 1, count, s3, [row, ..acc])
+        adjective(adj_index)
+        <> " "
+        <> colour(col_index)
+        <> " "
+        <> noun(noun_index)
+      let row = Row(id: from + index, label: label)
+      build_rows_loop(from, index + 1, count, s3, [row, ..acc])
     }
   }
 }
@@ -195,17 +201,17 @@ fn update_every_10th(rows: List(Row)) -> List(Row) {
 
 fn update_every_10th_loop(
   rows: List(Row),
-  idx: Int,
+  index: Int,
   acc: List(Row),
 ) -> List(Row) {
   case rows {
     [] -> acc
     [row, ..rest] -> {
-      let next_row = case idx % 10 == 0 {
+      let next_row = case index % 10 == 0 {
         True -> Row(id: row.id, label: row.label <> " !!!")
         False -> row
       }
-      update_every_10th_loop(rest, idx + 1, [next_row, ..acc])
+      update_every_10th_loop(rest, index + 1, [next_row, ..acc])
     }
   }
 }
@@ -252,54 +258,47 @@ fn prepend_reversed(rev: List(a), tail: List(a)) -> List(a) {
 }
 
 // =============================================================================
-// Lossless SSR State Codec (flat JS array encoding via Vec for O(N) JSON)
+// Validated SSR State Codec (lui/codec + gleam/json + gleam/dynamic/decode)
 // =============================================================================
 
-fn encode_model(model: Model) -> Result(Erased, String) {
-  let rows_vec = ffi.vec_new()
-  push_encoded_rows(model.rows, rows_vec)
-  Ok(ffi.unsafe_coerce(#(rows_vec, model.selected, model.next_id, model.seed)))
+fn encode_row(row: Row) -> json.Json {
+  json.object([
+    #("id", json.int(row.id)),
+    #("label", json.string(row.label)),
+  ])
 }
 
-fn push_encoded_rows(rows: List(Row), out: Vec(#(Int, String))) -> Nil {
-  case rows {
-    [] -> Nil
-    [row, ..rest] -> {
-      ffi.vec_push(out, #(row.id, row.label))
-      push_encoded_rows(rest, out)
-    }
-  }
+fn row_decoder() -> Decoder(Row) {
+  use id <- decode.field("id", decode.int)
+  use label <- decode.field("label", decode.string)
+  decode.success(Row(id: id, label: label))
 }
 
-fn decode_model(raw: Erased) -> Result(Model, String) {
-  let #(rows_vec, selected, next_id, seed): #(
-    Vec(#(Int, String)),
-    Int,
-    Int,
-    Int,
-  ) = ffi.unsafe_coerce(raw)
-  let rows = decode_rows_loop(rows_vec, ffi.vec_length(rows_vec) - 1, [])
-  Ok(Model(rows: rows, selected: selected, next_id: next_id, seed: seed))
+fn encode_model(model: Model) -> json.Json {
+  json.object([
+    #("rows", json.array(model.rows, encode_row)),
+    #("selected", json.int(model.selected)),
+    #("next_id", json.int(model.next_id)),
+    #("seed", json.int(model.seed)),
+  ])
 }
 
-fn decode_rows_loop(
-  vec: Vec(#(Int, String)),
-  index: Int,
-  acc: List(Row),
-) -> List(Row) {
-  case index < 0 {
-    True -> acc
-    False -> {
-      let #(id, label) = ffi.vec_get(vec, index)
-      decode_rows_loop(vec, index - 1, [Row(id: id, label: label), ..acc])
-    }
-  }
+fn model_decoder() -> Decoder(Model) {
+  let rows_decoder = decode.list(row_decoder())
+  use rows <- decode.field("rows", rows_decoder)
+  use selected <- decode.field("selected", decode.int)
+  use next_id <- decode.field("next_id", decode.int)
+  use seed <- decode.field("seed", decode.int)
+  decode.success(Model(
+    rows: rows,
+    selected: selected,
+    next_id: next_id,
+    seed: seed,
+  ))
 }
 
-fn attach_model_codec(
-  comp: Component(Nil, Model, Msg, Nil),
-) -> Component(Nil, Model, Msg, Nil) {
-  component.with_state_codec(comp, encode_model, decode_model)
+fn model_codec() -> Codec(Model) {
+  codec.json(encode: encode_model, decode: model_decoder())
 }
 
 // =============================================================================
@@ -333,8 +332,8 @@ fn make_row_view() -> Component(RowProps, Nil, RowMsg, Msg) {
   component.new(
     name: "Row",
     init: fn(_props: RowProps) { step.stay(Nil) },
-    update: fn(model, msg, props: RowProps) {
-      case msg {
+    update: fn(model, message, props: RowProps) {
+      case message {
         RowSelect -> step.stay(model) |> step.emit(Select(props.row.id))
         RowRemove -> step.stay(model) |> step.emit(Remove(props.row.id))
       }
@@ -382,8 +381,8 @@ fn component_rows(
   |> html.class("table")
 }
 
-fn table_update(model: Model, msg: Msg) -> Step(Model, Msg, Nil) {
-  step.stay(update_model(model, msg))
+fn table_update(model: Model, message: Msg) -> Step(Model, Msg, Nil) {
+  step.stay(update_model(model, message))
 }
 
 fn empty_init() -> Step(Model, Msg, Nil) {
@@ -394,76 +393,74 @@ fn full_init() -> Step(Model, Msg, Nil) {
   step.stay(update_model(init_model(), Run(1000)))
 }
 
+fn table_logic(
+  start: fn() -> Step(Model, Msg, Nil),
+) -> Logic(Nil, Model, Msg, Nil) {
+  component.logic(
+    name: "Table",
+    init: fn(_props) { start() },
+    update: fn(_ctx, model, message) { table_update(model, message) },
+  )
+  |> component.with_state_codec(model_codec())
+}
+
 fn make_table(
   variant: String,
   start: fn() -> Step(Model, Msg, Nil),
 ) -> Component(Nil, Model, Msg, Nil) {
   case variant {
     "lui-plain" | "plain" ->
-      component.simple(
-        name: "Table",
-        init: start,
-        update: table_update,
-        view: fn(_ctx, model) {
-          html.table([
-            html.tbody(
-              list.map(model.rows, fn(row) {
-                plain_row(row, row.id == model.selected)
-              }),
-            ),
-          ])
-          |> html.class("table")
-        },
-      )
-      |> attach_model_codec
+      table_logic(start)
+      |> component.with_view(fn(_ctx, model, _props) {
+        html.table([
+          html.tbody(
+            list.map(model.rows, fn(row) {
+              plain_row(row, row.id == model.selected)
+            }),
+          ),
+        ])
+        |> html.class("table")
+      })
 
     "lui-lazy" | "lazy" ->
-      component.simple(
-        name: "Table",
-        init: start,
-        update: table_update,
-        view: fn(_ctx, model) {
-          html.table([
-            html.tbody(
-              list.map(model.rows, fn(row) {
-                html.lazy2(
-                  int.to_string(row.id),
-                  row,
-                  row.id == model.selected,
-                  plain_row,
-                )
-              }),
-            ),
-          ])
-          |> html.class("table")
-        },
-      )
-      |> attach_model_codec
+      table_logic(start)
+      |> component.with_view(fn(_ctx, model, _props) {
+        html.table([
+          html.tbody(
+            list.map(model.rows, fn(row) {
+              html.lazy2(
+                int.to_string(row.id),
+                row,
+                row.id == model.selected,
+                plain_row,
+              )
+            }),
+          ),
+        ])
+        |> html.class("table")
+      })
 
     "lui-component" | "component" -> {
       let row_comp = make_row_view()
-      component.simple(
-        name: "Table",
-        init: start,
-        update: table_update,
-        view: fn(_ctx, model) { component_rows(row_comp, model) },
-      )
-      |> attach_model_codec
+      table_logic(start)
+      |> component.with_view(fn(_ctx, model, _props) {
+        component_rows(row_comp, model)
+      })
     }
 
     "lui-titled" | "titled" -> {
       let row_comp = make_row_view()
-      component.simple(
-        name: "Table",
-        init: start,
-        update: table_update,
-        view: fn(_ctx, model) { component_rows(row_comp, model) },
-      )
-      |> attach_model_codec
+      table_logic(start)
       |> component.with_head(fn(_model, _props) { [head.Title("Rows")] })
+      |> component.with_view(fn(_ctx, model, _props) {
+        component_rows(row_comp, model)
+      })
     }
 
-    _ -> ffi.throw_error("rows_bench: unknown variant " <> variant)
+    _ -> {
+      let message = "rows_bench: unknown variant " <> variant
+      panic as message
+    }
   }
 }
 

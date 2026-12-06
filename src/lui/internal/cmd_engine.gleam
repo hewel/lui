@@ -4,32 +4,8 @@ import lui/command.{
   type Command, Batch, Concurrent, Interrupt, Invalidate, Normal, OnCommit,
   OnWork, Queue, StreamTask, Switch, Task,
 }
-import lui/internal/ffi.{type Erased, type MutMap, type Ref, type Vec}
-
-const f_disposed = 32
-
-const f_failed = 8192
-
-@external(javascript, "../../lui_ffi.mjs", "inst_path")
-fn inst_path(inst: inst) -> String
-
-@external(javascript, "../../lui_ffi.mjs", "inst_flag")
-fn inst_flag(inst: inst, mask: Int) -> Bool
-
-@external(javascript, "../../lui_ffi.mjs", "inst_has_coll")
-fn inst_has_coll(inst: inst, field: String) -> Bool
-
-@external(javascript, "../../lui_ffi.mjs", "inst_map_or_new")
-fn inst_map_or_new(inst: inst, field: String) -> MutMap(String, a)
-
-@external(javascript, "../../lui_ffi.mjs", "inst_map_get")
-fn inst_map_get(inst: inst, field: String, key: String) -> Option(a)
-
-@external(javascript, "../../lui_ffi.mjs", "inst_coll_values_vec")
-fn inst_coll_values_vec(inst: inst, field: String) -> Vec(a)
-
-@external(javascript, "../../lui_ffi.mjs", "inst_clear_coll")
-fn inst_clear_coll(inst: inst, field: String) -> Nil
+import lui/internal/ffi.{type Erased, type Ref, type Vec}
+import lui/internal/instance.{type Instance}
 
 pub type ActiveCmd {
   ActiveCmd(
@@ -53,7 +29,7 @@ pub type CmdSlot {
   )
 }
 
-pub type CmdEnv(inst) {
+pub type CmdEnv(h) {
   CmdEnv(
     is_server: Bool,
     tree_disposed: Ref(Bool),
@@ -62,13 +38,13 @@ pub type CmdEnv(inst) {
     starts: Vec(fn() -> Nil),
     work: Vec(fn() -> Nil),
     committed: Vec(fn() -> Nil),
-    add_cmd_inst: fn(inst) -> Nil,
-    mark_dirty_and_schedule: fn(inst) -> Nil,
-    send_erased: fn(inst, Erased) -> Nil,
-    fail_instance: fn(inst, String, String) -> Nil,
-    log_started: fn(inst, String) -> Nil,
-    log_completed: fn(inst, String) -> Nil,
-    log_interrupted: fn(inst, String) -> Nil,
+    add_cmd_inst: fn(Instance(h)) -> Nil,
+    mark_dirty_and_schedule: fn(Instance(h)) -> Nil,
+    send_erased: fn(Instance(h), Erased) -> Nil,
+    fail_instance: fn(Instance(h), String, String) -> Nil,
+    log_started: fn(Instance(h), String) -> Nil,
+    log_completed: fn(Instance(h), String) -> Nil,
+    log_interrupted: fn(Instance(h), String) -> Nil,
   )
 }
 
@@ -98,13 +74,13 @@ fn mode_group(mode: command.RunMode) -> Option(String) {
 }
 
 fn get_or_create_cmd_slot(
-  env: CmdEnv(inst),
-  inst: inst,
+  env: CmdEnv(h),
+  inst: Instance(h),
   name: String,
   group: Option(String),
 ) -> CmdSlot {
   let k = cmd_slot_key(name, group)
-  let slot_opt: Option(CmdSlot) = inst_map_get(inst, "runningCmds", k)
+  let slot_opt: Option(CmdSlot) = instance.get_running_cmd(inst, k)
   case slot_opt {
     Some(slot) -> slot
     None -> {
@@ -115,7 +91,7 @@ fn get_or_create_cmd_slot(
           active: ffi.vec_new(),
           queued: ffi.vec_new(),
         )
-      ffi.map_set(inst_map_or_new(inst, "runningCmds"), k, slot)
+      ffi.map_set(instance.running_cmds_map(inst), k, slot)
       env.add_cmd_inst(inst)
       slot
     }
@@ -123,8 +99,8 @@ fn get_or_create_cmd_slot(
 }
 
 fn enqueue_command_impl(
-  env: CmdEnv(inst),
-  inst: inst,
+  env: CmdEnv(h),
+  inst: Instance(h),
   cmd: Command(Erased),
 ) -> Nil {
   case env.is_server {
@@ -157,15 +133,11 @@ fn enqueue_command_impl(
 }
 
 fn start_or_queue_cmd(
-  env: CmdEnv(inst),
-  inst: inst,
+  env: CmdEnv(h),
+  inst: Instance(h),
   cmd: Command(Erased),
 ) -> Nil {
-  case
-    ffi.get_ref(env.tree_disposed)
-    || inst_flag(inst, f_disposed)
-    || inst_flag(inst, f_failed)
-  {
+  case ffi.get_ref(env.tree_disposed) || instance.is_disposed_or_failed(inst) {
     True -> Nil
     False ->
       case cmd {
@@ -179,8 +151,8 @@ fn start_or_queue_cmd(
 }
 
 fn dispatch_cmd_by_mode(
-  env: CmdEnv(inst),
-  inst: inst,
+  env: CmdEnv(h),
+  inst: Instance(h),
   name: String,
   mode: command.RunMode,
   cmd: Command(Erased),
@@ -205,8 +177,8 @@ fn dispatch_cmd_by_mode(
 }
 
 fn execute_cmd_in_slot(
-  env: CmdEnv(inst),
-  inst: inst,
+  env: CmdEnv(h),
+  inst: Instance(h),
   slot: CmdSlot,
   cmd: Command(Erased),
 ) -> Nil {
@@ -228,7 +200,7 @@ fn execute_cmd_in_slot(
   let is_inactive = fn() {
     ffi.get_ref(settled)
     || ffi.get_ref(cancelled)
-    || inst_flag(inst, f_disposed)
+    || instance.is_disposed(inst)
     || ffi.get_ref(env.tree_disposed)
   }
 
@@ -361,10 +333,10 @@ fn push_all_vec(src: Vec(a), idx: Int, len: Int, dst: Vec(a)) -> Nil {
   }
 }
 
-fn start_next_queued(env: CmdEnv(inst), inst: inst, slot: CmdSlot) -> Nil {
+fn start_next_queued(env: CmdEnv(h), inst: Instance(h), slot: CmdSlot) -> Nil {
   let qlen = ffi.vec_length(slot.queued)
   case
-    qlen == 0 || inst_flag(inst, f_disposed) || ffi.get_ref(env.tree_disposed)
+    qlen == 0 || instance.is_disposed(inst) || ffi.get_ref(env.tree_disposed)
   {
     True -> Nil
     False -> {
@@ -377,7 +349,7 @@ fn start_next_queued(env: CmdEnv(inst), inst: inst, slot: CmdSlot) -> Nil {
   }
 }
 
-fn cancel_slot_runs(env: CmdEnv(inst), inst: inst, slot: CmdSlot) -> Bool {
+fn cancel_slot_runs(env: CmdEnv(h), inst: Instance(h), slot: CmdSlot) -> Bool {
   let active_copy = ffi.vec_copy(slot.active)
   let active_len = ffi.vec_length(active_copy)
   let queued_len = ffi.vec_length(slot.queued)
@@ -389,8 +361,8 @@ fn cancel_slot_runs(env: CmdEnv(inst), inst: inst, slot: CmdSlot) -> Bool {
 }
 
 fn cancel_active_vec(
-  env: CmdEnv(inst),
-  inst: inst,
+  env: CmdEnv(h),
+  inst: Instance(h),
   name: String,
   vec: Vec(ActiveCmd),
   idx: Int,
@@ -410,8 +382,8 @@ fn cancel_active_vec(
 }
 
 fn log_queued_interrupts(
-  env: CmdEnv(inst),
-  inst: inst,
+  env: CmdEnv(h),
+  inst: Instance(h),
   name: String,
   idx: Int,
   count: Int,
@@ -426,25 +398,25 @@ fn log_queued_interrupts(
 }
 
 fn interrupt_commands(
-  env: CmdEnv(inst),
-  inst: inst,
+  env: CmdEnv(h),
+  inst: Instance(h),
   name: String,
   group: Option(String),
 ) -> Nil {
-  case inst_has_coll(inst, "runningCmds") {
+  case instance.has_running_cmds(inst) {
     False -> Nil
     True -> {
       let did_interrupt = case group {
         Some(_) -> {
           let slot_opt: Option(CmdSlot) =
-            inst_map_get(inst, "runningCmds", cmd_slot_key(name, group))
+            instance.get_running_cmd(inst, cmd_slot_key(name, group))
           case slot_opt {
             None -> False
             Some(slot) -> cancel_slot_runs(env, inst, slot)
           }
         }
         None -> {
-          let slots = inst_coll_values_vec(inst, "runningCmds")
+          let slots = instance.running_cmds_vec(inst)
           interrupt_matching_slots(
             env,
             inst,
@@ -465,8 +437,8 @@ fn interrupt_commands(
 }
 
 fn interrupt_matching_slots(
-  env: CmdEnv(inst),
-  inst: inst,
+  env: CmdEnv(h),
+  inst: Instance(h),
   name: String,
   slots: Vec(CmdSlot),
   idx: Int,
@@ -494,20 +466,20 @@ fn interrupt_matching_slots(
   }
 }
 
-fn cancel_all_commands_impl(env: CmdEnv(inst), inst: inst) -> Nil {
-  case inst_has_coll(inst, "runningCmds") {
+fn cancel_all_commands_impl(env: CmdEnv(h), inst: Instance(h)) -> Nil {
+  case instance.has_running_cmds(inst) {
     False -> Nil
     True -> {
-      let slots = inst_coll_values_vec(inst, "runningCmds")
-      inst_clear_coll(inst, "runningCmds")
+      let slots = instance.running_cmds_vec(inst)
+      instance.clear_running_cmds(inst)
       cancel_all_slots_loop(env, inst, slots, 0, ffi.vec_length(slots))
     }
   }
 }
 
 fn cancel_all_slots_loop(
-  env: CmdEnv(inst),
-  inst: inst,
+  env: CmdEnv(h),
+  inst: Instance(h),
   slots: Vec(CmdSlot),
   idx: Int,
   len: Int,
@@ -522,17 +494,17 @@ fn cancel_all_slots_loop(
 }
 
 fn is_running_cmd_impl(
-  inst: inst,
+  inst: Instance(h),
   cmd_name: String,
   group_opt: Option(String),
 ) -> Bool {
-  case inst_has_coll(inst, "runningCmds") {
+  case instance.has_running_cmds(inst) {
     False -> False
     True ->
       case group_opt {
         Some(_) -> {
           let slot_opt: Option(CmdSlot) =
-            inst_map_get(inst, "runningCmds", cmd_slot_key(cmd_name, group_opt))
+            instance.get_running_cmd(inst, cmd_slot_key(cmd_name, group_opt))
           case slot_opt {
             None -> False
             Some(slot) ->
@@ -540,7 +512,7 @@ fn is_running_cmd_impl(
           }
         }
         None -> {
-          let slots = inst_coll_values_vec(inst, "runningCmds")
+          let slots = instance.running_cmds_vec(inst)
           any_slot_running(slots, 0, ffi.vec_length(slots), cmd_name)
         }
       }
@@ -571,7 +543,7 @@ fn any_slot_running(
 }
 
 fn collect_pending_from_insts_impl(
-  insts: Vec(inst),
+  insts: Vec(Instance(h)),
   out: Vec(info),
   make_info: fn(String, String, Option(String), String) -> info,
 ) -> Nil {
@@ -579,7 +551,7 @@ fn collect_pending_from_insts_impl(
 }
 
 fn collect_pending_loop(
-  insts: Vec(inst),
+  insts: Vec(Instance(h)),
   idx: Int,
   len: Int,
   out: Vec(info),
@@ -589,12 +561,12 @@ fn collect_pending_loop(
     True -> Nil
     False -> {
       let inst = ffi.vec_get(insts, idx)
-      case inst_flag(inst, f_disposed) || !inst_has_coll(inst, "runningCmds") {
+      case instance.is_disposed(inst) || !instance.has_running_cmds(inst) {
         True -> Nil
         False -> {
-          let slots = inst_coll_values_vec(inst, "runningCmds")
+          let slots = instance.running_cmds_vec(inst)
           collect_pending_slots(
-            inst_path(inst),
+            instance.path(inst),
             slots,
             0,
             ffi.vec_length(slots),

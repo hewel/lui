@@ -3,7 +3,7 @@ import gleam/option.{type Option, None, Some}
 import lui/internal/ffi.{
   type Erased, type MutMap, type MutSet, type Ref, type Vec,
 }
-import lui/mount.{type Mount, LiveMount, SimpleMount}
+import lui/mount.{type Mount}
 
 /// Opaque runtime mount engine state for an active element mount hook.
 pub type ActiveMount(host_node) {
@@ -123,10 +123,7 @@ fn mount_entry_key(owner_id: Int, name: String) -> String {
 }
 
 fn is_live_mount_spec(m: Mount(Erased)) -> Bool {
-  case m.runner {
-    LiveMount(_) -> True
-    SimpleMount(_) -> False
-  }
+  mount.mount_is_live(m)
 }
 
 fn schedule_mount_start(
@@ -153,8 +150,9 @@ fn schedule_mount_start(
         }
         let host_node_opaque: ffi.HostNode = ffi.unsafe_coerce(entry.dom)
         let spec = ffi.get_ref(entry.mount_spec)
-        case spec.runner {
-          SimpleMount(run) ->
+        mount.dispatch_runner(
+          spec,
+          fn(run) {
             case ffi.try_call(fn() { run(host_node_opaque, emit_erased) }) {
               Ok(cleanup) ->
                 case ffi.get_ref(entry.active) {
@@ -167,7 +165,8 @@ fn schedule_mount_start(
               Error(err) ->
                 env.fail_owner(entry.owner_id, "mount:" <> entry.name, err)
             }
-          LiveMount(start) ->
+          },
+          fn(start) {
             case ffi.try_call(fn() { start(host_node_opaque, emit_erased) }) {
               Ok(#(on_upd, cleanup)) ->
                 case ffi.get_ref(entry.active) {
@@ -183,7 +182,8 @@ fn schedule_mount_start(
               Error(err) ->
                 env.fail_owner(entry.owner_id, "mount:" <> entry.name, err)
             }
-        }
+          },
+        )
       }
     }
   }
@@ -236,7 +236,7 @@ fn run_inert_paints(
     True -> Nil
     False -> {
       let rm = ffi.vec_get(ranked, idx)
-      case rm.mount.paint {
+      case mount.mount_paint(rm.mount) {
         Some(paint_fn) -> {
           let host_node_opaque: ffi.HostNode = ffi.unsafe_coerce(dom)
           let _ = ffi.try_call(fn() { paint_fn(host_node_opaque) })
@@ -273,16 +273,17 @@ fn make_active_mount(
   rm: RankedMount,
   dom: host_node,
 ) -> ActiveMount(host_node) {
+  let name = mount.mount_name(rm.mount)
   ActiveMount(
-    key: mount_entry_key(rm.owner_id, rm.mount.name),
-    name: rm.mount.name,
+    key: mount_entry_key(rm.owner_id, name),
+    name: name,
     owner_id: rm.owner_id,
     owner_depth: rm.owner_depth,
-    args_key: ffi.new_ref(rm.mount.args_key),
-    before_commit: rm.mount.before_commit,
+    args_key: ffi.new_ref(mount.mount_args_key(rm.mount)),
+    before_commit: mount.mount_before_commit(rm.mount),
     is_live: is_live_mount_spec(rm.mount),
     mount_spec: ffi.new_ref(rm.mount),
-    resolve_ref: ffi.new_ref(rm.mount.resolve),
+    resolve_ref: ffi.new_ref(mount.mount_resolve(rm.mount)),
     on_update: ffi.new_ref(None),
     cleanup: ffi.new_ref(None),
     active: ffi.new_ref(True),
@@ -401,7 +402,10 @@ fn collect_ranked_mount_keys(
     True -> Nil
     False -> {
       let rm = ffi.vec_get(ranked, idx)
-      ffi.set_add(keys, mount_entry_key(rm.owner_id, rm.mount.name))
+      ffi.set_add(
+        keys,
+        mount_entry_key(rm.owner_id, mount.mount_name(rm.mount)),
+      )
       collect_ranked_mount_keys(ranked, idx + 1, len, keys)
     }
   }
@@ -439,7 +443,7 @@ fn reconcile_ranked_mounts(
     True -> Nil
     False -> {
       let rm = ffi.vec_get(ranked, idx)
-      let k = mount_entry_key(rm.owner_id, rm.mount.name)
+      let k = mount_entry_key(rm.owner_id, mount.mount_name(rm.mount))
       case ffi.map_get(old_map, k) {
         None -> {
           let entry = make_active_mount(rm, dom)
@@ -447,9 +451,10 @@ fn reconcile_ranked_mounts(
           schedule_mount_start(env, entry)
         }
         Some(existing) -> {
-          ffi.set_ref(existing.resolve_ref, rm.mount.resolve)
+          ffi.set_ref(existing.resolve_ref, mount.mount_resolve(rm.mount))
           ffi.set_ref(existing.mount_spec, rm.mount)
           let prev_args = ffi.get_ref(existing.args_key)
+          let next_args = mount.mount_args_key(rm.mount)
           let next_is_live = is_live_mount_spec(rm.mount)
           case existing.is_live == next_is_live {
             False -> {
@@ -459,14 +464,14 @@ fn reconcile_ranked_mounts(
               schedule_mount_start(env, fresh)
             }
             True ->
-              case prev_args == rm.mount.args_key {
+              case prev_args == next_args {
                 True -> ffi.vec_push(out, existing)
                 False ->
                   case existing.is_live {
                     True -> {
-                      ffi.set_ref(existing.args_key, rm.mount.args_key)
+                      ffi.set_ref(existing.args_key, next_args)
                       ffi.vec_push(out, existing)
-                      let new_args = rm.mount.args_key
+                      let new_args = next_args
                       let upd_thunk = fn() {
                         case
                           ffi.get_ref(existing.active)
@@ -483,7 +488,7 @@ fn reconcile_ranked_mounts(
                             }
                         }
                       }
-                      case rm.mount.before_commit {
+                      case mount.mount_before_commit(rm.mount) {
                         True -> ffi.vec_push(env.before_commit, upd_thunk)
                         False -> ffi.vec_push(env.after_commit, upd_thunk)
                       }

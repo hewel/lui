@@ -3,19 +3,22 @@ import lui/component.{type Component}
 import lui/head.{type ResolvedHead}
 import lui/internal/attribute.{type Namespace}
 import lui/internal/ffi
-import lui/internal/kernel.{type HydrationDomHooks, HydrationDomHooks}
+import lui/internal/kernel
+import lui/internal/path_ns
 import lui/internal/runtime
 import lui/mount.{type HostNode}
 import lui/renderer.{
   type EventDispatchResult, type Host, type HostEventRecord, type MountOptions,
   type MountedRoot, type NodeType, Host,
 }
-import lui/view.{type Attr, type EventOptions, type EventPayload, type PropValue}
+import lui/view.{type EventOptions, type EventPayload, type PropValue}
 
 /// Opaque handle representing a browser DOM `Node` / `Element`.
 pub type DomNode
 
-type HostState
+/// Package-internal per-root mutable browser host state shared with `lui/internal/dom_adoption`.
+@internal
+pub type HostState
 
 @external(javascript, "../../lui_dom_ffi.mjs", "host_create_checked")
 fn ffi_create_checked(
@@ -39,26 +42,8 @@ fn ffi_bind_live_events(
   names_changed: Bool,
 ) -> Nil
 
-@external(javascript, "../../lui_dom_ffi.mjs", "host_try_apply_adopted")
-fn ffi_try_apply_adopted(
-  node: DomNode,
-  ns: Namespace,
-  class_name: String,
-  attrs: List(Attr),
-  styles: List(#(String, String)),
-) -> Bool
-
-@external(javascript, "../../lui_dom_ffi.mjs", "first_child_or_end")
-fn ffi_first_child_or_end(node: DomNode, end: DomNode) -> DomNode
-
-@external(javascript, "../../lui_dom_ffi.mjs", "next_sibling_or_end")
-fn ffi_next_sibling_or_end(node: DomNode, end: DomNode) -> DomNode
-
 @external(javascript, "../../lui_dom_ffi.mjs", "create_host_state")
 fn ffi_create_host_state(container: DomNode) -> HostState
-
-@external(javascript, "../../lui_dom_ffi.mjs", "set_host_hydrating")
-fn ffi_set_host_hydrating(state: HostState) -> Nil
 
 @external(javascript, "../../lui_dom_ffi.mjs", "enable_dom_head")
 fn ffi_enable_dom_head() -> fn(ResolvedHead) -> Nil
@@ -71,22 +56,6 @@ fn ffi_apply_document_head_for_host(
 
 @external(javascript, "../../lui_dom_ffi.mjs", "node_namespace")
 fn ffi_node_namespace(node: DomNode) -> Namespace
-
-@external(javascript, "../../lui_dom_ffi.mjs", "host_reconcile_adopted_attrs")
-fn ffi_reconcile_adopted_attrs(
-  node: DomNode,
-  ns: Namespace,
-  class_name: String,
-  attrs: List(Attr),
-  styles: List(#(String, String)),
-) -> Nil
-
-@external(javascript, "../../lui_dom_ffi.mjs", "host_capture_dirty_control")
-fn ffi_capture_dirty_control(
-  state: HostState,
-  node: DomNode,
-  tag: String,
-) -> Nil
 
 @external(javascript, "../../lui_dom_ffi.mjs", "create_element")
 fn ffi_create_element(tag: String) -> DomNode
@@ -108,9 +77,6 @@ fn ffi_set_text(node: DomNode, text: String) -> Nil
 
 @external(javascript, "../../lui_dom_ffi.mjs", "set_class")
 fn ffi_set_class(node: DomNode, class_name: String) -> Nil
-
-@external(javascript, "../../lui_dom_ffi.mjs", "get_attr")
-fn ffi_get_attr(node: DomNode, name: String) -> Option(String)
 
 @external(javascript, "../../lui_dom_ffi.mjs", "set_attr")
 fn ffi_set_attr(node: DomNode, name: String, value: String) -> Nil
@@ -222,60 +188,18 @@ pub fn make_host(container: DomNode) -> Host(DomNode) {
   )
 }
 
-/// Construct a browser `Host(DomNode)` configured for SSR hydration together with
-/// internal DOM adoption hooks (namespace inspection, stale attr/style cleanup,
-/// and pre-hydration dirty form-control capture).
-pub fn make_hydration_host(
-  container: DomNode,
-) -> #(Host(DomNode), HydrationDomHooks(DomNode)) {
-  let state = make_hydrating_state(container)
-  #(
-    build_host(
-      state,
-      Some(fn(node, rec, is_first) {
-        ffi_set_event_record(state, node, rec, is_first)
-      }),
-    ),
-    build_hydration_hooks(state),
-  )
+@internal
+pub fn create_host_state(container: DomNode) -> HostState {
+  ffi_create_host_state(container)
 }
 
-/// Construct a browser hydration host and its fast paths using one root state.
-pub fn make_browser_adoption(
-  container: DomNode,
-) -> #(
-  Host(DomNode),
-  kernel.HydrationDomHooks(DomNode),
-  kernel.BrowserOps(DomNode),
-  kernel.AdoptionOps(DomNode),
-) {
-  let state = make_hydrating_state(container)
-  #(
-    build_host(state, None),
-    build_hydration_hooks(state),
-    build_browser_ops(state),
-    build_adoption_ops(),
-  )
+@internal
+pub fn node_namespace(node: DomNode) -> Namespace {
+  ffi_node_namespace(node)
 }
 
-fn make_hydrating_state(container: DomNode) -> HostState {
-  let state = ffi_create_host_state(container)
-  ffi_set_host_hydrating(state)
-  state
-}
-
-fn build_hydration_hooks(state: HostState) -> HydrationDomHooks(DomNode) {
-  HydrationDomHooks(
-    element_namespace: ffi_node_namespace,
-    get_attr: ffi_get_attr,
-    reconcile_adopted_attrs: ffi_reconcile_adopted_attrs,
-    capture_dirty_control: fn(node, tag) {
-      ffi_capture_dirty_control(state, node, tag)
-    },
-  )
-}
-
-fn build_browser_ops(state: HostState) -> kernel.BrowserOps(DomNode) {
+@internal
+pub fn build_browser_ops(state: HostState) -> kernel.BrowserOps(DomNode) {
   kernel.BrowserOps(
     create_checked: ffi_create_checked,
     write_attr: ffi_write_runtime_attr,
@@ -285,15 +209,8 @@ fn build_browser_ops(state: HostState) -> kernel.BrowserOps(DomNode) {
   )
 }
 
-fn build_adoption_ops() -> kernel.AdoptionOps(DomNode) {
-  kernel.AdoptionOps(
-    try_apply: ffi_try_apply_adopted,
-    first_or_end: ffi_first_child_or_end,
-    next_or_end: ffi_next_sibling_or_end,
-  )
-}
-
-fn build_host(
+@internal
+pub fn build_host(
   state: HostState,
   set_event_record: Option(fn(DomNode, Option(HostEventRecord), Bool) -> Nil),
 ) -> Host(DomNode) {
@@ -367,7 +284,7 @@ pub fn mount_with(
   let host = build_host(state, None)
   let ops = build_browser_ops(state)
   let root_ns =
-    kernel.child_namespace_for(
+    path_ns.child_namespace_for(
       ffi_node_namespace(container),
       ffi_tag_name(container),
     )
@@ -427,7 +344,7 @@ pub fn mount_selector_with(
 }
 
 /// Convert an opaque `mount.HostNode` received inside a `Mount` callback to `DomNode`.
-pub fn as_dom_node(node: HostNode) -> DomNode {
+pub fn to_dom_node(node: HostNode) -> DomNode {
   ffi.unsafe_coerce(node)
 }
 

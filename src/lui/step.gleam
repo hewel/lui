@@ -1,3 +1,4 @@
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import lui/command.{type Command}
@@ -5,28 +6,89 @@ import lui/internal/cmd_engine
 import lui/internal/ffi.{type Erased}
 import lui/internal/share_engine
 
-/// Typed shared-state channel token linking an ancestor owner (`shares`),
-/// descendant readers (`reads`), and upward `step.send(step, key, owner_msg)` messages.
+/// Typed read-only shared-state token linking an ancestor owner (`shares` /
+/// `shares_readonly`) with descendant readers (`reads`, `view.read`,
+/// `component.update_read`, `component.part_read`).
+///
+/// Every call to `read_key` mints a fresh unique identity so unrelated modules
+/// can never accidentally collide by choosing the same display name.
+pub opaque type ReadKey(value) {
+  ReadKey(id: String, name: String)
+}
+
+/// Typed read/write shared-state channel token linking an ancestor owner
+/// (`shares`), descendant readers (`to_read_key`), and upward
+/// `step.send(step, key, owner_msg)` messages.
 ///
 /// The phantom type parameters `value` and `owner_msg` guarantee compile-time
 /// agreement between owners, readers, and senders.
 pub opaque type SharedKey(value, owner_msg) {
-  SharedKey(id: String)
+  SharedKey(read: ReadKey(value))
 }
 
-/// Create a typed `SharedKey` with a unique string identifier.
-pub fn shared_key(id: String) -> SharedKey(value, owner_msg) {
-  SharedKey(id: id)
+/// Create a fresh read-only `ReadKey` with a human-readable `name`.
+pub fn read_key(name: String) -> ReadKey(value) {
+  ReadKey(id: "k#" <> int.to_string(ffi.next_uid()) <> "/" <> name, name: name)
 }
 
-/// Return the unique string identifier of a `SharedKey`.
-pub fn shared_key_id(key: SharedKey(value, owner_msg)) -> String {
+/// Create a fresh bidirectional `SharedKey` with a human-readable `name`.
+pub fn shared_key(name: String) -> SharedKey(value, owner_msg) {
+  SharedKey(read: read_key(name))
+}
+
+/// Project a `SharedKey` to its read-only `ReadKey` capability (zero-allocation).
+pub fn to_read_key(key: SharedKey(value, owner_msg)) -> ReadKey(value) {
+  key.read
+}
+
+/// Return the human-readable display name of a `ReadKey`.
+pub fn read_key_name(key: ReadKey(value)) -> String {
+  key.name
+}
+
+/// Return the human-readable display name of a `SharedKey`.
+pub fn shared_key_name(key: SharedKey(value, owner_msg)) -> String {
+  key.read.name
+}
+
+/// Internal unique runtime channel identifier of a `ReadKey`.
+@internal
+pub fn read_key_id(key: ReadKey(value)) -> String {
   key.id
 }
 
-/// Internal representation of a message sent upward to a nearest enclosing shared owner.
-pub type OwnerSend {
+/// Internal unique runtime channel identifier of a `SharedKey`.
+@internal
+pub fn shared_key_id(key: SharedKey(value, owner_msg)) -> String {
+  key.read.id
+}
+
+/// Opaque message sent upward to the nearest enclosing shared-state owner.
+pub opaque type OwnerSend {
   OwnerSend(key_id: String, message: Erased)
+}
+
+/// Extract the typed `owner_msg` from an `OwnerSend` if it targets `key`.
+pub fn owner_message_for(
+  send: OwnerSend,
+  key: SharedKey(value, owner_msg),
+) -> Option(owner_msg) {
+  case send.key_id == key.read.id {
+    True -> Some(ffi.unsafe_coerce(send.message))
+    False -> None
+  }
+}
+
+/// Internal target channel ID of an `OwnerSend`.
+@internal
+pub fn owner_send_key_id(send: OwnerSend) -> String {
+  send.key_id
+}
+
+/// Internal erased payload of an `OwnerSend`.
+@internal
+pub fn owner_send_message(send: OwnerSend) -> Erased {
+  send.message
 }
 
 /// Infinite-query pagination action requested by a component transition.
@@ -59,11 +121,6 @@ pub fn stay(model: model) -> Step(model, msg, event) {
     list_actions: [],
     view_transition: None,
   )
-}
-
-/// Alias of `stay`, mirroring `@effect/ui`'s `$.set(model)`.
-pub fn set(model: model) -> Step(model, msg, event) {
-  stay(model)
 }
 
 /// Replace the `model` in an existing `Step` while keeping accumulated effects.
@@ -161,7 +218,8 @@ pub fn send(
   owner_msg: owner_msg,
 ) -> Step(model, msg, event) {
   share_engine.register()
-  let item = OwnerSend(key_id: key.id, message: ffi.unsafe_coerce(owner_msg))
+  let item =
+    OwnerSend(key_id: key.read.id, message: ffi.unsafe_coerce(owner_msg))
   case step.owner_sends {
     [] -> Step(..step, owner_sends: [item])
     existing -> Step(..step, owner_sends: list.append(existing, [item]))

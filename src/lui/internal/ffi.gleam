@@ -1,3 +1,4 @@
+import gleam/dynamic.{type Dynamic}
 import gleam/option.{type Option}
 
 /// Opaque type-erased value used strictly inside internal framework boundaries
@@ -69,6 +70,13 @@ pub fn next_uid() -> Int
 
 @external(javascript, "../../lui_ffi.mjs", "object_identity_token")
 pub fn object_identity_token(value: Erased) -> Int
+
+// Monomorphic package-instance lazy-once singleton slots (NO generic string-to-key cache!)
+@external(javascript, "../../lui_ffi.mjs", "feature_registry_key_once")
+pub fn feature_registry_key_once(make: fn() -> a) -> a
+
+@external(javascript, "../../lui_ffi.mjs", "query_client_key_once")
+pub fn query_client_key_once(make: fn() -> a) -> a
 
 // --- Mutable Ref ---
 
@@ -269,10 +277,19 @@ pub fn try_call3(f: fn(a, b, c) -> d, x: a, y: b, z: c) -> Result(d, String)
 @external(javascript, "../../lui_ffi.mjs", "try_finally")
 pub fn try_finally(body: fn() -> a, cleanup: fn() -> Nil) -> a
 
-@external(javascript, "../../lui_ffi.mjs", "throw_error")
-pub fn throw_error(message: String) -> a
-
 // --- JSON, Escaping, URI & Security ---
+
+/// Validates that a parsed/produced JS value is a strict acyclic JSON wire graph.
+@external(javascript, "../../lui_ffi.mjs", "is_json_wire")
+pub fn is_json_wire(value: Dynamic) -> Bool
+
+/// Strict safe-integer check (`Number.isSafeInteger`).
+@external(javascript, "../../lui_ffi.mjs", "is_safe_int")
+pub fn is_safe_int(value: Int) -> Bool
+
+/// Strict finite number check (`Number.isFinite`).
+@external(javascript, "../../lui_ffi.mjs", "is_finite_float")
+pub fn is_finite_float(value: Float) -> Bool
 
 @external(javascript, "../../lui_ffi.mjs", "json_stringify")
 pub fn json_stringify(value: Erased) -> Result(String, String)
@@ -405,6 +422,26 @@ pub fn call_sub_reconcile(env: a, inst: b, sub_tree: c) -> Nil
 
 @external(javascript, "../../lui_ffi.mjs", "call_sub_stop_all")
 pub fn call_sub_stop_all(env: a, inst: b) -> Nil
+
+@external(javascript, "../../lui_ffi.mjs", "register_observer_engine")
+pub fn register_observer_engine(
+  reconcile_fn: Erased,
+  stop_all_fn: Erased,
+  park_fn: Erased,
+  unpark_fn: Erased,
+) -> Nil
+
+@external(javascript, "../../lui_ffi.mjs", "call_observer_reconcile")
+pub fn call_observer_reconcile(env: a, inst: b, observers: c) -> Nil
+
+@external(javascript, "../../lui_ffi.mjs", "call_observer_stop_all")
+pub fn call_observer_stop_all(inst: a) -> Nil
+
+@external(javascript, "../../lui_ffi.mjs", "call_observer_park")
+pub fn call_observer_park(inst: a) -> Nil
+
+@external(javascript, "../../lui_ffi.mjs", "call_observer_unpark")
+pub fn call_observer_unpark(env: a, inst: b, observers: c) -> Nil
 
 @external(javascript, "../../lui_ffi.mjs", "register_share_engine")
 pub fn register_share_engine(

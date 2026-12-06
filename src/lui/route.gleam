@@ -74,9 +74,9 @@ pub type PrintError {
 }
 
 type SegmentPattern {
-  StaticSeg(String)
-  ParamSeg(String)
-  RestSeg
+  StaticSegment(String)
+  ParameterSegment(String)
+  RestSegment
 }
 
 type CompiledTableItem(a) {
@@ -117,19 +117,19 @@ pub fn root() -> Route(Nil) {
 
 /// Match and print one or more literal path segments (e.g. `lit("users")` or `lit("api/v1")`).
 pub fn lit(path: String) -> Route(Nil) {
-  let literal_segs = split_clean_segments(path)
-  let ranks = list.map(literal_segs, fn(_) { 0 })
+  let literal_segments = split_clean_segments(path)
+  let ranks = list.map(literal_segments, fn(_) { 0 })
   Route(
     base: "",
     ranks: ranks,
     is_catch_all: False,
     match_prefix: fn(segments, _search) {
-      case consume_literals(literal_segs, segments) {
+      case consume_literals(literal_segments, segments) {
         Some(rest) -> Some(#(Nil, rest, [], False, False))
         None -> None
       }
     },
-    encode_parts: fn(_) { Some(#(literal_segs, [])) },
+    encode_parts: fn(_) { Some(#(literal_segments, [])) },
   )
 }
 
@@ -141,7 +141,8 @@ pub fn param(_name: String) -> Route(String) {
     is_catch_all: False,
     match_prefix: fn(segments, _search) {
       case segments {
-        [seg, ..rest] if seg != "" -> Some(#(seg, rest, [], False, False))
+        [segment, ..rest] if segment != "" ->
+          Some(#(segment, rest, [], False, False))
         _ -> None
       }
     },
@@ -162,15 +163,15 @@ pub fn int_param(_name: String) -> Route(Int) {
     is_catch_all: False,
     match_prefix: fn(segments, _search) {
       case segments {
-        [seg, ..rest] ->
-          case int.parse(seg) {
-            Ok(n) -> Some(#(n, rest, [], False, False))
+        [segment, ..rest] ->
+          case int.parse(segment) {
+            Ok(number) -> Some(#(number, rest, [], False, False))
             Error(Nil) -> None
           }
         [] -> None
       }
     },
-    encode_parts: fn(n) { Some(#([int.to_string(n)], [])) },
+    encode_parts: fn(number) { Some(#([int.to_string(number)], [])) },
   )
 }
 
@@ -184,7 +185,7 @@ pub fn rest() -> Route(List(String)) {
       Some(#(segments, [], [], False, False))
     },
     encode_parts: fn(segments) {
-      let clean = list.filter(segments, fn(s) { s != "" })
+      let clean = list.filter(segments, fn(segment) { segment != "" })
       Some(#(clean, []))
     },
   )
@@ -212,24 +213,40 @@ pub fn seq(first: Route(a), second: Route(b)) -> Route(#(a, b)) {
     match_prefix: fn(segments, search) {
       case first.match_prefix(segments, search) {
         None -> None
-        Some(#(a, rem1, inv1, redir1, nf1)) ->
-          case second.match_prefix(rem1, search) {
+        Some(#(
+          first_value,
+          remaining,
+          first_invalid,
+          first_redirected,
+          first_not_found,
+        )) ->
+          case second.match_prefix(remaining, search) {
             None -> None
-            Some(#(b, rem2, inv2, redir2, nf2)) ->
+            Some(#(
+              second_value,
+              remaining,
+              second_invalid,
+              second_redirected,
+              second_not_found,
+            )) ->
               Some(#(
-                #(a, b),
-                rem2,
-                list.append(inv1, inv2),
-                redir1 || redir2,
-                nf1 || nf2,
+                #(first_value, second_value),
+                remaining,
+                list.append(first_invalid, second_invalid),
+                first_redirected || second_redirected,
+                first_not_found || second_not_found,
               ))
           }
       }
     },
     encode_parts: fn(pair) {
       case first.encode_parts(pair.0), second.encode_parts(pair.1) {
-        Some(#(s1, q1)), Some(#(s2, q2)) ->
-          Some(#(list.append(s1, s2), list.append(q1, q2)))
+        Some(#(first_path, first_search)), Some(#(second_path, second_search))
+        ->
+          Some(#(
+            list.append(first_path, second_path),
+            list.append(first_search, second_search),
+          ))
         None, _ | Some(_), None -> None
       }
     },
@@ -239,13 +256,13 @@ pub fn seq(first: Route(a), second: Route(b)) -> Route(#(a, b)) {
 /// Sequence a `Route(Nil)` prefix with a `Route(a)`, keeping the right value.
 pub fn seq_right(prefix: Route(Nil), next: Route(a)) -> Route(a) {
   seq(prefix, next)
-  |> map(decode: fn(pair) { pair.1 }, encode: fn(v) { Some(#(Nil, v)) })
+  |> map(decode: fn(pair) { pair.1 }, encode: fn(value) { Some(#(Nil, value)) })
 }
 
 /// Sequence a `Route(a)` with a `Route(Nil)` suffix, keeping the left value.
 pub fn seq_left(first: Route(a), suffix: Route(Nil)) -> Route(a) {
   seq(first, suffix)
-  |> map(decode: fn(pair) { pair.0 }, encode: fn(v) { Some(#(v, Nil)) })
+  |> map(decode: fn(pair) { pair.0 }, encode: fn(value) { Some(#(value, Nil)) })
 }
 
 /// Append a literal segment suffix onto an existing route without changing its value type.
@@ -282,14 +299,14 @@ pub fn map(
     match_prefix: fn(segments, search) {
       case route.match_prefix(segments, search) {
         None -> None
-        Some(#(v, rem, inv, redir, nf)) ->
-          Some(#(decode(v), rem, inv, redir, nf))
+        Some(#(value, remaining, invalid, redirected, not_found)) ->
+          Some(#(decode(value), remaining, invalid, redirected, not_found))
       }
     },
-    encode_parts: fn(b) {
-      case encode(b) {
+    encode_parts: fn(mapped) {
+      case encode(mapped) {
         None -> None
-        Some(a) -> route.encode_parts(a)
+        Some(value) -> route.encode_parts(value)
       }
     },
   )
@@ -308,17 +325,18 @@ pub fn try_map(
     match_prefix: fn(segments, search) {
       case route.match_prefix(segments, search) {
         None -> None
-        Some(#(v, rem, inv, redir, nf)) ->
-          case decode(v) {
-            Ok(b) -> Some(#(b, rem, inv, redir, nf))
+        Some(#(value, remaining, invalid, redirected, not_found)) ->
+          case decode(value) {
+            Ok(mapped) ->
+              Some(#(mapped, remaining, invalid, redirected, not_found))
             Error(Nil) -> None
           }
       }
     },
-    encode_parts: fn(b) {
-      case encode(b) {
+    encode_parts: fn(mapped) {
+      case encode(mapped) {
         None -> None
-        Some(a) -> route.encode_parts(a)
+        Some(value) -> route.encode_parts(value)
       }
     },
   )
@@ -339,7 +357,8 @@ pub fn as_catch_all(route: Route(a)) -> Route(a) {
   Route(..route, is_catch_all: True, match_prefix: fn(segments, search) {
     case route.match_prefix(segments, search) {
       None -> None
-      Some(#(v, rem, inv, redir, _nf)) -> Some(#(v, rem, inv, redir, True))
+      Some(#(value, remaining, invalid, redirected, _)) ->
+        Some(#(value, remaining, invalid, redirected, True))
     }
   })
 }
@@ -373,7 +392,8 @@ fn match_first_complete(
     [] -> None
     [head, ..tail] ->
       case head.match_prefix(segments, search) {
-        Some(#(v, [], inv, redir, nf)) -> Some(#(v, [], inv, redir, nf))
+        Some(#(value, [], invalid, redirected, not_found)) ->
+          Some(#(value, [], invalid, redirected, not_found))
         None | Some(#(_, [_, ..], _, _, _)) ->
           match_first_complete(tail, segments, search)
       }
@@ -397,8 +417,8 @@ fn encode_first(
 // --- Search Query Parameter Combinators ---
 
 /// Return the query parameter name associated with a `QueryParam`.
-pub fn query_param_key(qp: QueryParam(q)) -> String {
-  qp.key
+pub fn query_param_key(parameter: QueryParam(q)) -> String {
+  parameter.key
 }
 
 /// Optional string search parameter (`?key=value`).
@@ -411,9 +431,9 @@ pub fn query_string(key: String) -> QueryParam(Option(String)) {
         Ok([]) | Error(Nil) -> Ok(#(None, []))
       }
     },
-    encode: fn(opt) {
-      case opt {
-        Some(v) -> [#(key, v)]
+    encode: fn(optional) {
+      case optional {
+        Some(value) -> [#(key, value)]
         None -> []
       }
     },
@@ -461,15 +481,15 @@ pub fn query_int(key: String) -> QueryParam(Option(Int)) {
       case dict.get(search, key) {
         Ok([first, ..]) ->
           case int.parse(first) {
-            Ok(n) -> Ok(#(Some(n), []))
+            Ok(number) -> Ok(#(Some(number), []))
             Error(Nil) -> Ok(#(None, [key]))
           }
         Ok([]) | Error(Nil) -> Ok(#(None, []))
       }
     },
-    encode: fn(opt) {
-      case opt {
-        Some(n) -> [#(key, int.to_string(n))]
+    encode: fn(optional) {
+      case optional {
+        Some(number) -> [#(key, int.to_string(number))]
         None -> []
       }
     },
@@ -484,16 +504,16 @@ pub fn query_int_or(key: String, default: Int) -> QueryParam(Int) {
       case dict.get(search, key) {
         Ok([first, ..]) ->
           case int.parse(first) {
-            Ok(n) -> Ok(#(n, []))
+            Ok(number) -> Ok(#(number, []))
             Error(Nil) -> Ok(#(default, [key]))
           }
         Ok([]) | Error(Nil) -> Ok(#(default, []))
       }
     },
-    encode: fn(n) {
-      case n == default {
+    encode: fn(number) {
+      case number == default {
         True -> []
-        False -> [#(key, int.to_string(n))]
+        False -> [#(key, int.to_string(number))]
       }
     },
   )
@@ -533,12 +553,12 @@ pub fn query_list(key: String) -> QueryParam(List(String)) {
         Error(Nil) -> Ok(#([], []))
       }
     },
-    encode: fn(values) { list.map(values, fn(v) { #(key, v) }) },
+    encode: fn(values) { list.map(values, fn(value) { #(key, value) }) },
   )
 }
 
 /// Attach a typed search `QueryParam(q)` to a route, producing `Route(#(a, q))`.
-pub fn with_query(route: Route(a), qp: QueryParam(q)) -> Route(#(a, q)) {
+pub fn with_query(route: Route(a), parameter: QueryParam(q)) -> Route(#(a, q)) {
   Route(
     base: route.base,
     ranks: route.ranks,
@@ -546,10 +566,16 @@ pub fn with_query(route: Route(a), qp: QueryParam(q)) -> Route(#(a, q)) {
     match_prefix: fn(segments, search) {
       case route.match_prefix(segments, search) {
         None -> None
-        Some(#(a, rem, inv1, redir, nf)) ->
-          case qp.decode(search) {
-            Ok(#(q, inv2)) ->
-              Some(#(#(a, q), rem, list.append(inv1, inv2), redir, nf))
+        Some(#(value, remaining, invalid, redirected, not_found)) ->
+          case parameter.decode(search) {
+            Ok(#(query, invalid_query)) ->
+              Some(#(
+                #(value, query),
+                remaining,
+                list.append(invalid, invalid_query),
+                redirected,
+                not_found,
+              ))
             Error(Nil) -> None
           }
       }
@@ -557,17 +583,23 @@ pub fn with_query(route: Route(a), qp: QueryParam(q)) -> Route(#(a, q)) {
     encode_parts: fn(pair) {
       case route.encode_parts(pair.0) {
         None -> None
-        Some(#(segs, existing_q)) ->
-          Some(#(segs, list.append(existing_q, qp.encode(pair.1))))
+        Some(#(segments, existing_query)) ->
+          Some(#(
+            segments,
+            list.append(existing_query, parameter.encode(pair.1)),
+          ))
       }
     },
   )
 }
 
 /// Attach a search `QueryParam(q)` to a `Route(Nil)`, yielding `Route(q)` directly.
-pub fn with_query_only(route: Route(Nil), qp: QueryParam(q)) -> Route(q) {
-  with_query(route, qp)
-  |> map(decode: fn(pair) { pair.1 }, encode: fn(q) { Some(#(Nil, q)) })
+pub fn with_query_only(
+  route: Route(Nil),
+  parameter: QueryParam(q),
+) -> Route(q) {
+  with_query(route, parameter)
+  |> map(decode: fn(pair) { pair.1 }, encode: fn(query) { Some(#(Nil, query)) })
 }
 
 /// Attach custom multi-parameter search decode/encode functions to a route.
@@ -584,10 +616,16 @@ pub fn with_search(
     match_prefix: fn(segments, search) {
       case route.match_prefix(segments, search) {
         None -> None
-        Some(#(a, rem, inv1, redir, nf)) ->
+        Some(#(value, remaining, invalid, redirected, not_found)) ->
           case decode(search) {
-            Ok(#(q, inv2)) ->
-              Some(#(#(a, q), rem, list.append(inv1, inv2), redir, nf))
+            Ok(#(query, invalid_query)) ->
+              Some(#(
+                #(value, query),
+                remaining,
+                list.append(invalid, invalid_query),
+                redirected,
+                not_found,
+              ))
             Error(Nil) -> None
           }
       }
@@ -595,8 +633,8 @@ pub fn with_search(
     encode_parts: fn(pair) {
       case route.encode_parts(pair.0) {
         None -> None
-        Some(#(segs, existing_q)) ->
-          Some(#(segs, list.append(existing_q, encode(pair.1))))
+        Some(#(segments, existing_query)) ->
+          Some(#(segments, list.append(existing_query, encode(pair.1))))
       }
     },
   )
@@ -632,28 +670,28 @@ pub fn table(
   redirects: List(RedirectEntry(a)),
 ) -> Route(a) {
   let compiled_routes =
-    list.index_map(entries, fn(e, idx) {
-      let segs = parse_pattern(e.pattern)
-      let ranks = pattern_ranks(segs)
-      let is_catch_all = segs == [RestSeg]
+    list.index_map(entries, fn(entry, index) {
+      let segments = parse_pattern(entry.pattern)
+      let ranks = pattern_ranks(segments)
+      let is_catch_all = segments == [RestSegment]
       CompiledRoute(
-        order: idx,
+        order: index,
         ranks: ranks,
-        segments: segs,
+        segments: segments,
         is_catch_all: is_catch_all,
-        decode: e.decode,
-        encode: e.encode,
+        decode: entry.decode,
+        encode: entry.encode,
       )
     })
   let offset = list.length(entries)
   let compiled_redirects =
-    list.index_map(redirects, fn(r, idx) {
-      let segs = parse_pattern(r.pattern)
+    list.index_map(redirects, fn(redirect, index) {
+      let segments = parse_pattern(redirect.pattern)
       CompiledRedirect(
-        order: offset + idx,
-        ranks: pattern_ranks(segs),
-        segments: segs,
-        target: r.target,
+        order: offset + index,
+        ranks: pattern_ranks(segments),
+        segments: segments,
+        target: redirect.target,
       )
     })
   let ranked =
@@ -747,16 +785,8 @@ pub fn parse(route: Route(a), raw_url: String) -> Option(a) {
   parse_url(route, raw_url)
 }
 
-/// Print a typed route as a URL, falling back to the base URL for display only.
-pub fn print_url(route: Route(a), value: a) -> String {
-  case try_print_url(route, value) {
-    Ok(url) -> url
-    Error(NoMatchingEncoder) -> format_with_base(route.base, [], [])
-  }
-}
-
 /// Print a full URL, including the base and query, if a branch encodes `value`.
-pub fn try_print_url(route: Route(a), value: a) -> Result(String, PrintError) {
+pub fn print_url(route: Route(a), value: a) -> Result(String, PrintError) {
   case route.encode_parts(value) {
     None -> Error(NoMatchingEncoder)
     Some(#(segments, query_pairs)) ->
@@ -764,26 +794,8 @@ pub fn try_print_url(route: Route(a), value: a) -> Result(String, PrintError) {
   }
 }
 
-/// Alias of `print_url`, matching `DESIGN.md`'s `route.print`.
-pub fn print(route: Route(a), value: a) -> String {
-  print_url(route, value)
-}
-
-/// Alias of `print_url` for building anchor `href` attributes.
-pub fn href(route: Route(a), value: a) -> String {
-  print_url(route, value)
-}
-
-/// Print only the normalized path, falling back to `"/"` for display only.
-pub fn print_path(route: Route(a), value: a) -> String {
-  case try_print_path(route, value) {
-    Ok(path) -> path
-    Error(NoMatchingEncoder) -> "/"
-  }
-}
-
 /// Print the normalized path, excluding the base and query, if a branch encodes `value`.
-pub fn try_print_path(route: Route(a), value: a) -> Result(String, PrintError) {
+pub fn print_path(route: Route(a), value: a) -> Result(String, PrintError) {
   case route.encode_parts(value) {
     None -> Error(NoMatchingEncoder)
     Some(#(segments, _)) -> Ok(format_segments_path(segments))
@@ -796,33 +808,33 @@ pub fn try_print_path(route: Route(a), value: a) -> Result(String, PrintError) {
 pub fn split_url(raw_url: String) -> UrlParts {
   let stripped = strip_origin(raw_url)
   let #(before_hash, hash) = case string.split_once(stripped, on: "#") {
-    Ok(#(before, h)) -> #(before, "#" <> h)
+    Ok(#(before, fragment)) -> #(before, "#" <> fragment)
     Error(Nil) -> #(stripped, "")
   }
   let #(raw_path, raw_search) = case string.split_once(before_hash, on: "?") {
-    Ok(#(p, q)) -> #(p, q)
+    Ok(#(path, query)) -> #(path, query)
     Error(Nil) -> #(before_hash, "")
   }
   let pathname = case raw_path {
     "" -> "/"
-    p ->
-      case string.starts_with(p, "/") {
-        True -> p
-        False -> "/" <> p
+    path ->
+      case string.starts_with(path, "/") {
+        True -> path
+        False -> "/" <> path
       }
   }
   let trailing_slash = pathname != "/" && string.ends_with(pathname, "/")
   let segments =
     pathname
     |> string.split(on: "/")
-    |> list.filter(fn(s) { s != "" })
+    |> list.filter(fn(segment) { segment != "" })
     |> list.map(decode_path_segment_lossy)
   let query = parse_query_string(raw_search)
   UrlParts(
     pathname: pathname,
     search: case raw_search {
       "" -> ""
-      q -> "?" <> q
+      query -> "?" <> query
     },
     hash: hash,
     segments: segments,
@@ -842,20 +854,20 @@ pub fn parse_query_string(raw: String) -> Dict(String, List(String)) {
     _ ->
       cleaned
       |> string.split(on: "&")
-      |> list.fold(dict.new(), fn(acc, part) {
+      |> list.fold(dict.new(), fn(query, part) {
         case part {
-          "" -> acc
+          "" -> query
           _ -> {
-            let #(raw_k, raw_v) = case string.split_once(part, on: "=") {
-              Ok(#(k, v)) -> #(k, v)
+            let #(raw_key, raw_value) = case string.split_once(part, on: "=") {
+              Ok(#(key, value)) -> #(key, value)
               Error(Nil) -> #(part, "")
             }
-            let key = decode_query_component(raw_k)
-            let val = decode_query_component(raw_v)
-            dict.upsert(in: acc, update: key, with: fn(existing) {
+            let key = decode_query_component(raw_key)
+            let value = decode_query_component(raw_value)
+            dict.upsert(in: query, update: key, with: fn(existing) {
               case existing {
-                None -> [val]
-                Some(prev) -> list.append(prev, [val])
+                None -> [value]
+                Some(previous) -> list.append(previous, [value])
               }
             })
           }
@@ -887,26 +899,26 @@ pub fn print_query_string(pairs: List(#(String, String))) -> String {
 fn split_url_strict(raw_url: String) -> Result(UrlParts, Nil) {
   let stripped = strip_origin(raw_url)
   let #(before_hash, hash) = case string.split_once(stripped, on: "#") {
-    Ok(#(before, h)) -> #(before, "#" <> h)
+    Ok(#(before, fragment)) -> #(before, "#" <> fragment)
     Error(Nil) -> #(stripped, "")
   }
   let #(raw_path, raw_search) = case string.split_once(before_hash, on: "?") {
-    Ok(#(p, q)) -> #(p, q)
+    Ok(#(path, query)) -> #(path, query)
     Error(Nil) -> #(before_hash, "")
   }
   let pathname = case raw_path {
     "" -> "/"
-    p ->
-      case string.starts_with(p, "/") {
-        True -> p
-        False -> "/" <> p
+    path ->
+      case string.starts_with(path, "/") {
+        True -> path
+        False -> "/" <> path
       }
   }
   let trailing_slash = pathname != "/" && string.ends_with(pathname, "/")
   let raw_segments =
     pathname
     |> string.split(on: "/")
-    |> list.filter(fn(s) { s != "" })
+    |> list.filter(fn(segment) { segment != "" })
   case decode_segments_strict(raw_segments, []) {
     Error(Nil) -> Error(Nil)
     Ok(segments) ->
@@ -914,7 +926,7 @@ fn split_url_strict(raw_url: String) -> Result(UrlParts, Nil) {
         pathname: pathname,
         search: case raw_search {
           "" -> ""
-          q -> "?" <> q
+          query -> "?" <> query
         },
         hash: hash,
         segments: segments,
@@ -926,22 +938,23 @@ fn split_url_strict(raw_url: String) -> Result(UrlParts, Nil) {
 
 fn decode_segments_strict(
   raw: List(String),
-  acc: List(String),
+  decoded_segments: List(String),
 ) -> Result(List(String), Nil) {
   case raw {
-    [] -> Ok(list.reverse(acc))
-    [seg, ..rest] ->
-      case ffi.decode_uri_component(seg) {
-        Ok(decoded) -> decode_segments_strict(rest, [decoded, ..acc])
+    [] -> Ok(list.reverse(decoded_segments))
+    [segment, ..rest] ->
+      case ffi.decode_uri_component(segment) {
+        Ok(decoded) ->
+          decode_segments_strict(rest, [decoded, ..decoded_segments])
         Error(_) -> Error(Nil)
       }
   }
 }
 
-fn decode_path_segment_lossy(seg: String) -> String {
-  case ffi.decode_uri_component(seg) {
+fn decode_path_segment_lossy(segment: String) -> String {
+  case ffi.decode_uri_component(segment) {
     Ok(decoded) -> decoded
-    Error(_) -> seg
+    Error(_) -> segment
   }
 }
 
@@ -960,7 +973,7 @@ fn encode_query_component(raw: String) -> String {
 fn split_clean_segments(raw: String) -> List(String) {
   raw
   |> string.split(on: "/")
-  |> list.filter(fn(s) { s != "" })
+  |> list.filter(fn(segment) { segment != "" })
 }
 
 fn consume_literals(
@@ -969,7 +982,9 @@ fn consume_literals(
 ) -> Option(List(String)) {
   case expected, actual {
     [], rest -> Some(rest)
-    [e, ..er], [a, ..ar] if e == a -> consume_literals(er, ar)
+    [expected_segment, ..expected_rest], [actual_segment, ..actual_rest]
+      if expected_segment == actual_segment
+    -> consume_literals(expected_rest, actual_rest)
     _, _ -> None
   }
 }
@@ -990,13 +1005,14 @@ fn strip_origin(raw: String) -> String {
 }
 
 fn drop_authority(after_scheme: String) -> String {
-  let slash_idx = find_char_index(after_scheme, "/")
-  let query_idx = find_char_index(after_scheme, "?")
-  let hash_idx = find_char_index(after_scheme, "#")
-  let best = min_option_int(slash_idx, min_option_int(query_idx, hash_idx))
+  let slash_index = find_char_index(after_scheme, "/")
+  let query_index = find_char_index(after_scheme, "?")
+  let hash_index = find_char_index(after_scheme, "#")
+  let best =
+    min_option_int(slash_index, min_option_int(query_index, hash_index))
   case best {
     None -> "/"
-    Some(idx) -> string.drop_start(from: after_scheme, up_to: idx)
+    Some(index) -> string.drop_start(from: after_scheme, up_to: index)
   }
 }
 
@@ -1007,18 +1023,17 @@ fn find_char_index(haystack: String, needle: String) -> Option(Int) {
   }
 }
 
-fn min_option_int(a: Option(Int), b: Option(Int)) -> Option(Int) {
-  case a, b {
-    None, x -> x
-    x, None -> x
-    Some(x), Some(y) -> Some(int.min(x, y))
+fn min_option_int(first: Option(Int), second: Option(Int)) -> Option(Int) {
+  case first, second {
+    None, value | value, None -> value
+    Some(first), Some(second) -> Some(int.min(first, second))
   }
 }
 
-fn strip_trailing_slashes(s: String) -> String {
-  case s != "/" && string.ends_with(s, "/") {
-    True -> strip_trailing_slashes(string.drop_end(from: s, up_to: 1))
-    False -> s
+fn strip_trailing_slashes(path: String) -> String {
+  case path != "/" && string.ends_with(path, "/") {
+    True -> strip_trailing_slashes(string.drop_end(from: path, up_to: 1))
+    False -> path
   }
 }
 
@@ -1034,10 +1049,10 @@ fn extract_for_base(
         Ok(#(_, fragment)) ->
           case fragment {
             "" -> Some(#("/", False))
-            f ->
-              case string.starts_with(f, "/") {
-                True -> Some(#(f, False))
-                False -> Some(#("/" <> f, False))
+            fragment ->
+              case string.starts_with(fragment, "/") {
+                True -> Some(#(fragment, False))
+                False -> Some(#("/" <> fragment, False))
               }
           }
         Error(Nil) ->
@@ -1048,11 +1063,11 @@ fn extract_for_base(
       }
     prefix -> {
       let #(before_hash, hash) = case string.split_once(stripped, on: "#") {
-        Ok(#(before, h)) -> #(before, "#" <> h)
+        Ok(#(before, fragment)) -> #(before, "#" <> fragment)
         Error(Nil) -> #(stripped, "")
       }
       let #(raw_path, search) = case string.split_once(before_hash, on: "?") {
-        Ok(#(p, q)) -> #(p, "?" <> q)
+        Ok(#(path, query)) -> #(path, "?" <> query)
         Error(Nil) -> #(before_hash, "")
       }
       case raw_path == prefix {
@@ -1060,9 +1075,9 @@ fn extract_for_base(
         False ->
           case string.starts_with(raw_path, prefix <> "/") {
             True -> {
-              let sub =
+              let suffix =
                 string.drop_start(from: raw_path, up_to: string.length(prefix))
-              Some(#(sub <> search <> hash, False))
+              Some(#(suffix <> search <> hash, False))
             }
             False -> None
           }
@@ -1105,55 +1120,59 @@ fn format_with_base(
 fn parse_pattern(pattern: String) -> List(SegmentPattern) {
   pattern
   |> split_clean_segments
-  |> list.map(fn(seg) {
-    case seg {
-      "*" -> RestSeg
+  |> list.map(fn(segment) {
+    case segment {
+      "*" -> RestSegment
       _ ->
-        case string.starts_with(seg, ":") {
-          True -> ParamSeg(string.drop_start(from: seg, up_to: 1))
-          False -> StaticSeg(seg)
+        case string.starts_with(segment, ":") {
+          True -> ParameterSegment(string.drop_start(from: segment, up_to: 1))
+          False -> StaticSegment(segment)
         }
     }
   })
 }
 
 fn pattern_ranks(segments: List(SegmentPattern)) -> List(Int) {
-  list.map(segments, fn(seg) {
-    case seg {
-      StaticSeg(_) -> 0
-      ParamSeg(_) -> 1
-      RestSeg -> 2
+  list.map(segments, fn(segment) {
+    case segment {
+      StaticSegment(_) -> 0
+      ParameterSegment(_) -> 1
+      RestSegment -> 2
     }
   })
 }
 
 fn compare_compiled_items(
-  a: CompiledTableItem(a),
-  b: CompiledTableItem(a),
+  first: CompiledTableItem(a),
+  second: CompiledTableItem(a),
 ) -> Order {
-  let #(ranks_a, order_a) = case a {
-    CompiledRoute(ranks: r, order: o, ..) -> #(r, o)
-    CompiledRedirect(ranks: r, order: o, ..) -> #(r, o)
+  let #(first_ranks, first_order) = case first {
+    CompiledRoute(ranks:, order:, ..) | CompiledRedirect(ranks:, order:, ..) -> #(
+      ranks,
+      order,
+    )
   }
-  let #(ranks_b, order_b) = case b {
-    CompiledRoute(ranks: r, order: o, ..) -> #(r, o)
-    CompiledRedirect(ranks: r, order: o, ..) -> #(r, o)
+  let #(second_ranks, second_order) = case second {
+    CompiledRoute(ranks:, order:, ..) | CompiledRedirect(ranks:, order:, ..) -> #(
+      ranks,
+      order,
+    )
   }
-  case compare_rank_lists(ranks_a, ranks_b) {
-    order.Eq -> int.compare(order_a, with: order_b)
+  case compare_rank_lists(first_ranks, second_ranks) {
+    order.Eq -> int.compare(first_order, with: second_order)
     order.Lt -> order.Lt
     order.Gt -> order.Gt
   }
 }
 
-fn compare_rank_lists(a: List(Int), b: List(Int)) -> Order {
-  case a, b {
+fn compare_rank_lists(first: List(Int), second: List(Int)) -> Order {
+  case first, second {
     [], [] -> order.Eq
     [], [_, ..] -> order.Lt
     [_, ..], [] -> order.Gt
-    [ha, ..ta], [hb, ..tb] ->
-      case int.compare(ha, with: hb) {
-        order.Eq -> compare_rank_lists(ta, tb)
+    [first_rank, ..first_rest], [second_rank, ..second_rest] ->
+      case int.compare(first_rank, with: second_rank) {
+        order.Eq -> compare_rank_lists(first_rest, second_rest)
         order.Lt -> order.Lt
         order.Gt -> order.Gt
       }
@@ -1163,20 +1182,29 @@ fn compare_rank_lists(a: List(Int), b: List(Int)) -> Order {
 fn match_pattern(
   pattern: List(SegmentPattern),
   segments: List(String),
-  acc: Dict(String, String),
+  params: Dict(String, String),
 ) -> Option(Dict(String, String)) {
   case pattern, segments {
-    [], [] -> Some(acc)
-    [RestSeg], rest_segs ->
+    [], [] -> Some(params)
+    [RestSegment], rest ->
       Some(dict.insert(
-        into: acc,
+        into: params,
         for: "*",
-        insert: string.join(rest_segs, with: "/"),
+        insert: string.join(rest, with: "/"),
       ))
-    [StaticSeg(expected), ..pr], [actual, ..sr] if expected == actual ->
-      match_pattern(pr, sr, acc)
-    [ParamSeg(name), ..pr], [actual, ..sr] if actual != "" ->
-      match_pattern(pr, sr, dict.insert(into: acc, for: name, insert: actual))
+    [StaticSegment(expected), ..remaining_pattern],
+      [actual, ..remaining_segments]
+      if expected == actual
+    -> match_pattern(remaining_pattern, remaining_segments, params)
+    [ParameterSegment(name), ..remaining_pattern],
+      [actual, ..remaining_segments]
+      if actual != ""
+    ->
+      match_pattern(
+        remaining_pattern,
+        remaining_segments,
+        dict.insert(into: params, for: name, insert: actual),
+      )
     _, _ -> None
   }
 }
@@ -1190,21 +1218,22 @@ fn match_table_items(
     [] -> None
     [head, ..tail] ->
       case head {
-        CompiledRoute(segments: pat, is_catch_all: nf, decode: decode, ..) ->
-          case match_pattern(pat, segments, dict.new()) {
+        CompiledRoute(segments: pattern, is_catch_all: not_found, decode:, ..) ->
+          case match_pattern(pattern, segments, dict.new()) {
             None -> match_table_items(tail, segments, search)
             Some(params) ->
               case decode(params, search) {
-                Ok(#(route_val, inv)) -> Some(#(route_val, [], inv, False, nf))
+                Ok(#(value, invalid)) ->
+                  Some(#(value, [], invalid, False, not_found))
                 Error(Nil) -> match_table_items(tail, segments, search)
               }
           }
-        CompiledRedirect(segments: pat, target: target, ..) ->
-          case match_pattern(pat, segments, dict.new()) {
+        CompiledRedirect(segments: pattern, target:, ..) ->
+          case match_pattern(pattern, segments, dict.new()) {
             None -> match_table_items(tail, segments, search)
             Some(params) ->
               case target(params, search) {
-                Some(route_val) -> Some(#(route_val, [], [], True, False))
+                Some(value) -> Some(#(value, [], [], True, False))
                 None -> match_table_items(tail, segments, search)
               }
           }
@@ -1220,12 +1249,12 @@ fn encode_table_items(
     [] -> None
     [head, ..tail] ->
       case head {
-        CompiledRoute(segments: pat, encode: encode, ..) ->
+        CompiledRoute(segments: pattern, encode:, ..) ->
           case encode(value) {
             None -> encode_table_items(tail, value)
             Some(#(params, query_pairs)) ->
-              case fill_pattern(pat, params, []) {
-                Some(segs) -> Some(#(segs, query_pairs))
+              case fill_pattern(pattern, params, []) {
+                Some(segments) -> Some(#(segments, query_pairs))
                 None -> encode_table_items(tail, value)
               }
           }
@@ -1237,22 +1266,23 @@ fn encode_table_items(
 fn fill_pattern(
   pattern: List(SegmentPattern),
   params: Dict(String, String),
-  acc: List(String),
+  reversed_segments: List(String),
 ) -> Option(List(String)) {
   case pattern {
-    [] -> Some(list.reverse(acc))
-    [StaticSeg(s), ..rest] -> fill_pattern(rest, params, [s, ..acc])
-    [ParamSeg(name), ..rest] ->
+    [] -> Some(list.reverse(reversed_segments))
+    [StaticSegment(segment), ..rest] ->
+      fill_pattern(rest, params, [segment, ..reversed_segments])
+    [ParameterSegment(name), ..rest] ->
       case dict.get(params, name) {
         Ok("") | Error(Nil) -> None
-        Ok(val) -> fill_pattern(rest, params, [val, ..acc])
+        Ok(value) -> fill_pattern(rest, params, [value, ..reversed_segments])
       }
-    [RestSeg, ..] -> {
-      let tail_segs = case dict.get(params, "*") {
+    [RestSegment, ..] -> {
+      let tail_segments = case dict.get(params, "*") {
         Ok(raw) -> split_clean_segments(raw)
         Error(Nil) -> []
       }
-      Some(list.append(list.reverse(acc), tail_segs))
+      Some(list.append(list.reverse(reversed_segments), tail_segments))
     }
   }
 }

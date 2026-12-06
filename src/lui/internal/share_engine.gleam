@@ -1,45 +1,10 @@
 import gleam/option.{type Option, None, Some}
-import lui/internal/ffi.{
-  type Erased, type MutMap, type MutSet, type Ref, type Vec,
-}
-
-const f_disposed = 32
-
-const f_failed = 8192
+import lui/internal/ffi.{type Erased, type MutSet, type Ref, type Vec}
+import lui/internal/instance.{type Instance}
 
 const eq_true = Ok(True)
 
 const eq_false = Ok(False)
-
-@external(javascript, "../../lui_ffi.mjs", "inst_parent")
-fn inst_parent(inst: inst) -> Option(inst)
-
-@external(javascript, "../../lui_ffi.mjs", "inst_path")
-fn inst_path(inst: inst) -> String
-
-@external(javascript, "../../lui_ffi.mjs", "inst_model")
-fn inst_model(inst: inst) -> Erased
-
-@external(javascript, "../../lui_ffi.mjs", "inst_props")
-fn inst_props(inst: inst) -> Erased
-
-@external(javascript, "../../lui_ffi.mjs", "inst_flag")
-fn inst_flag(inst: inst, mask: Int) -> Bool
-
-@external(javascript, "../../lui_ffi.mjs", "inst_map_or_new")
-fn inst_map_or_new(inst: inst, field: String) -> MutMap(String, a)
-
-@external(javascript, "../../lui_ffi.mjs", "inst_map_get")
-fn inst_map_get(inst: inst, field: String, key: String) -> Option(a)
-
-@external(javascript, "../../lui_ffi.mjs", "inst_vec_or_new")
-fn inst_vec_or_new(inst: inst, field: String) -> Vec(a)
-
-@external(javascript, "../../lui_ffi.mjs", "inst_coll_values_vec")
-fn inst_coll_values_vec(inst: inst, field: String) -> Vec(a)
-
-@external(javascript, "../../lui_ffi.mjs", "inst_clear_coll")
-fn inst_clear_coll(inst: inst, field: String) -> Nil
 
 /// Internal unpacked share channel descriptor (avoids cycle with `lui/component`).
 pub type ShareSpecData {
@@ -60,34 +25,34 @@ pub type ReadSpecData {
   )
 }
 
-pub type SharedChannel(inst) {
+pub type SharedChannel(h) {
   SharedChannel(
     spec: ShareSpecData,
     value: Ref(Erased),
-    readers: MutSet(ReaderReg(inst)),
+    readers: MutSet(ReaderReg(h)),
   )
 }
 
-pub type ReaderReg(inst) {
-  ReaderReg(reader: inst, spec: ReadSpecData)
+pub type ReaderReg(h) {
+  ReaderReg(reader: Instance(h), spec: ReadSpecData)
 }
 
-pub type ReadBinding(inst) {
-  ReadBinding(channel: SharedChannel(inst), reg: ReaderReg(inst))
+pub type ReadBinding(h) {
+  ReadBinding(channel: SharedChannel(h), reg: ReaderReg(h))
 }
 
-pub type ShareEnv(inst) {
+pub type ShareEnv(h) {
   ShareEnv(
-    mark_dirty: fn(inst) -> Nil,
-    push_on_change: fn(inst, fn(Erased) -> Option(Erased), Erased) -> Nil,
-    send_erased: fn(inst, Erased) -> Nil,
-    fail_instance: fn(inst, String, String) -> Nil,
+    mark_dirty: fn(Instance(h)) -> Nil,
+    push_on_change: fn(Instance(h), fn(Erased) -> Option(Erased), Erased) -> Nil,
+    send_erased: fn(Instance(h), Erased) -> Nil,
+    fail_instance: fn(Instance(h), String, String) -> Nil,
     report_error: fn(String, String, String) -> Nil,
-    log_shared_updated: fn(inst, String) -> Nil,
+    log_shared_updated: fn(Instance(h), String) -> Nil,
   )
 }
 
-/// Register the shared-state engine (called lazily by `*_with_shares*`, `*_with_read*`, `step.send`).
+/// Register the shared-state engine (called lazily by `with_shares*`, `with_read*`, `step.send`).
 pub fn register() -> Nil {
   ffi.register_share_engine(
     ffi.unsafe_coerce(init_shares_impl),
@@ -100,7 +65,7 @@ pub fn register() -> Nil {
 }
 
 fn init_shares_impl(
-  inst: inst,
+  inst: Instance(h),
   shares: List(Erased),
   unpack: fn(Erased) -> ShareSpecData,
   model: Erased,
@@ -119,7 +84,7 @@ fn init_shares_impl(
               value: ffi.new_ref(val),
               readers: ffi.set_new(),
             )
-          ffi.map_set(inst_map_or_new(inst, "sharedChannels"), spec.key_id, ch)
+          ffi.map_set(instance.shared_channels_map(inst), spec.key_id, ch)
           init_shares_impl(inst, rest, unpack, model, props)
         }
       }
@@ -128,7 +93,7 @@ fn init_shares_impl(
 }
 
 fn bind_reads_impl(
-  inst: inst,
+  inst: Instance(h),
   reads: List(Erased),
   unpack: fn(Erased) -> ReadSpecData,
 ) -> Result(Nil, String) {
@@ -136,12 +101,12 @@ fn bind_reads_impl(
     [] -> Ok(Nil)
     [raw, ..rest] -> {
       let spec = unpack(raw)
-      case find_shared_owner(inst_parent(inst), spec.key_id) {
+      case find_shared_owner(instance.parent(inst), spec.key_id) {
         Some(#(_owner, ch)) -> {
           let reg = ReaderReg(reader: inst, spec: spec)
           ffi.set_add(ch.readers, reg)
           ffi.vec_push(
-            inst_vec_or_new(inst, "readBindings"),
+            instance.read_bindings_vec_or_new(inst),
             ReadBinding(channel: ch, reg: reg),
           )
           bind_reads_impl(inst, rest, unpack)
@@ -159,13 +124,13 @@ fn bind_reads_impl(
   }
 }
 
-fn unbind_reads_impl(inst: inst) -> Nil {
-  let bindings = inst_coll_values_vec(inst, "readBindings")
+fn unbind_reads_impl(inst: Instance(h)) -> Nil {
+  let bindings: Vec(ReadBinding(h)) = instance.read_bindings_vec(inst)
   unbind_reads_loop(bindings, 0, ffi.vec_length(bindings))
-  inst_clear_coll(inst, "readBindings")
+  instance.clear_read_bindings(inst)
 }
 
-fn unbind_reads_loop(vec: Vec(ReadBinding(inst)), idx: Int, len: Int) -> Nil {
+fn unbind_reads_loop(vec: Vec(ReadBinding(h)), idx: Int, len: Int) -> Nil {
   case idx >= len {
     True -> Nil
     False -> {
@@ -177,20 +142,20 @@ fn unbind_reads_loop(vec: Vec(ReadBinding(inst)), idx: Int, len: Int) -> Nil {
 }
 
 fn find_shared_owner(
-  cursor: Option(inst),
+  cursor: Option(Instance(h)),
   key_id: String,
-) -> Option(#(inst, SharedChannel(inst))) {
+) -> Option(#(Instance(h), SharedChannel(h))) {
   case cursor {
     None -> None
     Some(anc) ->
-      case inst_flag(anc, f_disposed) {
-        True -> find_shared_owner(inst_parent(anc), key_id)
+      case instance.is_disposed(anc) {
+        True -> find_shared_owner(instance.parent(anc), key_id)
         False -> {
-          let ch_opt: Option(SharedChannel(inst)) =
-            inst_map_get(anc, "sharedChannels", key_id)
+          let ch_opt: Option(SharedChannel(h)) =
+            instance.get_shared_channel(anc, key_id)
           case ch_opt {
             Some(ch) -> Some(#(anc, ch))
-            None -> find_shared_owner(inst_parent(anc), key_id)
+            None -> find_shared_owner(instance.parent(anc), key_id)
           }
         }
       }
@@ -198,7 +163,7 @@ fn find_shared_owner(
 }
 
 fn read_bound_channel(
-  bindings: Vec(ReadBinding(inst)),
+  bindings: Vec(ReadBinding(h)),
   idx: Int,
   len: Int,
   key_id: String,
@@ -216,43 +181,43 @@ fn read_bound_channel(
 }
 
 fn find_shared_owner_value(
-  cursor: Option(inst),
+  cursor: Option(Instance(h)),
   key_id: String,
 ) -> Option(Erased) {
   case cursor {
     None -> None
     Some(anc) ->
-      case inst_flag(anc, f_disposed) {
-        True -> find_shared_owner_value(inst_parent(anc), key_id)
+      case instance.is_disposed(anc) {
+        True -> find_shared_owner_value(instance.parent(anc), key_id)
         False -> {
-          let ch_opt: Option(SharedChannel(inst)) =
-            inst_map_get(anc, "sharedChannels", key_id)
+          let ch_opt: Option(SharedChannel(h)) =
+            instance.get_shared_channel(anc, key_id)
           case ch_opt {
             Some(ch) -> Some(ffi.get_ref(ch.value))
-            None -> find_shared_owner_value(inst_parent(anc), key_id)
+            None -> find_shared_owner_value(instance.parent(anc), key_id)
           }
         }
       }
   }
 }
 
-fn read_shared_for_impl(inst: inst, key_id: String) -> Option(Erased) {
-  let bindings = inst_coll_values_vec(inst, "readBindings")
+fn read_shared_for_impl(inst: Instance(h), key_id: String) -> Option(Erased) {
+  let bindings: Vec(ReadBinding(h)) = instance.read_bindings_vec(inst)
   let len = ffi.vec_length(bindings)
   case len > 0 {
     True ->
       case read_bound_channel(bindings, 0, len, key_id) {
         Some(_) as found -> found
-        None -> find_shared_owner_value(inst_parent(inst), key_id)
+        None -> find_shared_owner_value(instance.parent(inst), key_id)
       }
-    False -> find_shared_owner_value(inst_parent(inst), key_id)
+    False -> find_shared_owner_value(instance.parent(inst), key_id)
   }
 }
 
-fn sync_shares_impl(env: ShareEnv(inst), inst: inst) -> Nil {
-  let channels = inst_coll_values_vec(inst, "sharedChannels")
-  let model = inst_model(inst)
-  let props = inst_props(inst)
+fn sync_shares_impl(env: ShareEnv(h), inst: Instance(h)) -> Nil {
+  let channels: Vec(SharedChannel(h)) = instance.shared_channels_vec(inst)
+  let model = instance.model(inst)
+  let props = instance.props(inst)
   sync_shares_loop(
     env,
     inst,
@@ -265,9 +230,9 @@ fn sync_shares_impl(env: ShareEnv(inst), inst: inst) -> Nil {
 }
 
 fn sync_shares_loop(
-  env: ShareEnv(inst),
-  inst: inst,
-  channels: Vec(SharedChannel(inst)),
+  env: ShareEnv(h),
+  inst: Instance(h),
+  channels: Vec(SharedChannel(h)),
   idx: Int,
   len: Int,
   model: Erased,
@@ -314,7 +279,7 @@ fn sync_shares_loop(
               }
             }
           }
-          case inst_flag(inst, f_disposed) || inst_flag(inst, f_failed) {
+          case instance.is_disposed_or_failed(inst) {
             True -> Nil
             False ->
               sync_shares_loop(env, inst, channels, idx + 1, len, model, props)
@@ -326,8 +291,8 @@ fn sync_shares_loop(
 }
 
 fn notify_readers_loop(
-  env: ShareEnv(inst),
-  readers: Vec(ReaderReg(inst)),
+  env: ShareEnv(h),
+  readers: Vec(ReaderReg(h)),
   idx: Int,
   len: Int,
   next_val: Erased,
@@ -336,9 +301,7 @@ fn notify_readers_loop(
     True -> Nil
     False -> {
       let reg = ffi.vec_get(readers, idx)
-      case
-        inst_flag(reg.reader, f_disposed) || inst_flag(reg.reader, f_failed)
-      {
+      case instance.is_disposed_or_failed(reg.reader) {
         True -> Nil
         False -> {
           env.mark_dirty(reg.reader)
@@ -354,16 +317,16 @@ fn notify_readers_loop(
 }
 
 fn deliver_owner_send_impl(
-  env: ShareEnv(inst),
-  inst: inst,
+  env: ShareEnv(h),
+  inst: Instance(h),
   key_id: String,
   message: Erased,
 ) -> Nil {
-  let target = case find_shared_owner(inst_parent(inst), key_id) {
+  let target = case find_shared_owner(instance.parent(inst), key_id) {
     Some(found) -> Some(found)
     None -> {
-      let ch_opt: Option(SharedChannel(inst)) =
-        inst_map_get(inst, "sharedChannels", key_id)
+      let ch_opt: Option(SharedChannel(h)) =
+        instance.get_shared_channel(inst, key_id)
       case ch_opt {
         Some(ch) -> Some(#(inst, ch))
         None -> None
@@ -373,7 +336,7 @@ fn deliver_owner_send_impl(
   case target {
     None ->
       env.report_error(
-        inst_path(inst),
+        instance.path(inst),
         "owner_send",
         "No enclosing shared owner for key: " <> key_id,
       )
@@ -381,7 +344,7 @@ fn deliver_owner_send_impl(
       case ch.spec.receive {
         None ->
           env.report_error(
-            inst_path(inst),
+            instance.path(inst),
             "owner_send",
             "Shared channel is read-only: " <> key_id,
           )

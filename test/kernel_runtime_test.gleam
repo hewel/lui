@@ -7,7 +7,7 @@ import gleam/string
 import gleeunit/should
 import lui
 import lui/command
-import lui/component.{ChildOptions}
+import lui/component
 import lui/head.{HtmlClass, Lang, Meta, Title, TitleTemplate}
 import lui/html
 import lui/internal/ffi.{type Ref}
@@ -106,16 +106,16 @@ fn keyed_list_component() {
     init: fn(initial: List(Int)) { lui.stay(initial) },
     update: fn(rows, msg, _props) {
       case msg {
-        SetRows(next) -> lui.set(next)
-        SwapRows(i, j) -> lui.set(swap_at(rows, i, j))
-        ReverseRows -> lui.set(list.reverse(rows))
+        SetRows(next) -> lui.stay(next)
+        SwapRows(i, j) -> lui.stay(swap_at(rows, i, j))
+        ReverseRows -> lui.stay(list.reverse(rows))
         RemoveAt(idx) -> {
           let next = list.append(list.take(rows, idx), list.drop(rows, idx + 1))
-          lui.set(next)
+          lui.stay(next)
         }
-        PrependRows(prefix) -> lui.set(list.append(prefix, rows))
-        AppendRows(suffix) -> lui.set(list.append(rows, suffix))
-        ClearRows -> lui.set([])
+        PrependRows(prefix) -> lui.stay(list.append(prefix, rows))
+        AppendRows(suffix) -> lui.stay(list.append(rows, suffix))
+        ClearRows -> lui.stay([])
       }
     },
     view: fn(_ctx, rows, _props) {
@@ -347,9 +347,9 @@ pub fn html_lazy_skips_when_arg_equal_and_reinvokes_when_changed_test() {
       },
       update: fn(m, msg) {
         case msg {
-          BumpUnrelated -> lui.set(LazyModel(..m, unrelated: m.unrelated + 1))
-          SetLazyArg(a) -> lui.set(LazyModel(..m, arg: a))
-          LazyBtnClicked -> lui.set(LazyModel(..m, clicked: m.clicked + 1))
+          BumpUnrelated -> lui.stay(LazyModel(..m, unrelated: m.unrelated + 1))
+          SetLazyArg(a) -> lui.stay(LazyModel(..m, arg: a))
+          LazyBtnClicked -> lui.stay(LazyModel(..m, clicked: m.clicked + 1))
         }
       },
       view: fn(_ctx, m) {
@@ -432,10 +432,10 @@ pub fn html_lazy2_skips_when_both_args_equal_and_reinvokes_on_either_change_test
       update: fn(m, msg) {
         case msg {
           BumpLazy2Unrelated ->
-            lui.set(Lazy2Model(..m, unrelated: m.unrelated + 1))
-          SetFirst(s) -> lui.set(Lazy2Model(..m, first: s))
-          SetSecond(n) -> lui.set(Lazy2Model(..m, second: n))
-          SetBoth(s, n) -> lui.set(Lazy2Model(..m, first: s, second: n))
+            lui.stay(Lazy2Model(..m, unrelated: m.unrelated + 1))
+          SetFirst(s) -> lui.stay(Lazy2Model(..m, first: s))
+          SetSecond(n) -> lui.stay(Lazy2Model(..m, second: n))
+          SetBoth(s, n) -> lui.stay(Lazy2Model(..m, first: s, second: n))
         }
       },
       view: fn(_ctx, m) {
@@ -523,7 +523,7 @@ pub fn child_props_equality_skip_default_and_custom_predicate_test() {
       init: fn(_p: SkipChildProps) { lui.stay(0) },
       update: fn(m, msg, _p) {
         case msg {
-          ChildLocalInc -> lui.set(m + 1)
+          ChildLocalInc -> lui.stay(m + 1)
         }
       },
       view: fn(_ctx, m, props) {
@@ -549,19 +549,19 @@ pub fn child_props_equality_skip_default_and_custom_predicate_test() {
 
   // Custom props_equal: compares ONLY `label`, ignoring `version`
   let custom_child =
-    lui.component(
+    component.logic(
       name: "custom-skip-child",
       init: fn(_p: SkipChildProps) { lui.stay(Nil) },
-      update: fn(m, _msg: Nil, _p) { lui.stay(m) },
-      view: fn(_ctx, _m, props) {
-        let _ = inc_ref(custom_views)
-        html.span([
-          html.text(props.label <> ":v" <> int.to_string(props.version)),
-        ])
-        |> html.id("custom-text")
-      },
+      update: fn(_ctx, m, _msg: Nil) { lui.stay(m) },
     )
     |> component.with_props_equal(fn(a, b) { a.label == b.label })
+    |> component.with_view(fn(_ctx, _m, props) {
+      let _ = inc_ref(custom_views)
+      html.span([
+        html.text(props.label <> ":v" <> int.to_string(props.version)),
+      ])
+      |> html.id("custom-text")
+    })
 
   let parent =
     lui.simple(
@@ -572,9 +572,9 @@ pub fn child_props_equality_skip_default_and_custom_predicate_test() {
       update: fn(m, msg) {
         case msg {
           BumpParentTick ->
-            lui.set(SkipParentModel(..m, parent_tick: m.parent_tick + 1))
-          SetChildLabel(l) -> lui.set(SkipParentModel(..m, label: l))
-          SetChildVersion(v) -> lui.set(SkipParentModel(..m, version: v))
+            lui.stay(SkipParentModel(..m, parent_tick: m.parent_tick + 1))
+          SetChildLabel(l) -> lui.stay(SkipParentModel(..m, label: l))
+          SetChildVersion(v) -> lui.stay(SkipParentModel(..m, version: v))
         }
       },
       view: fn(_ctx, m) {
@@ -661,7 +661,7 @@ pub fn child_on_emit_bubbles_to_parent_in_same_flush_and_avoids_stale_closures_t
         case msg {
           FireEmit -> {
             let next = count + 1
-            lui.set(next) |> lui.emit(EmittedValue(next))
+            lui.stay(next) |> lui.emit(EmittedValue(next))
           }
         }
       },
@@ -688,7 +688,7 @@ pub fn child_on_emit_bubbles_to_parent_in_same_flush_and_avoids_stale_closures_t
       update: fn(m, msg) {
         case msg {
           OnChildEmitted(captured_tag, val) ->
-            lui.set(
+            lui.stay(
               EmitParentModel(
                 ..m,
                 ack: val,
@@ -697,7 +697,8 @@ pub fn child_on_emit_bubbles_to_parent_in_same_flush_and_avoids_stale_closures_t
                 ]),
               ),
             )
-          SetParentTag(next_tag) -> lui.set(EmitParentModel(..m, tag: next_tag))
+          SetParentTag(next_tag) ->
+            lui.stay(EmitParentModel(..m, tag: next_tag))
         }
       },
       view: fn(_ctx, m) {
@@ -807,7 +808,7 @@ pub fn slots_update_without_rerendering_child_and_events_dispatch_to_parent_test
       update: fn(own_clicks, msg, _title) {
         let _ = inc_ref(child_updates)
         case msg {
-          CardOwnClick -> lui.set(own_clicks + 1)
+          CardOwnClick -> lui.stay(own_clicks + 1)
         }
       },
       view: fn(_ctx, own_clicks, title) {
@@ -837,31 +838,25 @@ pub fn slots_update_without_rerendering_child_and_events_dispatch_to_parent_test
       update: fn(m, msg) {
         let _ = inc_ref(parent_updates)
         case msg {
-          UpdateSlotHeader(h) -> lui.set(SlotParentModel(..m, header: h))
+          UpdateSlotHeader(h) -> lui.stay(SlotParentModel(..m, header: h))
           SlotButtonClicked ->
-            lui.set(SlotParentModel(..m, slot_clicks: m.slot_clicks + 1))
+            lui.stay(SlotParentModel(..m, slot_clicks: m.slot_clicks + 1))
         }
       },
       view: fn(_ctx, m) {
         let opts =
-          ChildOptions(
-            ..component.default_child_options(),
-            key: "card-1",
-            slots: [
-              #(
-                "header",
-                html.span([html.text(m.header)]) |> html.id("slot-hdr"),
-              ),
-              #(
-                "body",
-                html.button([
-                  html.text("slot-clicks:" <> int.to_string(m.slot_clicks)),
-                ])
-                  |> html.id("slot-action-btn")
-                  |> html.on_click(SlotButtonClicked),
-              ),
-            ],
-          )
+          component.child_options("card-1")
+          |> component.with_slots([
+            #("header", html.span([html.text(m.header)]) |> html.id("slot-hdr")),
+            #(
+              "body",
+              html.button([
+                html.text("slot-clicks:" <> int.to_string(m.slot_clicks)),
+              ])
+                |> html.id("slot-action-btn")
+                |> html.on_click(SlotButtonClicked),
+            ),
+          ])
         html.div([lui.child_with(card, m.child_prop, opts)])
       },
     )
@@ -933,7 +928,7 @@ pub fn keep_alive_preserves_model_and_detaches_dom_when_hidden_test() {
       },
       update: fn(count, msg, _) {
         case msg {
-          KeptInc -> lui.set(count + 1)
+          KeptInc -> lui.stay(count + 1)
         }
       },
       view: fn(_ctx, count, _) {
@@ -963,7 +958,7 @@ pub fn keep_alive_preserves_model_and_detaches_dom_when_hidden_test() {
       init: fn() { lui.stay(True) },
       update: fn(visible, msg) {
         case msg {
-          ToggleVisible -> lui.set(!visible)
+          ToggleVisible -> lui.stay(!visible)
         }
       },
       view: fn(_ctx, visible) {
@@ -1041,7 +1036,7 @@ pub fn keep_alive_when_predicate_evicts_or_retains_based_on_model_test() {
       },
       update: fn(count, msg, _) {
         case msg {
-          KeptInc -> lui.set(count + 1)
+          KeptInc -> lui.stay(count + 1)
         }
       },
       view: fn(_ctx, count, _) {
@@ -1061,18 +1056,18 @@ pub fn keep_alive_when_predicate_evicts_or_retains_based_on_model_test() {
       init: fn() { lui.stay(True) },
       update: fn(visible, msg) {
         case msg {
-          ToggleVisible -> lui.set(!visible)
+          ToggleVisible -> lui.stay(!visible)
         }
       },
       view: fn(_ctx, visible) {
         html.div([
           html.when(visible, fn() {
             // Only keep alive when user made edits (model > 0)
-            html.keep_alive_when(
-              "draft-slot",
+            component.keep_alive_child_plain(
               draft_child,
-              fn(_key, model, _props) { model > 0 },
-              lui.child_plain(draft_child, "d1", Nil),
+              "d1",
+              Nil,
+              fn(model, _props) { model > 0 },
             )
           }),
         ])
@@ -1123,11 +1118,10 @@ type HeadParentModel {
 
 pub fn head_folding_title_template_nested_override_and_unmount_cleanup_test() {
   let leaf =
-    lui.component(
+    component.logic(
       name: "head-leaf",
       init: fn(_: Nil) { lui.stay(Nil) },
-      update: fn(m, _msg: Nil, _) { lui.stay(m) },
-      view: fn(_ctx, _, _) { html.span([html.text("leaf")]) },
+      update: fn(_ctx, m, _msg: Nil) { lui.stay(m) },
     )
     |> component.with_head(fn(_, _) {
       [
@@ -1136,17 +1130,13 @@ pub fn head_folding_title_template_nested_override_and_unmount_cleanup_test() {
         HtmlClass("security"),
       ]
     })
+    |> component.with_view(fn(_ctx, _, _) { html.span([html.text("leaf")]) })
 
   let section =
-    lui.component(
+    component.logic(
       name: "head-section",
       init: fn(_show_leaf: Bool) { lui.stay(Nil) },
-      update: fn(m, _msg: Nil, _) { lui.stay(m) },
-      view: fn(_ctx, _, show_leaf) {
-        html.div([
-          html.when(show_leaf, fn() { lui.child_plain(leaf, "leaf", Nil) }),
-        ])
-      },
+      update: fn(_ctx, m, _msg: Nil) { lui.stay(m) },
     )
     |> component.with_head(fn(_, _) {
       [
@@ -1157,27 +1147,23 @@ pub fn head_folding_title_template_nested_override_and_unmount_cleanup_test() {
         HtmlClass("settings"),
       ]
     })
+    |> component.with_view(fn(_ctx, _, show_leaf) {
+      html.div([
+        html.when(show_leaf, fn() { lui.child_plain(leaf, "leaf", Nil) }),
+      ])
+    })
 
   let root =
-    lui.simple(
+    component.logic(
       name: "head-root",
-      init: fn() {
+      init: fn(_: Nil) {
         lui.stay(HeadParentModel(root_title: "Home", page: RootOnly))
       },
-      update: fn(m, msg) {
+      update: fn(_ctx, m, msg) {
         case msg {
-          ShowHeadPage(pg) -> lui.set(HeadParentModel(..m, page: pg))
-          SetRootTitle(t) -> lui.set(HeadParentModel(..m, root_title: t))
+          ShowHeadPage(pg) -> lui.stay(HeadParentModel(..m, page: pg))
+          SetRootTitle(t) -> lui.stay(HeadParentModel(..m, root_title: t))
         }
-      },
-      view: fn(_ctx, m) {
-        html.div([
-          case m.page {
-            RootOnly -> html.empty()
-            SectionOnly -> lui.child_plain(section, "sec", False)
-            SectionWithLeaf -> lui.child_plain(section, "sec", True)
-          },
-        ])
       },
     )
     |> component.with_head(fn(m, _) {
@@ -1188,6 +1174,15 @@ pub fn head_folding_title_template_nested_override_and_unmount_cleanup_test() {
         Lang("en"),
         HtmlClass("app-shell"),
       ]
+    })
+    |> component.with_view(fn(_ctx, m, _) {
+      html.div([
+        case m.page {
+          RootOnly -> html.empty()
+          SectionOnly -> lui.child_plain(section, "sec", False)
+          SectionWithLeaf -> lui.child_plain(section, "sec", True)
+        },
+      ])
     })
 
   let p = play.mount(root, Nil)
@@ -1247,24 +1242,24 @@ type HeadCleanMsg {
 
 pub fn head_unmount_clears_to_empty_and_resolves_sibling_conflicts_test() {
   let child_a =
-    lui.component(
+    component.logic(
       name: "head-a",
       init: fn(_: Nil) { lui.stay(Nil) },
-      update: fn(m, _msg: Nil, _) { lui.stay(m) },
-      view: fn(_ctx, _, _) { html.span([html.text("a")]) },
+      update: fn(_ctx, m, _msg: Nil) { lui.stay(m) },
     )
     |> component.with_head(fn(_, _) {
       [Title("Alpha"), Meta("robots", "noindex")]
     })
+    |> component.with_view(fn(_ctx, _, _) { html.span([html.text("a")]) })
 
   let child_b =
-    lui.component(
+    component.logic(
       name: "head-b",
       init: fn(_: Nil) { lui.stay(Nil) },
-      update: fn(m, _msg: Nil, _) { lui.stay(m) },
-      view: fn(_ctx, _, _) { html.span([html.text("b")]) },
+      update: fn(_ctx, m, _msg: Nil) { lui.stay(m) },
     )
     |> component.with_head(fn(_, _) { [Title("Beta")] })
+    |> component.with_view(fn(_ctx, _, _) { html.span([html.text("b")]) })
 
   // Root itself contributes NO head entries
   let root =
@@ -1273,7 +1268,7 @@ pub fn head_unmount_clears_to_empty_and_resolves_sibling_conflicts_test() {
       init: fn() { lui.stay(#(True, False)) },
       update: fn(_m, msg) {
         case msg {
-          SetActiveChildren(a, b) -> lui.set(#(a, b))
+          SetActiveChildren(a, b) -> lui.stay(#(a, b))
         }
       },
       view: fn(_ctx, state) {
@@ -1335,7 +1330,7 @@ pub fn error_boundary_catches_child_throw_in_update_test() {
   let cmd_cancelled = ffi.new_ref(False)
 
   let crashy_child =
-    lui.component(
+    component.logic(
       name: "crash-update-child",
       init: fn(_: Nil) {
         let inflight =
@@ -1344,26 +1339,26 @@ pub fn error_boundary_catches_child_throw_in_update_test() {
           })
         lui.stay(0) |> lui.run(inflight)
       },
-      update: fn(count, msg, _) {
+      update: fn(_ctx, count, msg) {
         case msg {
-          SafeInc -> lui.set(count + 1)
+          SafeInc -> lui.stay(count + 1)
           CrashNow -> panic as "boom in update"
         }
-      },
-      view: fn(_ctx, count, _) {
-        html.div([
-          html.span([html.text("alive:" <> int.to_string(count))])
-            |> html.id("child-alive"),
-          html.button([html.text("crash")])
-            |> html.id("crash-btn")
-            |> html.on_click(CrashNow),
-        ])
       },
     )
     |> component.with_subscriptions(fn(_, _) {
       subscription.make("child-sub", "1", fn(_emit) {
         fn() { ffi.set_ref(sub_stopped, True) }
       })
+    })
+    |> component.with_view(fn(_ctx, count, _) {
+      html.div([
+        html.span([html.text("alive:" <> int.to_string(count))])
+          |> html.id("child-alive"),
+        html.button([html.text("crash")])
+          |> html.id("crash-btn")
+          |> html.on_click(CrashNow),
+      ])
     })
 
   let parent =
@@ -1374,23 +1369,20 @@ pub fn error_boundary_catches_child_throw_in_update_test() {
       },
       update: fn(m, msg) {
         case msg {
-          ChildFailed(err) -> lui.set(CrashParentModel(..m, caught: Some(err)))
+          ChildFailed(err) -> lui.stay(CrashParentModel(..m, caught: Some(err)))
           RemountChild(next_key) ->
-            lui.set(CrashParentModel(..m, caught: None, child_key: next_key))
-          ParentPing -> lui.set(CrashParentModel(..m, pings: m.pings + 1))
+            lui.stay(CrashParentModel(..m, caught: None, child_key: next_key))
+          ParentPing -> lui.stay(CrashParentModel(..m, pings: m.pings + 1))
         }
       },
       view: fn(_ctx, m) {
         let opts =
-          ChildOptions(
-            ..component.default_child_options(),
-            key: m.child_key,
-            fallback: Some(fn(err) {
-              html.div([html.text("fallback:" <> err)])
-              |> html.id("update-fallback")
-            }),
-            on_failure: Some(fn(err) { Some(ChildFailed(err)) }),
-          )
+          component.child_options(m.child_key)
+          |> component.with_fallback(fn(err) {
+            html.div([html.text("fallback:" <> err)])
+            |> html.id("update-fallback")
+          })
+          |> component.with_on_failure(fn(err) { Some(ChildFailed(err)) })
         html.div([
           html.span([html.text("before")]) |> html.id("before-sib"),
           lui.child_with(crashy_child, Nil, opts),
@@ -1403,12 +1395,10 @@ pub fn error_boundary_catches_child_throw_in_update_test() {
     )
 
   let mount_opts =
-    renderer.MountOptions(
-      ..renderer.default_mount_options(),
-      on_error: Some(fn(path, phase, err) {
-        push_log(reported_errors, #(path, phase, err))
-      }),
-    )
+    renderer.default_mount_options()
+    |> renderer.with_on_error(fn(path, phase, err) {
+      push_log(reported_errors, #(path, phase, err))
+    })
 
   let p = play.mount_with(parent, Nil, mount_opts)
   let assert Some(alive) = play.query_by_id(p, "child-alive")
@@ -1498,22 +1488,19 @@ pub fn error_boundary_catches_child_throw_in_view_initial_and_rerender_test() {
       update: fn(m, msg) {
         case msg {
           TriggerViewCrash ->
-            lui.set(ViewCrashParentModel(..m, should_crash: True))
+            lui.stay(ViewCrashParentModel(..m, should_crash: True))
           ViewCrashReported(err) ->
-            lui.set(ViewCrashParentModel(..m, caught: Some(err)))
+            lui.stay(ViewCrashParentModel(..m, caught: Some(err)))
         }
       },
       view: fn(_ctx, m) {
         let opts =
-          ChildOptions(
-            ..component.default_child_options(),
-            key: "vc",
-            fallback: Some(fn(err) {
-              html.div([html.text("view-fallback:" <> err)])
-              |> html.id("view-fallback")
-            }),
-            on_failure: Some(fn(err) { Some(ViewCrashReported(err)) }),
-          )
+          component.child_options("vc")
+          |> component.with_fallback(fn(err) {
+            html.div([html.text("view-fallback:" <> err)])
+            |> html.id("view-fallback")
+          })
+          |> component.with_on_failure(fn(err) { Some(ViewCrashReported(err)) })
         html.div([
           html.span([html.text("left")]) |> html.id("left"),
           lui.child_with(view_crash_child, m.should_crash, opts),
@@ -1525,10 +1512,10 @@ pub fn error_boundary_catches_child_throw_in_view_initial_and_rerender_test() {
   }
 
   let mount_opts =
-    renderer.MountOptions(
-      ..renderer.default_mount_options(),
-      on_error: Some(fn(_path, phase, _err) { push_log(reported_phases, phase) }),
-    )
+    renderer.default_mount_options()
+    |> renderer.with_on_error(fn(_path, phase, _err) {
+      push_log(reported_phases, phase)
+    })
 
   // Case A: child throws during INITIAL view mount
   let p_init = play.mount_with(make_parent(True), Nil, mount_opts)
@@ -1608,7 +1595,7 @@ pub fn command_concurrent_mode_runs_all_in_parallel_test() {
               |> command.with_mode(command.Concurrent)
             lui.stay(results) |> lui.run(cmd)
           }
-          CmdDone(tag) -> lui.set(list.append(results, [tag]))
+          CmdDone(tag) -> lui.stay(list.append(results, [tag]))
           InterruptSearch -> lui.stay(results)
         }
       },
@@ -1678,7 +1665,7 @@ pub fn command_queue_mode_executes_strictly_fifo_test() {
               |> command.with_mode(command.Queue("doc"))
             lui.stay(results) |> lui.run(cmd)
           }
-          CmdDone(tag) -> lui.set(list.append(results, [tag]))
+          CmdDone(tag) -> lui.stay(list.append(results, [tag]))
           InterruptSearch -> lui.stay(results)
         }
       },
@@ -1758,7 +1745,7 @@ pub fn command_switch_mode_cancels_previous_and_ignores_stale_resolve_test() {
               |> command.with_mode(command.Switch("box"))
             lui.stay(results) |> lui.run(cmd)
           }
-          CmdDone(tag) -> lui.set(list.append(results, [tag]))
+          CmdDone(tag) -> lui.stay(list.append(results, [tag]))
           InterruptSearch ->
             lui.stay(results)
             |> lui.run(command.interrupt_group("search", "box"))
@@ -1842,11 +1829,11 @@ pub fn command_unmount_cancels_active_task_and_stream_test() {
         case msg {
           TaskResult(v) -> {
             push_log(child_received, v)
-            lui.set(list.append(items, [v]))
+            lui.stay(list.append(items, [v]))
           }
           StreamChunk(c) -> {
             push_log(child_received, c)
-            lui.set(list.append(items, [c]))
+            lui.stay(list.append(items, [c]))
           }
         }
       },
@@ -1861,7 +1848,7 @@ pub fn command_unmount_cancels_active_task_and_stream_test() {
       init: fn() { lui.stay(True) },
       update: fn(_mounted, msg) {
         case msg {
-          UnmountChild -> lui.set(False)
+          UnmountChild -> lui.stay(False)
         }
       },
       view: fn(_ctx, show_worker) {
@@ -1927,9 +1914,9 @@ pub fn subscription_lifecycle_diffing_teardown_before_start_and_direct_test() {
   let direct_trigger = ffi.new_ref(fn(_n: Int) { Nil })
 
   let comp =
-    lui.simple(
+    component.logic(
       name: "sub-lifecycle",
-      init: fn() {
+      init: fn(_: Nil) {
         lui.stay(
           SubModel(
             room: "a",
@@ -1941,23 +1928,22 @@ pub fn subscription_lifecycle_diffing_teardown_before_start_and_direct_test() {
           ),
         )
       },
-      update: fn(m, msg) {
+      update: fn(_ctx, m, msg) {
         case msg {
-          ChangeRoom(r) -> lui.set(SubModel(..m, room: r))
-          ChangePrefix(pr) -> lui.set(SubModel(..m, prefix: pr))
-          SetExtra(on) -> lui.set(SubModel(..m, extra_on: on))
-          SetMultiplier(k) -> lui.set(SubModel(..m, multiplier: k))
+          ChangeRoom(r) -> lui.stay(SubModel(..m, room: r))
+          ChangePrefix(pr) -> lui.stay(SubModel(..m, prefix: pr))
+          SetExtra(on) -> lui.stay(SubModel(..m, extra_on: on))
+          SetMultiplier(k) -> lui.stay(SubModel(..m, multiplier: k))
           GotRoomMsg(s) ->
-            lui.set(SubModel(..m, messages: list.append(m.messages, [s])))
+            lui.stay(SubModel(..m, messages: list.append(m.messages, [s])))
           GotExtraMsg(s) ->
-            lui.set(SubModel(..m, messages: list.append(m.messages, [s])))
+            lui.stay(SubModel(..m, messages: list.append(m.messages, [s])))
           GotDirectVal(v) ->
-            lui.set(
+            lui.stay(
               SubModel(..m, direct_values: list.append(m.direct_values, [v])),
             )
         }
       },
-      view: fn(_ctx, m) { html.div([html.text(string.join(m.messages, ","))]) },
     )
     |> component.with_subscriptions(fn(m, _) {
       let room_name = m.room
@@ -2002,6 +1988,9 @@ pub fn subscription_lifecycle_diffing_teardown_before_start_and_direct_test() {
         )
 
       subscription.batch([room_sub, extra_sub, direct_sub])
+    })
+    |> component.with_view(fn(_ctx, m, _) {
+      html.div([html.text(string.join(m.messages, ","))])
     })
 
   let p = play.mount(comp, Nil)
@@ -2104,12 +2093,12 @@ pub fn mount_simple_lifecycle_args_diff_map_and_cleanup_test() {
       },
       update: fn(m, msg) {
         case msg {
-          SetMountArgs(k) -> lui.set(MountSimpleModel(..m, args_key: k))
-          SetMountAttached(b) -> lui.set(MountSimpleModel(..m, attach: b))
-          BumpMountTick -> lui.set(MountSimpleModel(..m, tick: m.tick + 1))
-          SetMountTag(t) -> lui.set(MountSimpleModel(..m, tag: t))
+          SetMountArgs(k) -> lui.stay(MountSimpleModel(..m, args_key: k))
+          SetMountAttached(b) -> lui.stay(MountSimpleModel(..m, attach: b))
+          BumpMountTick -> lui.stay(MountSimpleModel(..m, tick: m.tick + 1))
+          SetMountTag(t) -> lui.stay(MountSimpleModel(..m, tag: t))
           FromMount(s) ->
-            lui.set(
+            lui.stay(
               MountSimpleModel(..m, dispatched: list.append(m.dispatched, [s])),
             )
         }
@@ -2125,7 +2114,7 @@ pub fn mount_simple_lifecycle_args_diff_map_and_cleanup_test() {
             let current_tag = m.tag
             let hook =
               mount.make("widget", k, fn(host_node, dispatch) {
-                let tn = test_host.as_test_node(host_node)
+                let tn = test_host.to_test_node(host_node)
                 ffi.set_ref(seen_node_id, test_host.node_id(tn))
                 case ffi.get_ref(tree_ref) {
                   Some(tr) ->
@@ -2210,9 +2199,9 @@ pub fn mount_live_updates_in_place_and_cleans_up_on_unmount_test() {
       },
       update: fn(m, msg) {
         case msg {
-          SetLiveArgs(k) -> lui.set(LiveMountModel(..m, args_key: k))
-          HideLiveEl -> lui.set(LiveMountModel(..m, show: False))
-          BumpLiveTick -> lui.set(LiveMountModel(..m, tick: m.tick + 1))
+          SetLiveArgs(k) -> lui.stay(LiveMountModel(..m, args_key: k))
+          HideLiveEl -> lui.stay(LiveMountModel(..m, show: False))
+          BumpLiveTick -> lui.stay(LiveMountModel(..m, tick: m.tick + 1))
         }
       },
       view: fn(_ctx, m) {
@@ -2266,7 +2255,7 @@ pub fn mount_before_commit_runs_pre_commit_and_folds_state_into_same_frame_test(
       init: fn() { lui.stay(False) },
       update: fn(_measured, msg) {
         case msg {
-          MeasuredSync -> lui.set(True)
+          MeasuredSync -> lui.stay(True)
         }
       },
       view: fn(_ctx, measured) {

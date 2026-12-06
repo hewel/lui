@@ -30,6 +30,8 @@ pub fn counter() -> Component(Nil, Int, Message, Nil) {
 }
 
 pub fn main() -> Nil {
-  let _ = browser_host.mount_by_id(counter(), Nil, "app")
-  Nil
+  case browser_host.mount_by_id(counter(), Nil, "app") {
+    Ok(_mounted) -> Nil
+    Error(reason) -> panic as reason
+  }
 }

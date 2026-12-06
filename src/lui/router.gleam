@@ -5,24 +5,18 @@ import gleam/result
 import gleam/string
 import lui/command.{type Command}
 import lui/internal/ffi.{type MutMap, type Ref}
+import lui/internal/history_traversal.{
+  type ManagedEntry, type ObservedEntry, type Stamp,
+}
 import lui/route.{type Route}
-import lui/step.{type SharedKey}
+import lui/step.{type ReadKey}
 import lui/subscription.{type Subscription}
 import lui/view.{
-  type EventHandler, type EventPayload, type Node, EmptyPayload, EventHandler,
-  EventOptions, PointerPayload, PreventOnHandled,
+  type EventHandler, type EventPayload, type Node, EmptyPayload, EventOptions,
+  PointerPayload, PreventOnHandled,
 }
 
 // --- Browser DOM History FFI (`src/lui_dom_ffi.mjs`) ---
-
-type Stamp =
-  #(String, String, Int)
-
-type ObservedEntry =
-  #(String, Option(Stamp))
-
-type ManagedEntry =
-  #(String, Stamp)
 
 @external(javascript, "../lui_dom_ffi.mjs", "history_open")
 fn history_open() -> Result(ManagedEntry, String)
@@ -90,10 +84,15 @@ pub type Location(a) {
   )
 }
 
+pub type HistoryMode {
+  PushEntry
+  ReplaceEntry
+}
+
 /// Blocked navigation attempt delivered to the newest active blocker's callback
 /// so it can later be resumed via `retry`.
 pub type Attempt {
-  AttemptNavigate(href: String, replace: Bool)
+  AttemptNavigate(href: String, mode: HistoryMode)
   AttemptLoad(href: String)
   AttemptGo(index: Int)
 }
@@ -119,6 +118,7 @@ pub type Traversal {
 pub type HistoryPort {
   HistoryPort(
     open: fn() -> Result(HistoryEntry, String),
+    current: fn() -> Result(HistoryEntry, String),
     push: fn(String) -> Result(HistoryEntry, String),
     replace: fn(String) -> Result(HistoryEntry, String),
     go: fn(Int) -> Result(Traversal, String),
@@ -186,103 +186,42 @@ pub opaque type RouteStack(a) {
 
 // --- History Backends ---
 
-type BrowserCursor {
-  BrowserCursor(
-    entry: Option(EntryId),
-    expected_pop: Option(EntryId),
-    committed_revision: Int,
-    pop_revision: Option(Int),
-    queued_go: Option(Int),
-  )
+/// Read the current URL without opening or modifying a history entry.
+pub fn current_url(history: HistoryPort) -> Result(String, String) {
+  result.map(history.current(), fn(entry) { entry.url })
 }
 
 /// Read `pathname + search + hash`, or `/` when there is no browser location.
 pub fn current_browser_url() -> String {
-  case history_current() {
-    Ok(#(url, _)) -> url
-    Error(_) -> "/"
-  }
+  result.unwrap(current_url(browser_history()), "/")
 }
 
 /// Build a native history adapter. Entry stamps, not URLs, identify traversal targets.
 pub fn browser_history() -> HistoryPort {
-  let cursor = ffi.new_ref(BrowserCursor(None, None, 0, None, None))
-  let listener = ffi.new_ref(None)
+  let driver = history_traversal.new(browser_native_ops())
   HistoryPort(
-    open: fn() { record_browser_entry(cursor, history_open()) },
-    push: fn(url) { record_browser_entry(cursor, history_push(url)) },
-    replace: fn(url) { record_browser_entry(cursor, history_replace(url)) },
+    open: fn() { result.map(driver.open(), managed_history_entry) },
+    current: fn() { result.map(driver.current(), observed_history_entry) },
+    push: fn(url) { result.map(driver.push(url), managed_history_entry) },
+    replace: fn(url) { result.map(driver.replace(url), managed_history_entry) },
     go: fn(delta) {
-      case delta == 0 {
-        True -> {
-          use _ <- result.try(history_go(delta))
-          Ok(RequestedTraversal)
-        }
-        False -> {
-          let current = ffi.get_ref(cursor)
-          case current.pop_revision {
-            Some(pop_rev) if pop_rev == current.committed_revision -> {
-              // Inside an un-superseded pop callback: defer the traversal until
-              // pop acceptance or rejected-pop compensation completes.
-              ffi.set_ref(
-                cursor,
-                BrowserCursor(..current, queued_go: Some(delta)),
-              )
-              Ok(RequestedTraversal)
-            }
-            Some(_) | None -> {
-              use _ <- result.try(history_go(delta))
-              Ok(RequestedTraversal)
-            }
-          }
-        }
-      }
+      use Nil <- result.try(driver.request_go(delta))
+      Ok(RequestedTraversal)
     },
     listen: fn(on_pop) {
-      case ffi.get_ref(listener) {
-        Some(#(_, unsubscribe)) -> {
-          ffi.set_ref(listener, None)
-          supersede_browser_listener(cursor)
-          unsubscribe()
-        }
-        None -> Nil
-      }
-      let token = ffi.next_uid()
-      use unsubscribe <- result.try(
-        history_listen(fn(observed) {
-          case ffi.get_ref(listener) {
-            Some(#(active, _)) if active == token ->
-              observe_browser_pop(cursor, observed, on_pop)
-            Some(_) | None -> Nil
-          }
-        }),
-      )
-      ffi.set_ref(listener, Some(#(token, unsubscribe)))
-      Ok(fn() {
-        case ffi.get_ref(listener) {
-          Some(#(active, _)) if active == token -> {
-            ffi.set_ref(listener, None)
-            supersede_browser_listener(cursor)
-            unsubscribe()
-          }
-          Some(_) | None -> Nil
-        }
-      })
+      driver.listen(fn(observed) { on_pop(observed_history_entry(observed)) })
     },
   )
 }
 
-fn supersede_browser_listener(cursor: Ref(BrowserCursor)) -> Nil {
-  let current = ffi.get_ref(cursor)
-  ffi.set_ref(
-    cursor,
-    BrowserCursor(
-      entry: current.entry,
-      expected_pop: None,
-      committed_revision: current.committed_revision + 1,
-      pop_revision: None,
-      queued_go: None,
-    ),
+fn browser_native_ops() -> history_traversal.NativeHistoryOps {
+  history_traversal.NativeHistoryOps(
+    open: history_open,
+    current: history_current,
+    push: history_push,
+    replace: history_replace,
+    go: history_go,
+    listen: history_listen,
   )
 }
 
@@ -291,127 +230,12 @@ fn entry_id(stamp: Stamp) -> EntryId {
   EntryId(lineage, key, index)
 }
 
-fn record_browser_entry(
-  cursor: Ref(BrowserCursor),
-  outcome: Result(ManagedEntry, String),
-) -> Result(HistoryEntry, String) {
-  use #(url, stamp) <- result.try(outcome)
-  let id = Some(entry_id(stamp))
-  let revision = ffi.get_ref(cursor).committed_revision + 1
-  ffi.set_ref(cursor, BrowserCursor(id, None, revision, None, None))
-  Ok(HistoryEntry(url, id))
+fn managed_history_entry(entry: ManagedEntry) -> HistoryEntry {
+  HistoryEntry(entry.0, Some(entry_id(entry.1)))
 }
 
-fn observe_browser_pop(
-  cursor: Ref(BrowserCursor),
-  observed: ObservedEntry,
-  on_pop: fn(HistoryEntry) -> Bool,
-) -> Nil {
-  let #(url, stamp) = observed
-  let popped = option.map(stamp, entry_id)
-  let previous = ffi.get_ref(cursor)
-  let revision = previous.committed_revision + 1
-  case is_expected_echo(previous.expected_pop, popped) {
-    True -> {
-      ffi.set_ref(cursor, BrowserCursor(popped, None, revision, None, None))
-      case previous.queued_go {
-        Some(delta) -> {
-          let _ = history_go(delta)
-          Nil
-        }
-        None -> Nil
-      }
-    }
-    False -> {
-      ffi.set_ref(
-        cursor,
-        BrowserCursor(popped, None, revision, Some(revision), None),
-      )
-      let outcome =
-        ffi.try_finally(
-          fn() { ffi.try_call(fn() { on_pop(HistoryEntry(url, popped)) }) },
-          fn() {
-            let cur = ffi.get_ref(cursor)
-            case cur.pop_revision {
-              Some(pop_rev) if pop_rev == revision ->
-                ffi.set_ref(cursor, BrowserCursor(..cur, pop_revision: None))
-              Some(_) | None -> Nil
-            }
-          },
-        )
-      let accepted = case outcome {
-        Ok(value) -> value
-        Error(_) -> False
-      }
-      let after = ffi.get_ref(cursor)
-      case after.committed_revision != revision {
-        True -> Nil
-        False ->
-          case accepted {
-            True -> {
-              ffi.set_ref(
-                cursor,
-                BrowserCursor(popped, None, revision, None, None),
-              )
-              case after.queued_go {
-                Some(delta) -> {
-                  let _ = history_go(delta)
-                  Nil
-                }
-                None -> Nil
-              }
-            }
-            False ->
-              case previous.entry, popped {
-                Some(from), Some(to)
-                  if from.lineage == to.lineage && from.index != to.index
-                -> {
-                  let comp_delta = from.index - to.index
-                  let next_go = case after.queued_go {
-                    Some(delta) if delta - comp_delta != 0 ->
-                      Some(delta - comp_delta)
-                    Some(_) | None -> None
-                  }
-                  case history_go(comp_delta) {
-                    Ok(Nil) ->
-                      ffi.set_ref(
-                        cursor,
-                        BrowserCursor(
-                          previous.entry,
-                          Some(from),
-                          revision,
-                          None,
-                          next_go,
-                        ),
-                      )
-                    Error(_) -> {
-                      // This pop cannot be blocked. Publish the actual URL without a retryable stamp.
-                      ffi.set_ref(
-                        cursor,
-                        BrowserCursor(None, None, revision, None, None),
-                      )
-                      let _ = on_pop(HistoryEntry(url, None))
-                      Nil
-                    }
-                  }
-                }
-                Some(_), Some(_) | Some(_), None | None, Some(_) | None, None ->
-                  Nil
-              }
-          }
-      }
-    }
-  }
-}
-
-fn is_expected_echo(
-  expected: Option(EntryId),
-  popped: Option(EntryId),
-) -> Bool {
-  case expected, popped {
-    Some(a), Some(b) -> a.lineage == b.lineage && a.key == b.key
-    Some(_), None | None, Some(_) | None, None -> False
-  }
+fn observed_history_entry(entry: ObservedEntry) -> HistoryEntry {
+  HistoryEntry(entry.0, option.map(entry.1, entry_id))
 }
 
 type MemoryPage {
@@ -461,6 +285,7 @@ fn new_memory_history(initial_url: String) -> MemoryHistory {
 fn memory_port(memory: MemoryHistory) -> HistoryPort {
   HistoryPort(
     open: fn() { Ok(memory_entry(memory, ffi.get_ref(memory.cursor).1)) },
+    current: fn() { Ok(memory_entry(memory, ffi.get_ref(memory.cursor).1)) },
     push: fn(url) {
       let current = ffi.get_ref(memory.cursor).1
       let index = current.index + 1
@@ -675,8 +500,8 @@ pub fn static(routes: Route(a), url: String, fallback: a) -> Router(a) {
 }
 
 /// Shared-state channel key for sharing a `Router(a)` down a component tree.
-pub fn shared_key() -> SharedKey(Router(a), Nil) {
-  step.shared_key("lui/router:instance")
+pub fn shared_key(name: String) -> ReadKey(Router(a)) {
+  step.read_key(name)
 }
 
 fn memory_router(
@@ -765,23 +590,23 @@ pub fn test_router_from_route(
 }
 
 /// Read the current `Location(a)` of a `TestRouter(a)`.
-pub fn test_current(tr: TestRouter(a)) -> Location(a) {
-  current(tr.router)
+pub fn test_current(harness: TestRouter(a)) -> Location(a) {
+  current(harness.router)
 }
 
 /// Read all URLs recorded in the `TestRouter`'s history stack.
-pub fn test_history(tr: TestRouter(a)) -> List(String) {
-  tr.history_entries()
+pub fn test_history(harness: TestRouter(a)) -> List(String) {
+  harness.history_entries()
 }
 
 /// Read the active cursor index inside the `TestRouter`'s history stack.
-pub fn test_index(tr: TestRouter(a)) -> Int {
-  tr.history_index()
+pub fn test_index(harness: TestRouter(a)) -> Int {
+  harness.history_index()
 }
 
 /// Simulate a browser `popstate` transition to `url` on a `TestRouter`.
-pub fn test_pop_url(tr: TestRouter(a), url: String) -> Nil {
-  tr.simulate_pop(url)
+pub fn test_pop_url(harness: TestRouter(a), url: String) -> Nil {
+  harness.simulate_pop(url)
 }
 
 // --- Navigation Operations ---
@@ -793,22 +618,22 @@ pub fn current(router: Router(a)) -> Location(a) {
 
 /// Navigate by pushing a typed route onto history.
 pub fn push(router: Router(a), target: a) -> NavigationResult {
-  navigate_route(router, target, False)
+  navigate_route(router, target, PushEntry)
 }
 
 /// Navigate by replacing the current history entry with a typed route.
 pub fn replace(router: Router(a), target: a) -> NavigationResult {
-  navigate_route(router, target, True)
+  navigate_route(router, target, ReplaceEntry)
 }
 
 /// Navigate by pushing a raw URL or path string (`href`).
 pub fn push_href(router: Router(a), href: String) -> NavigationResult {
-  navigate_href(router, href, False)
+  navigate_href(router, href, PushEntry)
 }
 
 /// Navigate by replacing the current history entry with a raw URL or path string (`href`).
 pub fn replace_href(router: Router(a), href: String) -> NavigationResult {
-  navigate_href(router, href, True)
+  navigate_href(router, href, ReplaceEntry)
 }
 
 /// Update query parameters on the current route without firing navigation blockers.
@@ -817,7 +642,7 @@ pub fn replace_href(router: Router(a), href: String) -> NavigationResult {
 pub fn patch_search(
   router: Router(a),
   next_route: a,
-  replace_history: Bool,
+  mode: HistoryMode,
 ) -> Result(PatchOutcome, NavigationError) {
   case can_navigate(router) {
     False -> Ok(PatchBlocked)
@@ -843,7 +668,7 @@ pub fn patch_search(
                 router,
                 url <> current.hash,
                 Some(next_route),
-                replace_history,
+                mode,
               ))
               case written {
                 True -> Ok(PatchNavigated)
@@ -873,10 +698,10 @@ pub fn go(router: Router(a), delta: Int) -> NavigationResult {
     False, _ -> Ok(Blocked)
     True, 0 -> Ok(Navigated)
     True, _ -> {
-      let cur = current(router)
-      let desired = cur.index + delta
+      let location = current(router)
+      let desired = location.index + delta
       case ffi.get_ref(router.pending_pop) {
-        Some(pending) if pending.seq == cur.seq ->
+        Some(pending) if pending.seq == location.seq ->
           case ffi.get_ref(pending.accepted) {
             True -> dispatch_history_go(router, delta)
             False ->
@@ -980,18 +805,17 @@ pub fn is_blocked(router: Router(a)) -> Bool {
 
 /// Return the keys of all currently active navigation blockers (newest first).
 pub fn block_keys(router: Router(a)) -> List(String) {
-  list.map(ffi.get_ref(router.blocks), fn(b) { b.key })
+  list.map(ffi.get_ref(router.blocks), fn(blocker) { blocker.key })
 }
 
 /// Retry a previously blocked `Attempt` (typically after releasing the blocker).
 pub fn retry(router: Router(a), attempt: Attempt) -> NavigationResult {
   case attempt {
-    AttemptNavigate(href: href, replace: is_replace) ->
-      navigate_href(router, href, is_replace)
-    AttemptLoad(href: href) -> navigate_href(router, href, False)
+    AttemptNavigate(href, mode) -> navigate_href(router, href, mode)
+    AttemptLoad(href) -> navigate_href(router, href, PushEntry)
     AttemptGo(index: target) -> {
-      let cur = ffi.get_ref(router.location)
-      go(router, target - cur.index)
+      let location = current(router)
+      go(router, target - location.index)
     }
   }
 }
@@ -1002,12 +826,12 @@ pub fn dispose(router: Router(a)) -> Nil {
     True -> Nil
     False -> {
       ffi.set_ref(router.disposed, True)
-      let unsub = ffi.get_ref(router.unlisten)
+      let unsubscribe = ffi.get_ref(router.unlisten)
       ffi.set_ref(router.unlisten, noop)
       ffi.map_clear(router.subscribers)
       ffi.set_ref(router.blocks, [])
       ffi.set_ref(router.pending_pop, None)
-      unsub()
+      unsubscribe()
     }
   }
 }
@@ -1043,36 +867,36 @@ pub fn subscription(
   |> subscription.map(to_msg)
 }
 
-/// Browser `popstate` subscription emitting `pathname + search + hash`.
+/// Subscribe to accepted pop transitions, emitting `pathname + search + hash`.
 pub fn browser_location_subscription(
+  router: Router(a),
   to_msg: fn(String) -> msg,
 ) -> Subscription(msg) {
-  subscription.make("lui/router:browser-location", "popstate", fn(dispatch) {
-    listen_browser_url(dispatch)
-  })
-  |> subscription.map(to_msg)
+  pop_subscription(router, "lui/router:browser-location")
+  |> subscription.map(fn(location) { to_msg(location.url <> location.hash) })
 }
 
-/// Browser `popstate` subscription parsed through `routes` with `fallback` for unmatched paths.
+/// Subscribe to the typed route of accepted pop transitions.
 pub fn browser_route_subscription(
-  routes: Route(a),
-  fallback: a,
+  router: Router(a),
   to_msg: fn(a) -> msg,
 ) -> Subscription(msg) {
-  subscription.make("lui/router:browser-route", "popstate", fn(dispatch) {
-    listen_browser_url(dispatch)
-  })
-  |> subscription.map(fn(url) {
-    let parsed = option.unwrap(route.parse_url(routes, url), or: fallback)
-    to_msg(parsed)
-  })
+  pop_subscription(router, "lui/router:browser-route")
+  |> subscription.map(fn(location) { to_msg(location.route) })
 }
 
-fn listen_browser_url(dispatch: fn(String) -> Nil) -> fn() -> Nil {
-  case history_listen(fn(observed) { dispatch(observed.0) }) {
-    Ok(unsubscribe) -> unsubscribe
-    Error(_) -> noop
-  }
+fn pop_subscription(
+  router: Router(a),
+  name: String,
+) -> Subscription(Location(a)) {
+  subscription.make(name, router.id, fn(dispatch) {
+    listen(router, fn(location) {
+      case location.action {
+        NavPop -> dispatch(location)
+        NavInitial | NavPush | NavReplace -> Nil
+      }
+    })
+  })
 }
 
 /// `OnWork` command reporting the result of pushing `target`.
@@ -1156,37 +980,48 @@ pub fn back_noop(router: Router(a)) -> Command(msg) {
   |> command.on_work
 }
 
-/// Direct browser history push command (`window.history.pushState` via `lui_dom_ffi.mjs`).
-pub fn browser_push_cmd(url: String) -> Command(msg) {
+/// Push an href through the router as a silent `OnWork` command.
+pub fn browser_push_cmd(router: Router(a), href: String) -> Command(msg) {
   command.noop_task("router:browser-push", fn() {
-    write_browser_url(url, history_push)
+    let _ = push_href(router, href)
+    Nil
   })
   |> command.on_work
 }
 
-/// Direct browser history replace command (`window.history.replaceState` via `lui_dom_ffi.mjs`).
-pub fn browser_replace_cmd(url: String) -> Command(msg) {
+/// Replace an href through the router as a silent `OnWork` command.
+pub fn browser_replace_cmd(router: Router(a), href: String) -> Command(msg) {
   command.noop_task("router:browser-replace", fn() {
-    write_browser_url(url, history_replace)
+    let _ = replace_href(router, href)
+    Nil
   })
   |> command.on_work
 }
 
-fn write_browser_url(
-  url: String,
-  write: fn(String) -> Result(ManagedEntry, String),
-) -> Nil {
-  case safe_href(url) {
-    Error(_) -> Nil
-    Ok(url) ->
-      case history_open() {
-        Error(_) -> Nil
-        Ok(_) -> {
-          let _ = write(url)
-          Nil
-        }
-      }
-  }
+/// Patch the current search parameters on work and report the outcome.
+pub fn patch_search_command(
+  router: Router(a),
+  next_route: a,
+  mode: HistoryMode,
+  on_result: fn(Result(PatchOutcome, NavigationError)) -> msg,
+) -> Command(msg) {
+  command.task("router:patch-search", fn(dispatch) {
+    dispatch(on_result(patch_search(router, next_route, mode)))
+  })
+  |> command.on_work
+}
+
+/// Patch the current search parameters as a silent `OnWork` command.
+pub fn patch_search_noop(
+  router: Router(a),
+  next_route: a,
+  mode: HistoryMode,
+) -> Command(msg) {
+  command.noop_task("router:patch-search", fn() {
+    let _ = patch_search(router, next_route, mode)
+    Nil
+  })
+  |> command.on_work
 }
 
 // --- Link Click Interception Helpers ---
@@ -1197,7 +1032,7 @@ pub fn link_href(
   target: a,
 ) -> Result(String, NavigationError) {
   use printed <- result.try(result.map_error(
-    route.try_print_url(routes, target),
+    route.print_url(routes, target),
     Unprintable,
   ))
   safe_href(printed)
@@ -1234,15 +1069,15 @@ pub fn should_intercept_click(payload: EventPayload) -> Bool {
 
 /// Build a `click` `EventHandler(msg)` that intercepts unmodified primary-button clicks
 /// (preventing default browser navigation via `PreventOnHandled`) and dispatches `msg`.
-pub fn navigate_on_click(msg: msg) -> EventHandler(msg) {
-  let opts =
+pub fn navigate_on_click(message: msg) -> EventHandler(msg) {
+  let options =
     EventOptions(
       ..view.default_event_options(),
       prevent_default: PreventOnHandled,
     )
-  EventHandler(event: "click", options: opts, handler: fn(payload) {
+  view.on("click", options, fn(payload) {
     case should_intercept_click(payload) {
-      True -> Some(msg)
+      True -> Some(message)
       False -> None
     }
   })
@@ -1296,7 +1131,7 @@ pub fn stack_depth(stack: RouteStack(a)) -> Int {
 
 /// Return `True` if a screen with keep-alive `id` is currently present in `stack`.
 pub fn stack_contains_id(stack: RouteStack(a), id: Int) -> Bool {
-  list.any(stack.entries, fn(e) { e.id == id })
+  list.any(stack.entries, fn(entry) { entry.id == id })
 }
 
 /// Push a new screen onto the top of `stack`, keeping covered screens parked alive.
@@ -1368,9 +1203,9 @@ pub fn stack_follow(
   stack: RouteStack(a),
   location: Location(a),
 ) -> RouteStack(a) {
-  let idx = int.max(0, location.index)
-  let prefix = list.take(from: stack.entries, up_to: idx)
-  case list_at(stack.entries, idx) {
+  let index = int.max(0, location.index)
+  let prefix = list.take(from: stack.entries, up_to: index)
+  case list_at(stack.entries, index) {
     Some(existing) -> {
       case same_path(routes, existing.route, location.route) {
         True ->
@@ -1408,7 +1243,8 @@ pub fn render_stack(
   stack: RouteStack(a),
   render_screen: fn(StackEntry(a)) -> Node(msg),
 ) -> Node(msg) {
-  let current_keys = list.map(stack.entries, fn(e) { stack_keep_key(e.id) })
+  let current_keys =
+    list.map(stack.entries, fn(entry) { stack_keep_key(entry.id) })
   ffi.set_ref(stack.alive_keys, current_keys)
   case stack_top(stack) {
     None -> view.empty()
@@ -1426,7 +1262,10 @@ fn update_stack(
   next_id: Int,
   alive_keys: Ref(List(String)),
 ) -> RouteStack(a) {
-  ffi.set_ref(alive_keys, list.map(entries, fn(e) { stack_keep_key(e.id) }))
+  ffi.set_ref(
+    alive_keys,
+    list.map(entries, fn(entry) { stack_keep_key(entry.id) }),
+  )
   RouteStack(entries: entries, next_id: next_id, alive_keys: alive_keys)
 }
 
@@ -1455,12 +1294,12 @@ fn printable_path(
   routes: Route(a),
   target: a,
 ) -> Result(String, NavigationError) {
-  result.map_error(route.try_print_path(routes, target), Unprintable)
+  result.map_error(route.print_path(routes, target), Unprintable)
 }
 
-fn same_path(routes: Route(a), a: a, b: a) -> Bool {
-  case route.try_print_path(routes, a), route.try_print_path(routes, b) {
-    Ok(a), Ok(b) -> a == b
+fn same_path(routes: Route(a), first: a, second: a) -> Bool {
+  case route.print_path(routes, first), route.print_path(routes, second) {
+    Ok(first_path), Ok(second_path) -> first_path == second_path
     Error(_), Ok(_) | Ok(_), Error(_) | Error(_), Error(_) -> False
   }
 }
@@ -1468,13 +1307,13 @@ fn same_path(routes: Route(a), a: a, b: a) -> Bool {
 fn navigate_route(
   router: Router(a),
   target: a,
-  is_replace: Bool,
+  mode: HistoryMode,
 ) -> NavigationResult {
   case can_navigate(router) {
     False -> Ok(Blocked)
     True -> {
       use href <- result.try(link_href(router.routes, target))
-      navigate(router, href, Some(target), is_replace)
+      navigate(router, href, Some(target), mode)
     }
   }
 }
@@ -1482,13 +1321,13 @@ fn navigate_route(
 fn navigate_href(
   router: Router(a),
   href: String,
-  is_replace: Bool,
+  mode: HistoryMode,
 ) -> NavigationResult {
   case can_navigate(router) {
     False -> Ok(Blocked)
     True -> {
       use href <- result.try(safe_href(href))
-      navigate(router, normalize_url_string(href), None, is_replace)
+      navigate(router, normalize_url_string(href), None, mode)
     }
   }
 }
@@ -1497,12 +1336,12 @@ fn navigate(
   router: Router(a),
   href: String,
   target: Option(a),
-  is_replace: Bool,
+  mode: HistoryMode,
 ) -> NavigationResult {
   case can_navigate(router) {
     False -> Ok(Blocked)
     True ->
-      case notify_newest_block(router, AttemptNavigate(href, is_replace)) {
+      case notify_newest_block(router, AttemptNavigate(href, mode)) {
         True -> Ok(Blocked)
         False -> {
           let current = current(router)
@@ -1513,15 +1352,12 @@ fn navigate(
           case href == current.url <> current.hash && unchanged_route {
             True -> Ok(Navigated)
             False ->
-              result.map(
-                write_history(router, href, target, is_replace),
-                fn(written) {
-                  case written {
-                    True -> Navigated
-                    False -> Blocked
-                  }
-                },
-              )
+              result.map(write_history(router, href, target, mode), fn(written) {
+                case written {
+                  True -> Navigated
+                  False -> Blocked
+                }
+              })
           }
         }
       }
@@ -1532,23 +1368,17 @@ fn write_history(
   router: Router(a),
   href: String,
   target: Option(a),
-  is_replace: Bool,
+  mode: HistoryMode,
 ) -> Result(Bool, NavigationError) {
   let before = current(router)
-  let #(written, action) = case is_replace {
-    True -> #(router.history.replace(href), NavReplace)
-    False -> #(router.history.push(href), NavPush)
+  let #(written, action, fallback_index) = case mode {
+    ReplaceEntry -> #(router.history.replace(href), NavReplace, before.index)
+    PushEntry -> #(router.history.push(href), NavPush, before.index + 1)
   }
   use entry <- result.try(result.map_error(written, HistoryError))
   case can_navigate(router) && current(router).seq == before.seq {
     False -> Ok(False)
-    True -> {
-      let fallback_index = case is_replace {
-        True -> before.index
-        False -> before.index + 1
-      }
-      Ok(accept_location(router, entry, target, action, fallback_index))
-    }
+    True -> Ok(accept_location(router, entry, target, action, fallback_index))
   }
 }
 
@@ -1654,7 +1484,7 @@ fn notify_newest_block(router: Router(a), attempt: Attempt) -> Bool {
 fn normalize_url_string(raw: String) -> String {
   case raw {
     "" -> "/"
-    s -> s
+    url -> url
   }
 }
 
@@ -1664,12 +1494,12 @@ fn split_url_and_hash_for(routes: Route(a), raw: String) -> #(String, String) {
     True -> #(clean, "")
     False ->
       case string.split_once(clean, on: "#") {
-        Ok(#(before, h)) -> {
+        Ok(#(before, fragment)) -> {
           let url_part = case before {
             "" -> "/"
             other -> other
           }
-          #(url_part, "#" <> h)
+          #(url_part, "#" <> fragment)
         }
         Error(Nil) -> #(clean, "")
       }
@@ -1687,6 +1517,6 @@ fn list_at_loop(items: List(a), remaining: Int) -> Option(a) {
   case items, remaining {
     [], _ -> None
     [head, ..], 0 -> Some(head)
-    [_, ..tail], n -> list_at_loop(tail, n - 1)
+    [_, ..tail], remaining -> list_at_loop(tail, remaining - 1)
   }
 }

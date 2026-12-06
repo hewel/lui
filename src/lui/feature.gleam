@@ -1,14 +1,13 @@
 import gleam/dict.{type Dict}
-import gleam/list
+import gleam/int
 import gleam/option.{type Option, None, Some}
-import lui/component.{type ChildOptions, type Component, type LazyComponent}
-import lui/internal/ffi.{type Erased}
-import lui/renderer.{type MountOptions, MountOptions}
-import lui/step.{type SharedKey}
-import lui/view.{
-  type Node, type ViewContext, Child, ChildSpec, FeatureChild,
-  ProvidedLazyFeature, ProvidedSyncFeature,
+import lui/component.{
+  type ChildOptions, type Component, type LazyComponent, type Logic,
 }
+import lui/internal/ffi.{type Erased}
+import lui/renderer.{type MountOptions}
+import lui/step.{type ReadKey}
+import lui/view.{type Node, type ViewContext}
 
 /// Typed token identifying a swappable feature component contract (`props`, `event`),
 /// ported from `@effect/ui`'s `Feature.ts`.
@@ -17,8 +16,8 @@ pub opaque type FeatureKey(props, event) {
 }
 
 type FeatureEntry {
-  SyncFeature(token: Int, component: Erased, name: String)
-  AsyncFeature(token: Int, lazy: Erased, name: String)
+  SyncFeature(token: Int, component: Erased)
+  AsyncFeature(token: Int, lazy: Erased)
 }
 
 /// Registry mapping `FeatureKey` contracts to concrete synchronous or lazy-loaded
@@ -31,22 +30,20 @@ pub opaque type FeatureRegistry {
 
 /// Define a typed `FeatureKey(props, event)` with a stable component path `name`.
 pub fn define(name: String) -> FeatureKey(props, event) {
-  FeatureKey(id: "feature/" <> name, name: name)
-}
-
-/// Alias of `define`.
-pub fn key(name: String) -> FeatureKey(props, event) {
-  define(name)
+  FeatureKey(
+    id: "feature#" <> int.to_string(ffi.next_uid()) <> "/" <> name,
+    name: name,
+  )
 }
 
 /// Return the display/path segment name of a `FeatureKey`.
-pub fn name(feat: FeatureKey(props, event)) -> String {
-  feat.name
+pub fn name(key: FeatureKey(props, event)) -> String {
+  key.name
 }
 
-/// Return the canonical registry identifier (`"feature/<name>"`) of a `FeatureKey`.
-pub fn id(feat: FeatureKey(props, event)) -> String {
-  feat.id
+/// Return the runtime registry identifier, unique to this feature definition.
+pub fn id(key: FeatureKey(props, event)) -> String {
+  key.id
 }
 
 // --- FeatureRegistry Construction & Injection ---
@@ -65,14 +62,13 @@ pub fn new() -> FeatureRegistry {
 pub fn provide(
   registry: FeatureRegistry,
   key: FeatureKey(props, event),
-  comp: Component(props, model, msg, event),
+  implementation: Component(props, model, msg, event),
 ) -> FeatureRegistry {
-  let erased_comp = ffi.unsafe_coerce(comp)
+  let erased_component = ffi.unsafe_coerce(implementation)
   let entry =
     SyncFeature(
-      token: ffi.object_identity_token(erased_comp),
-      component: erased_comp,
-      name: key.name,
+      token: ffi.object_identity_token(erased_component),
+      component: erased_component,
     )
   FeatureRegistry(entries: dict.insert(
     into: registry.entries,
@@ -91,22 +87,20 @@ pub fn provide_async(
   loader: fn(fn(Component(props, model, msg, event)) -> Nil, fn(String) -> Nil) ->
     Nil,
 ) -> FeatureRegistry {
-  let lazy_comp = component.lazy_load(key.name, loader)
-  provide_lazy(registry, key, lazy_comp)
+  provide_lazy(registry, key, component.lazy_load(key.name, loader))
 }
 
 /// Register an existing `LazyComponent` implementation for `key` in `registry`.
 pub fn provide_lazy(
   registry: FeatureRegistry,
   key: FeatureKey(props, event),
-  lazy_comp: LazyComponent(props, model, msg, event),
+  implementation: LazyComponent(props, model, msg, event),
 ) -> FeatureRegistry {
-  let erased_lazy = ffi.unsafe_coerce(lazy_comp)
+  let erased_lazy = ffi.unsafe_coerce(implementation)
   let entry =
     AsyncFeature(
       token: ffi.object_identity_token(erased_lazy),
       lazy: erased_lazy,
-      name: key.name,
     )
   FeatureRegistry(entries: dict.insert(
     into: registry.entries,
@@ -135,55 +129,54 @@ pub fn preload(
 ) -> Nil {
   case dict.get(registry.entries, key.id) {
     Ok(AsyncFeature(lazy: raw_lazy, ..)) -> {
-      let lazy_comp: LazyComponent(props, Nil, Nil, event) =
+      let implementation: LazyComponent(props, Nil, Nil, event) =
         ffi.unsafe_coerce(raw_lazy)
-      component.preload(lazy_comp)
+      component.preload(implementation)
     }
     Ok(SyncFeature(..)) | Error(Nil) -> Nil
   }
 }
 
-// --- SharedKey & Component Tree Integration ---
+// --- Component Tree Integration ---
 
-/// Canonical `SharedKey` used to share a `FeatureRegistry` down any component tree.
-pub fn shared_key() -> SharedKey(FeatureRegistry, Nil) {
-  step.shared_key("lui/feature:registry")
+/// Read-only singleton key for sharing a `FeatureRegistry` down the tree.
+pub fn shared_key() -> ReadKey(FeatureRegistry) {
+  ffi.feature_registry_key_once(fn() { step.read_key("lui/feature:registry") })
 }
 
-/// Provide a static `FeatureRegistry` from `comp` to all descendant components.
+/// Provide a static `FeatureRegistry` to descendant components.
 pub fn with_features(
-  comp: Component(props, model, msg, event),
+  logic: Logic(props, model, msg, event),
   registry: FeatureRegistry,
-) -> Component(props, model, msg, event) {
-  component.with_shares_readonly(comp, shared_key(), fn(_, _) { registry })
+) -> Logic(props, model, msg, event) {
+  component.with_shares_readonly(logic, shared_key(), fn(_, _) { registry })
 }
 
-/// Provide a dynamically derived `FeatureRegistry` from `comp`'s `model` and `props`.
+/// Derive the `FeatureRegistry` from the owner's model and props.
 pub fn with_dynamic_features(
-  comp: Component(props, model, msg, event),
+  logic: Logic(props, model, msg, event),
   compute: fn(model, props) -> FeatureRegistry,
-) -> Component(props, model, msg, event) {
-  component.with_shares_readonly(comp, shared_key(), compute)
+) -> Logic(props, model, msg, event) {
+  component.with_shares_readonly(logic, shared_key(), compute)
 }
 
-/// Subscribe `comp` as an optional reader of the enclosing `FeatureRegistry` so it
-/// re-renders automatically whenever an ancestor swaps feature implementations.
+/// Re-render automatically whenever an ancestor swaps feature implementations.
 pub fn reads_features(
-  comp: Component(props, model, msg, event),
-) -> Component(props, model, msg, event) {
-  component.with_read_optional(comp, shared_key())
+  logic: Logic(props, model, msg, event),
+) -> Logic(props, model, msg, event) {
+  component.with_read_optional(logic, shared_key())
 }
 
 /// Reusable scope-provider component that shares its `FeatureRegistry` props and
 /// renders its `"default"` slot.
 pub fn provider() -> Component(FeatureRegistry, Nil, Nil, Nil) {
-  component.new(
+  component.logic(
     name: "FeatureProvider",
     init: fn(_) { step.stay(Nil) },
-    update: fn(model, _msg, _props) { step.stay(model) },
-    view: fn(ctx, _model, _props) { view.slot(ctx, "default") },
+    update: fn(_, _, _) { step.stay(Nil) },
   )
   |> component.with_shares_readonly(shared_key(), fn(_, registry) { registry })
+  |> component.with_view(fn(_, _, _) { view.slot("default") })
 }
 
 // --- Rendering Features ---
@@ -191,55 +184,40 @@ pub fn provider() -> Component(FeatureRegistry, Nil, Nil, Nil) {
 /// Look up `key` in the `FeatureRegistry` shared in `ctx` and render its injected
 /// implementation as a mounted child component, or invoke `fallback()` if absent/loading.
 pub fn render(
-  ctx: ViewContext(parent_msg),
+  context: ViewContext(parent_msg),
   key: FeatureKey(props, event),
   child_key: String,
   props: props,
   on_emit: fn(event) -> Option(parent_msg),
   fallback: fn() -> Node(parent_msg),
 ) -> Node(parent_msg) {
-  case view.read(ctx, shared_key()) {
-    None -> fallback()
-    Some(registry) ->
-      render_from_registry(
-        registry,
-        key,
-        child_key,
-        props,
-        Some(on_emit),
-        fallback,
-      )
-  }
+  let options =
+    feature_options(child_key, fallback)
+    |> component.on_child_event_maybe(on_emit)
+  render_with(context, key, props, options)
 }
 
 /// Convenience variant of `render` for features that emit no events (`event = Nil`).
 pub fn render_plain(
-  ctx: ViewContext(parent_msg),
+  context: ViewContext(parent_msg),
   key: FeatureKey(props, Nil),
   child_key: String,
   props: props,
   fallback: fn() -> Node(parent_msg),
 ) -> Node(parent_msg) {
-  case view.read(ctx, shared_key()) {
-    None -> fallback()
-    Some(registry) ->
-      render_from_registry(registry, key, child_key, props, None, fallback)
-  }
+  render_with(context, key, props, feature_options(child_key, fallback))
 }
 
-/// Render a feature using full `ChildOptions` (`key`, `on_emit`, `slots`, `fallback`, `on_failure`)
-/// plus an explicit `loading` fallback when the feature is missing or asynchronously loading.
+/// Render a feature with child options, using their loading view when absent.
 pub fn render_with(
-  ctx: ViewContext(parent_msg),
+  context: ViewContext(parent_msg),
   key: FeatureKey(props, event),
   props: props,
-  opts: ChildOptions(parent_msg, event),
-  loading: fn() -> Node(parent_msg),
+  options: ChildOptions(parent_msg, event),
 ) -> Node(parent_msg) {
-  case view.read(ctx, shared_key()) {
-    None -> loading()
-    Some(registry) ->
-      render_from_registry_with(registry, key, props, opts, loading)
+  case view.read(context, shared_key()) {
+    None -> component.loading_or_empty(options)
+    Some(registry) -> render_from_registry_with(registry, key, props, options)
   }
 }
 
@@ -252,53 +230,47 @@ pub fn render_from_registry(
   on_emit: Option(fn(event) -> Option(parent_msg)),
   fallback: fn() -> Node(parent_msg),
 ) -> Node(parent_msg) {
-  let opts =
-    component.ChildOptions(
-      ..component.default_child_options(),
-      key: child_key,
-      on_emit: on_emit,
-      fallback: Some(fn(_) { fallback() }),
-    )
-  render_from_registry_with(registry, key, props, opts, fallback)
+  let options = feature_options(child_key, fallback)
+  let options = case on_emit {
+    None -> options
+    Some(map_event) -> component.on_child_event_maybe(options, map_event)
+  }
+  render_from_registry_with(registry, key, props, options)
+}
+
+fn feature_options(
+  child_key: String,
+  fallback: fn() -> Node(parent_msg),
+) -> ChildOptions(parent_msg, event) {
+  component.child_options(child_key)
+  |> component.with_loading(fallback)
+  |> component.with_fallback(fn(_) { fallback() })
 }
 
 fn render_from_registry_with(
   registry: FeatureRegistry,
   key: FeatureKey(props, event),
   props: props,
-  opts: ChildOptions(parent_msg, event),
-  loading: fn() -> Node(parent_msg),
+  options: ChildOptions(parent_msg, event),
 ) -> Node(parent_msg) {
-  let erased_emit = case opts.on_emit {
-    None -> None
-    Some(f) -> Some(fn(raw) { f(ffi.unsafe_coerce(raw)) })
-  }
   case dict.get(registry.entries, key.id) {
-    Error(Nil) -> loading()
-    Ok(SyncFeature(token: impl_token, component: erased_comp, name: comp_name)) ->
-      Child(ChildSpec(
-        kind: ProvidedSyncFeature(token: impl_token, component: erased_comp),
-        component_name: comp_name,
-        key: opts.key,
-        props: ffi.unsafe_coerce(props),
-        on_emit: erased_emit,
-        slots: opts.slots,
-        loading_fallback: None,
-        fallback: opts.fallback,
-        on_failure: opts.on_failure,
-      ))
-    Ok(AsyncFeature(token: impl_token, lazy: erased_lazy, name: comp_name)) ->
-      Child(ChildSpec(
-        kind: ProvidedLazyFeature(token: impl_token, handle: erased_lazy),
-        component_name: comp_name,
-        key: opts.key,
-        props: ffi.unsafe_coerce(props),
-        on_emit: erased_emit,
-        slots: opts.slots,
-        loading_fallback: Some(loading),
-        fallback: opts.fallback,
-        on_failure: opts.on_failure,
-      ))
+    Error(Nil) -> component.loading_or_empty(options)
+    Ok(SyncFeature(token, raw_component)) -> {
+      let implementation: Component(props, Nil, Nil, event) =
+        ffi.unsafe_coerce(raw_component)
+      component.provided_child(key.name, token, implementation, props, options)
+    }
+    Ok(AsyncFeature(token, raw_lazy)) -> {
+      let implementation: LazyComponent(props, Nil, Nil, event) =
+        ffi.unsafe_coerce(raw_lazy)
+      component.provided_lazy_child(
+        key.name,
+        token,
+        implementation,
+        props,
+        options,
+      )
+    }
   }
 }
 
@@ -306,14 +278,11 @@ fn render_from_registry_with(
 
 /// Attach a concrete feature implementation directly into `MountOptions.features`.
 pub fn provide_in_mount_options(
-  opts: MountOptions,
+  options: MountOptions,
   key: FeatureKey(props, event),
-  comp: Component(props, model, msg, event),
+  implementation: Component(props, model, msg, event),
 ) -> MountOptions {
-  let next =
-    list.filter(opts.features, fn(pair) { pair.0 != key.id })
-    |> list.append([#(key.id, ffi.unsafe_coerce(comp))])
-  MountOptions(..opts, features: next)
+  renderer.put_feature(options, key.id, ffi.unsafe_coerce(implementation))
 }
 
 /// Emit a runtime-resolved `FeatureChild` node backed by `MountOptions.features`.
@@ -325,15 +294,10 @@ pub fn render_mounted_feature(
   loading: fn() -> Node(parent_msg),
   fallback: fn(String) -> Node(parent_msg),
 ) -> Node(parent_msg) {
-  Child(ChildSpec(
-    kind: FeatureChild(key.id),
-    component_name: key.name,
-    key: child_key,
-    props: ffi.unsafe_coerce(props),
-    on_emit: Some(fn(raw) { on_emit(ffi.unsafe_coerce(raw)) }),
-    slots: [],
-    loading_fallback: Some(loading),
-    fallback: Some(fallback),
-    on_failure: None,
-  ))
+  let options =
+    component.child_options(child_key)
+    |> component.on_child_event_maybe(on_emit)
+    |> component.with_loading(loading)
+    |> component.with_fallback(fallback)
+  component.feature_child(key.id, key.name, props, options)
 }

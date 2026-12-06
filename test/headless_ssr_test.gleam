@@ -1,25 +1,28 @@
+import gleam/dynamic/decode
 import gleam/int
+import gleam/json
 import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import gleeunit/should
+import lui/codec
 import lui/command
-import lui/component.{ChildOptions, HeadlessOptions}
+import lui/component
 import lui/head
 import lui/html
 import lui/html/hydrate
 import lui/html/server
 import lui/internal/ffi
-import lui/internal/runtime
-import lui/renderer.{LogDrawn, LogMessage, LogMounted, MountOptions}
+import lui/renderer.{LogDrawn, LogMessage, LogMounted}
 import lui/step
 import lui/testing/play
 import lui/testing/scene
 import lui/testing/story
 import lui/testing/test_host
-import lui/view.{
-  type Part, Attribute, EventOptions, PreventAlways, StaticHandler,
-}
+import lui/view.{type Part, Attribute, EventOptions, PreventAlways}
+
+@external(javascript, "./dom_shim_ffi.mjs", "throw_error")
+fn throw_error(message: String) -> Nil
 
 // =============================================================================
 // 1. Headless `parts` Component (`Disclosure` Pattern)
@@ -64,9 +67,9 @@ fn make_disclosure(
       case msg {
         ToggleDisclosure -> {
           let next = !is_open
-          step.set(next) |> step.emit(next)
+          step.stay(next) |> step.emit(next)
         }
-        SetDisclosure(next) -> step.set(next) |> step.emit(next)
+        SetDisclosure(next) -> step.stay(next) |> step.emit(next)
       }
     },
     parts: fn(p, is_open, _props) {
@@ -85,10 +88,10 @@ fn make_disclosure(
             Attribute("aria-controls", panel_id),
           ],
           [
-            StaticHandler(
-              event: "click",
-              options: view.default_event_options(),
-              message: ToggleDisclosure,
+            view.static_handler(
+              "click",
+              view.default_event_options(),
+              ToggleDisclosure,
             ),
           ],
         )
@@ -127,7 +130,7 @@ pub fn headless_disclosure_parts_scoped_ids_and_isolation_test() {
       update: fn(model, msg) {
         case msg {
           IncParent ->
-            step.set(AccordionModel(parent_count: model.parent_count + 1))
+            step.stay(AccordionModel(parent_count: model.parent_count + 1))
         }
       },
       view: fn(_ctx, model) {
@@ -139,7 +142,7 @@ pub fn headless_disclosure_parts_scoped_ids_and_isolation_test() {
             |> html.id("inc-parent")
             |> html.on_click(IncParent),
           // First headless instance: apply_part on trigger, html.with_part on panel
-          component.headless(
+          component.headless_child(
             disclosure_a,
             "alpha",
             False,
@@ -156,7 +159,7 @@ pub fn headless_disclosure_parts_scoped_ids_and_isolation_test() {
             },
           ),
           // Second headless instance: html.with_part on trigger, apply_part on panel
-          component.headless(
+          component.headless_child(
             disclosure_b,
             "beta",
             False,
@@ -269,9 +272,9 @@ pub fn headless_part_composition_token_merge_and_event_layering_test() {
           ToggleDisclosure -> {
             ffi.vec_push(order, "headless")
             let next = !open
-            step.set(next) |> step.emit(next)
+            step.stay(next) |> step.emit(next)
           }
-          SetDisclosure(next) -> step.set(next) |> step.emit(next)
+          SetDisclosure(next) -> step.stay(next) |> step.emit(next)
         }
       },
       parts: fn(ctx, open, _props) {
@@ -301,13 +304,13 @@ pub fn headless_part_composition_token_merge_and_event_layering_test() {
             ],
             [],
             [
-              StaticHandler(
-                event: "click",
-                options: EventOptions(
+              view.static_handler(
+                "click",
+                EventOptions(
                   ..view.default_event_options(),
                   prevent_default: PreventAlways,
                 ),
-                message: ToggleDisclosure,
+                ToggleDisclosure,
               ),
             ],
             [],
@@ -330,15 +333,15 @@ pub fn headless_part_composition_token_merge_and_event_layering_test() {
         case msg {
           ConsumerClicked -> {
             ffi.vec_push(order, "consumer")
-            step.set(#(clicks + 1, emitted))
+            step.stay(#(clicks + 1, emitted))
           }
-          HeadlessEmitted(v) -> step.set(#(clicks, list.append(emitted, [v])))
+          HeadlessEmitted(v) -> step.stay(#(clicks, list.append(emitted, [v])))
         }
       },
       view: fn(_ctx, state) {
         let #(clicks, _) = state
         html.div([
-          component.headless(
+          component.headless_child(
             composed_disclosure,
             "c1",
             False,
@@ -408,6 +411,7 @@ type OnChangeReaderMsg {
 pub fn shares_reads_step_send_selective_rerender_test() {
   let open_key: step.SharedKey(Bool, ProviderMsg) =
     step.shared_key("test:provider-open")
+  let open_read = step.to_read_key(open_key)
 
   let reader_renders = ffi.new_ref(0)
   let on_change_renders = ffi.new_ref(0)
@@ -416,46 +420,46 @@ pub fn shares_reads_step_send_selective_rerender_test() {
   let poker_renders = ffi.new_ref(0)
 
   let reader_row =
-    component.new(
+    component.logic(
       name: "ReaderRow",
-      init: fn(_) { step.stay(Nil) },
-      update: fn(m, _msg: Nil, _p) { step.stay(m) },
-      view: fn(ctx, _m, _p) {
-        ffi.set_ref(reader_renders, ffi.get_ref(reader_renders) + 1)
-        let is_open = view.read_or(ctx, open_key, False)
-        html.div([
-          html.text(case is_open {
-            True -> "OPEN"
-            False -> "CLOSED"
-          }),
-        ])
-        |> html.id("reader-row")
-      },
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(_ctx, m, _msg: Nil) { step.stay(m) },
     )
-    |> component.with_read(open_key)
+    |> component.with_read(open_read)
+    |> component.with_view(fn(ctx, _m, _p) {
+      ffi.set_ref(reader_renders, ffi.get_ref(reader_renders) + 1)
+      let is_open = view.read_or(ctx, open_read, False)
+      html.div([
+        html.text(case is_open {
+          True -> "OPEN"
+          False -> "CLOSED"
+        }),
+      ])
+      |> html.id("reader-row")
+    })
 
   let on_change_reader =
-    component.new(
+    component.logic(
       name: "OnChangeReader",
-      init: fn(_) { step.stay("init") },
-      update: fn(_m, msg, _p) {
+      init: fn(_: Nil) { step.stay("init") },
+      update: fn(_ctx, _m, msg) {
         case msg {
           ObservedOpen(v) -> {
             ffi.vec_push(on_change_events, v)
-            step.set(case v {
+            step.stay(case v {
               True -> "seen-open"
               False -> "seen-closed"
             })
           }
         }
       },
-      view: fn(_ctx, label, _p) {
-        ffi.set_ref(on_change_renders, ffi.get_ref(on_change_renders) + 1)
-        html.span([html.text(label)]) |> html.id("onchange-row")
-      },
     )
-    |> component.with_read_on_change(open_key, fn(next) {
+    |> component.with_read_on_change(open_read, fn(next) {
       Some(ObservedOpen(next))
+    })
+    |> component.with_view(fn(_ctx, label, _p) {
+      ffi.set_ref(on_change_renders, ffi.get_ref(on_change_renders) + 1)
+      html.span([html.text(label)]) |> html.id("onchange-row")
     })
 
   let unrelated_row =
@@ -497,28 +501,28 @@ pub fn shares_reads_step_send_selective_rerender_test() {
     )
 
   let provider =
-    component.new(
+    component.logic(
       name: "Provider",
-      init: fn(_) { step.stay(ProviderModel(open: False, touches: 0)) },
-      update: fn(model, msg, _p) {
+      init: fn(_: Nil) { step.stay(ProviderModel(open: False, touches: 0)) },
+      update: fn(_ctx, model, msg) {
         case msg {
-          Touch -> step.set(ProviderModel(..model, touches: model.touches + 1))
-          Open -> step.set(ProviderModel(..model, open: True))
-          Close -> step.set(ProviderModel(..model, open: False))
+          Touch -> step.stay(ProviderModel(..model, touches: model.touches + 1))
+          Open -> step.stay(ProviderModel(..model, open: True))
+          Close -> step.stay(ProviderModel(..model, open: False))
         }
-      },
-      view: fn(_ctx, model, _p) {
-        html.div([
-          html.span([html.text("touches:" <> int.to_string(model.touches))])
-            |> html.id("provider-touches"),
-          component.child_plain(reader_row, "r1", Nil),
-          component.child_plain(on_change_reader, "r2", Nil),
-          component.child_plain(unrelated_row, "u1", Nil),
-          component.child_plain(poker, "p1", Nil),
-        ])
       },
     )
     |> component.with_shares(open_key, fn(m, _p) { m.open }, fn(msg) { msg })
+    |> component.with_view(fn(_ctx, model, _p) {
+      html.div([
+        html.span([html.text("touches:" <> int.to_string(model.touches))])
+          |> html.id("provider-touches"),
+        component.child_plain(reader_row, "r1", Nil),
+        component.child_plain(on_change_reader, "r2", Nil),
+        component.child_plain(unrelated_row, "u1", Nil),
+        component.child_plain(poker, "p1", Nil),
+      ])
+    })
 
   let p = play.mount(provider, Nil)
 
@@ -594,18 +598,19 @@ type ScopePokerMsg {
 pub fn shares_reads_optional_and_nested_shadowing_test() {
   let scope_key: step.SharedKey(String, ScopeMsg) =
     step.shared_key("test:scope-label")
+  let scope_read = step.to_read_key(scope_key)
 
   let opt_reader =
-    component.new(
+    component.logic(
       name: "OptReader",
-      init: fn(_) { step.stay(Nil) },
-      update: fn(m, _msg: Nil, _p) { step.stay(m) },
-      view: fn(ctx, _m, id_str: String) {
-        let label = view.read_or(ctx, scope_key, "fallback")
-        html.span([html.text(label)]) |> html.id(id_str)
-      },
+      init: fn(_: String) { step.stay(Nil) },
+      update: fn(_ctx, m, _msg: Nil) { step.stay(m) },
     )
-    |> component.with_read_optional(scope_key)
+    |> component.with_read_optional(scope_read)
+    |> component.with_view(fn(ctx, _m, id_str: String) {
+      let label = view.read_or(ctx, scope_read, "fallback")
+      html.span([html.text(label)]) |> html.id(id_str)
+    })
 
   let scope_poker =
     component.new(
@@ -632,40 +637,40 @@ pub fn shares_reads_optional_and_nested_shadowing_test() {
 
   // Nested provider shadows outer provider for its subtree and intercepts step.send
   let inner_provider =
-    component.new(
+    component.logic(
       name: "InnerScope",
       init: fn(initial: String) { step.stay(initial) },
-      update: fn(_m, msg, _p) {
+      update: fn(_ctx, _m, msg) {
         case msg {
-          SetScope(v) -> step.set(v)
+          SetScope(v) -> step.stay(v)
         }
-      },
-      view: fn(_ctx, _m, _p) {
-        html.div([
-          component.child_plain(opt_reader, "in-r", "inner-read"),
-          component.child_plain(scope_poker, "in-p", "inner-updated"),
-        ])
       },
     )
     |> component.with_shares(scope_key, fn(m, _p) { m }, fn(msg) { msg })
+    |> component.with_view(fn(_ctx, _m, _p) {
+      html.div([
+        component.child_plain(opt_reader, "in-r", "inner-read"),
+        component.child_plain(scope_poker, "in-p", "inner-updated"),
+      ])
+    })
 
   let outer_provider =
-    component.new(
+    component.logic(
       name: "OuterScope",
       init: fn(initial: String) { step.stay(initial) },
-      update: fn(_m, msg, _p) {
+      update: fn(_ctx, _m, msg) {
         case msg {
-          SetScope(v) -> step.set(v)
+          SetScope(v) -> step.stay(v)
         }
-      },
-      view: fn(_ctx, _m, _p) {
-        html.div([
-          component.child_plain(opt_reader, "out-r", "outer-read"),
-          component.child_plain(inner_provider, "inner", "inner-init"),
-        ])
       },
     )
     |> component.with_shares(scope_key, fn(m, _p) { m }, fn(msg) { msg })
+    |> component.with_view(fn(_ctx, _m, _p) {
+      html.div([
+        component.child_plain(opt_reader, "out-r", "outer-read"),
+        component.child_plain(inner_provider, "inner", "inner-init"),
+      ])
+    })
 
   let p = play.mount(outer_provider, "outer-init")
   let assert Some(outer_el) = play.query_by_id(p, "outer-read")
@@ -817,91 +822,87 @@ pub fn server_render_escaping_void_boolean_and_absent_class_test() {
 }
 
 pub fn server_render_full_composition_nested_headless_shared_slots_head_error_test() {
-  let banner_key: step.SharedKey(String, Nil) = step.shared_key("ssr:banner")
-  let missing_key: step.SharedKey(String, Nil) = step.shared_key("ssr:missing")
+  let banner_key: step.ReadKey(String) = step.read_key("ssr:banner")
+  let missing_key: step.ReadKey(String) = step.read_key("ssr:missing")
 
   let d_counter = ffi.new_ref(0)
   let disclosure = make_disclosure(d_counter)
 
   // Shared reader component rendered inside a slot
   let banner_reader =
-    component.new(
+    component.logic(
       name: "BannerReader",
-      init: fn(_) { step.stay(Nil) },
-      update: fn(m, _msg: Nil, _p) { step.stay(m) },
-      view: fn(ctx, _m, _p) {
-        let val = view.read_or(ctx, banner_key, "NONE")
-        html.strong([html.text("SHARED:" <> val)]) |> html.id("ssr-shared")
-      },
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(_ctx, m, _msg: Nil) { step.stay(m) },
     )
     |> component.with_read(banner_key)
+    |> component.with_view(fn(ctx, _m, _p) {
+      let val = view.read_or(ctx, banner_key, "NONE")
+      html.strong([html.text("SHARED:" <> val)]) |> html.id("ssr-shared")
+    })
 
   // Nested card component with slots, state codec, and child head entries
   let card_shell =
-    component.new(
+    component.logic(
       name: "CardShell",
       init: fn(seed: Int) { step.stay(seed) },
-      update: fn(m, _msg: Nil, _p) { step.stay(m) },
-      view: fn(ctx, count, _p) {
-        html.article([
-          html.header([view.slot(ctx, "header")]),
-          html.div([
-            html.span([html.text("count:" <> int.to_string(count))]),
-            view.slot(ctx, "body"),
-          ])
-            |> html.class("card-body"),
-        ])
-      },
+      update: fn(_ctx, m, _msg: Nil) { step.stay(m) },
     )
-    |> component.with_state_codec(fn(n) { Ok(ffi.unsafe_coerce(n)) }, fn(raw) {
-      Ok(ffi.unsafe_coerce(raw))
-    })
+    |> component.with_state_codec(codec.int())
     |> component.with_head(fn(_m, _p) {
       [
         head.Title("Dashboard"),
         head.Meta("description", "SSR <safe> & \"quoted\""),
       ]
     })
+    |> component.with_view(fn(_ctx, count, _p) {
+      html.article([
+        html.header([view.slot("header")]),
+        html.div([
+          html.span([html.text("count:" <> int.to_string(count))]),
+          view.slot("body"),
+        ])
+          |> html.class("card-body"),
+      ])
+    })
 
   // Crashing child with component-level `on_error` and state codec (state must roll back!)
   let crashing_child =
-    component.new(
+    component.logic(
       name: "CrashingWidget",
-      init: fn(_) { step.stay("leaked-state") },
-      update: fn(m, _msg: Nil, _p) { step.stay(m) },
-      view: fn(_ctx, _m, _p) {
-        html.div([
-          html.span([html.text("PARTIAL_MUST_ROLLBACK")]),
-          html.lazy("crash", 1, fn(_) {
-            let _ = ffi.throw_error("widget-exploded")
-            html.empty()
-          }),
-        ])
-      },
+      init: fn(_: Nil) { step.stay("leaked-state") },
+      update: fn(_ctx, m, _msg: Nil) { step.stay(m) },
     )
-    |> component.with_state_codec(fn(s) { Ok(ffi.unsafe_coerce(s)) }, fn(raw) {
-      Ok(ffi.unsafe_coerce(raw))
+    |> component.with_state_codec(codec.string())
+    |> component.with_view(fn(_ctx, _m, _p) {
+      html.div([
+        html.span([html.text("PARTIAL_MUST_ROLLBACK")]),
+        html.lazy("crash", 1, fn(_) {
+          let _ = throw_error("widget-exploded")
+          html.empty()
+        }),
+      ])
     })
     |> component.with_on_error(fn(err) {
       html.div([html.text("COMP_FALLBACK:" <> err)]) |> html.id("comp-fb")
     })
 
-  // Child missing required shared key -> caught by parent `ChildOptions.fallback`
+  // Child missing required shared key -> caught by parent `ChildOptions` fallback
   let missing_read_child =
-    component.new(
+    component.logic(
       name: "MissingReadChild",
-      init: fn(_) { step.stay(Nil) },
-      update: fn(m, _msg: Nil, _p) { step.stay(m) },
-      view: fn(_ctx, _m, _p) { html.div([html.text("NEVER")]) },
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(_ctx, m, _msg: Nil) { step.stay(m) },
     )
     |> component.with_read(missing_key)
+    |> component.with_view(fn(_ctx, _m, _p) { html.div([html.text("NEVER")]) })
 
-  // Failing headless component -> caught by `HeadlessOptions.fallback`
+  // Failing headless component -> caught by `HeadlessOptions` fallback
   let failing_headless =
     component.new_headless(
       name: "BrokenHeadless",
       init: fn(_) {
-        let _ = ffi.throw_error("headless-crash")
+        let _ = throw_error("headless-crash")
         step.stay(Nil)
       },
       update: fn(m, _msg: Nil, _p) { step.stay(m) },
@@ -909,73 +910,10 @@ pub fn server_render_full_composition_nested_headless_shared_slots_head_error_te
     )
 
   let root_page =
-    component.simple(
+    component.logic(
       name: "SsrApp",
-      init: fn() { step.stay("SSR-BANNER") },
-      update: fn(m, _msg: Nil) { step.stay(m) },
-      view: fn(_ctx, _banner) {
-        html.main([
-          // Nested component with named slots + shared reader inside slot + headless inside slot
-          component.child_with(
-            card_shell,
-            42,
-            ChildOptions(
-              ..component.default_child_options(),
-              key: "main-card",
-              slots: [
-                #("header", html.h1([html.text("Slot Header")])),
-                #(
-                  "body",
-                  html.fragment([
-                    component.child_plain(banner_reader, "br", Nil),
-                    component.headless(
-                      disclosure,
-                      "faq",
-                      False,
-                      fn(_) { None },
-                      fn(parts) {
-                        html.div([
-                          html.button([html.text("FAQ")])
-                            |> html.with_part(parts.trigger),
-                          html.div([html.text("FAQ Answer")])
-                            |> component.apply_part(parts.panel),
-                        ])
-                      },
-                    ),
-                  ]),
-                ),
-              ],
-            ),
-          ),
-          // Error fallbacks
-          component.child_plain(crashing_child, "boom", Nil),
-          component.child_with(
-            missing_read_child,
-            Nil,
-            ChildOptions(
-              ..component.default_child_options(),
-              key: "miss",
-              fallback: Some(fn(err) {
-                html.span([html.text("PARENT_FALLBACK:" <> err)])
-                |> html.id("parent-fb")
-              }),
-            ),
-          ),
-          component.headless_with(
-            failing_headless,
-            Nil,
-            HeadlessOptions(
-              ..component.default_headless_options(),
-              key: "hl-boom",
-              fallback: Some(fn(err) {
-                html.span([html.text("HL_FALLBACK:" <> err)])
-                |> html.id("hl-fb")
-              }),
-            ),
-            fn(_) { html.div([]) },
-          ),
-        ])
-      },
+      init: fn(_: Nil) { step.stay("SSR-BANNER") },
+      update: fn(_ctx, m, _msg: Nil) { step.stay(m) },
     )
     |> component.with_shares_readonly(banner_key, fn(m, _p) { m })
     |> component.with_head(fn(_m, _p) {
@@ -987,6 +925,60 @@ pub fn server_render_full_composition_nested_headless_shared_slots_head_error_te
         head.BodyData("data-theme", "dark"),
         head.JsonLd("{\"msg\":\"</script>\"}", Some("ld-main")),
       ]
+    })
+    |> component.with_view(fn(_ctx, _banner, _p) {
+      html.main([
+        // Nested component with named slots + shared reader inside slot + headless inside slot
+        component.child_with(
+          card_shell,
+          42,
+          component.child_options("main-card")
+            |> component.with_slots([
+              #("header", html.h1([html.text("Slot Header")])),
+              #(
+                "body",
+                html.fragment([
+                  component.child_plain(banner_reader, "br", Nil),
+                  component.headless_child(
+                    disclosure,
+                    "faq",
+                    False,
+                    fn(_) { None },
+                    fn(parts) {
+                      html.div([
+                        html.button([html.text("FAQ")])
+                          |> html.with_part(parts.trigger),
+                        html.div([html.text("FAQ Answer")])
+                          |> component.apply_part(parts.panel),
+                      ])
+                    },
+                  ),
+                ]),
+              ),
+            ]),
+        ),
+        // Error fallbacks
+        component.child_plain(crashing_child, "boom", Nil),
+        component.child_with(
+          missing_read_child,
+          Nil,
+          component.child_options("miss")
+            |> component.with_fallback(fn(err) {
+              html.span([html.text("PARENT_FALLBACK:" <> err)])
+              |> html.id("parent-fb")
+            }),
+        ),
+        component.headless_child_with(
+          failing_headless,
+          Nil,
+          component.headless_options("hl-boom")
+            |> component.with_headless_fallback(fn(err) {
+              html.span([html.text("HL_FALLBACK:" <> err)])
+              |> html.id("hl-fb")
+            }),
+          fn(_) { html.div([]) },
+        ),
+      ])
     })
 
   let ssr = server.render_to_html(root_page, Nil)
@@ -1009,40 +1001,40 @@ pub fn server_render_full_composition_nested_headless_shared_slots_head_error_te
   string.contains(ssr.html, "COMP_FALLBACK:widget-exploded") |> should.be_true
   string.contains(
     ssr.html,
-    "PARENT_FALLBACK:Missing required shared state owner for key: ssr:missing",
+    "PARENT_FALLBACK:Missing required shared state owner for key: ",
   )
   |> should.be_true
+  string.contains(ssr.html, "/ssr:missing") |> should.be_true
   string.contains(ssr.html, "HL_FALLBACK:headless-crash") |> should.be_true
 
   // State JSON keeps healthy CardShell state and rolled back CrashingWidget state
   let assert Ok(parsed) = hydrate.parse_state(ssr.state_json)
   let card_path = "SsrApp[]/CardShell[main-card]"
   let crash_path = "SsrApp[]/CrashingWidget[boom]"
-  ffi.map_has(parsed.states, card_path) |> should.be_true
-  ffi.map_has(parsed.states, crash_path) |> should.be_false
-  let assert Some(raw_card) = ffi.map_get(parsed.states, card_path)
-  let card_state: Int = ffi.unsafe_coerce(raw_card)
-  card_state |> should.equal(42)
+  hydrate.state_at(parsed, card_path) |> option.is_some |> should.be_true
+  hydrate.state_at(parsed, crash_path) |> option.is_none |> should.be_true
+  let assert Some(raw_card) = hydrate.state_at(parsed, card_path)
+  codec.from_dynamic(codec.int(), raw_card) |> should.equal(Ok(42))
 
-  // Head folding + render_head_tags (title template, meta escaping, script-safe JSON-LD, html/body attrs)
+  // Head folding + render_head_markup (title template, meta escaping, script-safe JSON-LD, html/body attrs)
   ssr.head.title |> should.equal(Some("Dashboard | Lui"))
   ssr.head.lang |> should.equal(Some("en"))
   ssr.head.dir |> should.equal(Some(head.Ltr))
 
-  let #(head_html, html_attrs, body_attrs) = server.render_head_tags(ssr.head)
-  string.contains(head_html, "<title>Dashboard | Lui</title>")
+  let hm = server.render_head_markup(ssr.head)
+  string.contains(hm.head_html, "<title>Dashboard | Lui</title>")
   |> should.be_true
   string.contains(
-    head_html,
+    hm.head_html,
     "content=\"SSR &lt;safe&gt; &amp; &quot;quoted&quot;\"",
   )
   |> should.be_true
-  string.contains(head_html, "\\u003c/script>") |> should.be_true
-  string.contains(head_html, "{\"msg\":\"</script>\"}") |> should.be_false
-  string.contains(html_attrs, "lang=\"en\"") |> should.be_true
-  string.contains(html_attrs, "dir=\"ltr\"") |> should.be_true
-  string.contains(html_attrs, "class=\"app-shell\"") |> should.be_true
-  body_attrs |> should.equal("data-theme=\"dark\"")
+  string.contains(hm.head_html, "\\u003c/script>") |> should.be_true
+  string.contains(hm.head_html, "{\"msg\":\"</script>\"}") |> should.be_false
+  string.contains(hm.html_attrs, "lang=\"en\"") |> should.be_true
+  string.contains(hm.html_attrs, "dir=\"ltr\"") |> should.be_true
+  string.contains(hm.html_attrs, "class=\"app-shell\"") |> should.be_true
+  hm.body_attrs |> should.equal("data-theme=\"dark\"")
 }
 
 // =============================================================================
@@ -1059,50 +1051,51 @@ type HydrateModel {
 
 pub fn hydrate_root_test_host_adoption_preserves_node_ids_and_live_clicks_test() {
   let init_calls = ffi.new_ref(0)
+  let hydrate_codec =
+    codec.json(
+      encode: fn(m: HydrateModel) { json.int(m.count) },
+      decode: decode.map(decode.int, fn(count) {
+        HydrateModel(count: count, status: "restored")
+      }),
+    )
 
   let counter_card =
-    component.new(
+    component.logic(
       name: "HydrateCard",
       init: fn(start: Int) {
         ffi.set_ref(init_calls, ffi.get_ref(init_calls) + 1)
         step.stay(HydrateModel(count: start, status: "initial"))
       },
-      update: fn(model, msg, _p) {
+      update: fn(_ctx, model, msg) {
         case msg {
           HydrateInc ->
-            step.set(HydrateModel(count: model.count + 1, status: "clicked"))
+            step.stay(HydrateModel(count: model.count + 1, status: "clicked"))
         }
       },
-      view: fn(_ctx, model, _p) {
-        html.section([
-          html.h2([html.text("Count: " <> int.to_string(model.count))])
-            |> html.id("h-title"),
-          html.button([html.text("Increment")])
-            |> html.id("h-btn")
-            |> html.type_("button")
-            |> html.on_click(HydrateInc),
-          html.span([html.text(model.status)]) |> html.id("h-status"),
-        ])
-        |> html.id("h-card")
-        |> html.class("hydrate-card")
-      },
     )
-    |> component.with_state_codec(
-      fn(m) { Ok(ffi.unsafe_coerce(m.count)) },
-      fn(raw) {
-        let count: Int = ffi.unsafe_coerce(raw)
-        Ok(HydrateModel(count: count, status: "restored"))
-      },
-    )
+    |> component.with_state_codec(hydrate_codec)
+    |> component.with_view(fn(_ctx, model, _p) {
+      html.section([
+        html.h2([html.text("Count: " <> int.to_string(model.count))])
+          |> html.id("h-title"),
+        html.button([html.text("Increment")])
+          |> html.id("h-btn")
+          |> html.type_("button")
+          |> html.on_click(HydrateInc),
+        html.span([html.text(model.status)]) |> html.id("h-status"),
+      ])
+      |> html.id("h-card")
+      |> html.class("hydrate-card")
+    })
 
   // Produce real SSR state_json for count=5 so hydration restores state & skips init
   let ssr = server.render_to_html(counter_card, 5)
-  let assert Ok(parsed_state) = hydrate.parse_state(ssr.state_json)
   // Reset init_calls after SSR run so we can verify hydration skips `init`
   ffi.set_ref(init_calls, 0)
 
   // Pre-populate `TestHost` with matching DOM tree + an extra trailing SSR comment
-  let #(host, tree) = test_host.make_test_host()
+  let #(hydration_host, tree) = test_host.make_hydration_host()
+  let host = hydration_host.host
 
   let pre_section = host.create_element("section")
   host.set_attr(pre_section, "id", "h-card")
@@ -1141,26 +1134,24 @@ pub fn hydrate_root_test_host_adoption_preserves_node_ids_and_live_clicks_test()
   let span_id = test_host.node_id(pre_span)
   let span_text_id = test_host.node_id(pre_span_text)
 
-  // Hydrate onto the pre-populated TestHost root
+  // Hydrate onto the pre-populated TestHost root via `play.hydrate`
   let opts =
-    MountOptions(
-      ..renderer.default_mount_options(),
-      hydrated_state: Some(parsed_state.states),
-    )
-  let root = runtime.hydrate_root(host, tree.root, counter_card, 0, opts)
+    hydrate.default_options()
+    |> hydrate.with_state_json(ssr.state_json)
+  let p = play.hydrate(hydration_host, tree, counter_card, 0, opts)
 
   // Adopted immediately, state restored (count=5, status="restored"), init skipped!
-  renderer.is_adopted(root) |> should.be_true
+  play.is_adopted(p) |> should.be_true
   ffi.get_ref(init_calls) |> should.equal(0)
 
   // Extra trailing comment was drained from root container
   list.length(test_host.get_children(tree.root)) |> should.equal(1)
 
   // Every matched element AND text node preserved its exact TestNode ID in place!
-  let assert Some(adopted_section) = test_host.query_by_id(tree.root, "h-card")
-  let assert Some(adopted_h2) = test_host.query_by_id(tree.root, "h-title")
-  let assert Some(adopted_btn) = test_host.query_by_id(tree.root, "h-btn")
-  let assert Some(adopted_span) = test_host.query_by_id(tree.root, "h-status")
+  let assert Some(adopted_section) = play.query_by_id(p, "h-card")
+  let assert Some(adopted_h2) = play.query_by_id(p, "h-title")
+  let assert Some(adopted_btn) = play.query_by_id(p, "h-btn")
+  let assert Some(adopted_span) = play.query_by_id(p, "h-status")
 
   test_host.node_id(adopted_section) |> should.equal(section_id)
   test_host.node_id(adopted_h2) |> should.equal(h2_id)
@@ -1177,27 +1168,25 @@ pub fn hydrate_root_test_host_adoption_preserves_node_ids_and_live_clicks_test()
   test_host.text_content(adopted_span) |> should.equal("restored")
 
   // Clicking the PRE-EXISTING button TestNode triggers live updates in place!
-  test_host.fire_event(pre_btn, "click", view.EmptyPayload) |> should.be_true
-  runtime.flush_sync(root)
+  play.click_node(p, pre_btn) |> should.be_true
 
   test_host.text_content(adopted_h2) |> should.equal("Count: 6")
   test_host.text_content(adopted_span) |> should.equal("clicked")
 
   // Click a second time and re-verify all TestNode IDs remain identical
-  test_host.fire_event(pre_btn, "click", view.EmptyPayload) |> should.be_true
-  runtime.flush_sync(root)
+  play.click_node(p, pre_btn) |> should.be_true
 
   test_host.text_content(adopted_h2) |> should.equal("Count: 7")
-  let assert Some(after_h2) = test_host.query_by_id(tree.root, "h-title")
-  let assert Some(after_btn) = test_host.query_by_id(tree.root, "h-btn")
-  let assert Some(after_span) = test_host.query_by_id(tree.root, "h-status")
+  let assert Some(after_h2) = play.query_by_id(p, "h-title")
+  let assert Some(after_btn) = play.query_by_id(p, "h-btn")
+  let assert Some(after_span) = play.query_by_id(p, "h-status")
   test_host.node_id(after_h2) |> should.equal(h2_id)
   test_host.node_id(after_btn) |> should.equal(btn_id)
   test_host.node_id(after_span) |> should.equal(span_id)
   let assert [after_h2_text] = test_host.get_children(after_h2)
   test_host.node_id(after_h2_text) |> should.equal(h2_text_id)
 
-  renderer.dispose(root)
+  play.dispose(p)
   test_host.is_disposed(tree) |> should.be_true
 }
 
@@ -1208,7 +1197,7 @@ pub fn hydrate_root_test_host_replaces_mismatched_tag_and_adopts_siblings_test()
       init: fn() { step.stay(0) },
       update: fn(n, msg: HydrateMsg) {
         case msg {
-          HydrateInc -> step.set(n + 1)
+          HydrateInc -> step.stay(n + 1)
         }
       },
       view: fn(_ctx, n) {
@@ -1223,7 +1212,8 @@ pub fn hydrate_root_test_host_replaces_mismatched_tag_and_adopts_siblings_test()
       },
     )
 
-  let #(host, tree) = test_host.make_test_host()
+  let #(hydration_host, tree) = test_host.make_hydration_host()
+  let host = hydration_host.host
   let pre_root = host.create_element("div")
   let pre_p = host.create_element("p")
   host.append_child(pre_p, host.create_text("val:0"))
@@ -1243,19 +1233,13 @@ pub fn hydrate_root_test_host_replaces_mismatched_tag_and_adopts_siblings_test()
   let wrong_id = test_host.node_id(wrong_span)
   let footer_id = test_host.node_id(pre_footer)
 
-  let root =
-    runtime.hydrate_root(
-      host,
-      tree.root,
-      comp,
-      Nil,
-      renderer.default_mount_options(),
-    )
+  let p =
+    play.hydrate(hydration_host, tree, comp, Nil, hydrate.default_options())
 
-  let assert Some(adopted_root) = test_host.query_by_id(tree.root, "m-root")
-  let assert Some(adopted_p) = test_host.query_by_id(tree.root, "m-val")
-  let assert Some(new_btn) = test_host.query_by_id(tree.root, "m-btn")
-  let assert Some(adopted_footer) = test_host.query_by_id(tree.root, "m-foot")
+  let assert Some(adopted_root) = play.query_by_id(p, "m-root")
+  let assert Some(adopted_p) = play.query_by_id(p, "m-val")
+  let assert Some(new_btn) = play.query_by_id(p, "m-btn")
+  let assert Some(adopted_footer) = play.query_by_id(p, "m-foot")
 
   // Matching parent & siblings kept their IDs; mismatched middle element was replaced
   test_host.node_id(adopted_root) |> should.equal(root_id)
@@ -1265,11 +1249,10 @@ pub fn hydrate_root_test_host_replaces_mismatched_tag_and_adopts_siblings_test()
   test_host.tag_name(new_btn) |> should.equal("button")
 
   // Replaced button is wired and interactive
-  test_host.fire_event(new_btn, "click", view.EmptyPayload) |> should.be_true
-  runtime.flush_sync(root)
+  play.click_node(p, new_btn) |> should.be_true
   test_host.text_content(adopted_p) |> should.equal("val:1")
 
-  renderer.dispose(root)
+  play.dispose(p)
 }
 
 // =============================================================================
@@ -1292,45 +1275,44 @@ type AuditMsg {
 }
 
 pub fn story_helper_end_to_end_test() {
-  let limit_key: step.SharedKey(Int, Nil) = step.shared_key("story:limit")
+  let limit_key: step.ReadKey(Int) = step.read_key("story:limit")
   let audit_key: step.SharedKey(Nil, AuditMsg) = step.shared_key("story:audit")
 
   let bounded_logic =
     component.logic(
       name: "BoundedCounter",
       init: fn(start: Int) { step.stay(start) },
-      update: fn(m, _msg: CounterStoryMsg, _p) { step.stay(m) },
+      update: fn(ctx, count, msg) {
+        let max_limit = component.update_read_or(ctx, limit_key, 3)
+        case msg {
+          StoryInc ->
+            case count < max_limit {
+              True -> step.stay(count + 1)
+              False -> step.stay(count)
+            }
+          StoryDec ->
+            case count > 0 {
+              True -> step.stay(count - 1)
+              False -> step.stay(count)
+            }
+          StorySave ->
+            step.stay(count)
+            |> step.emit(StorySaved(count))
+            |> step.run(command.noop_task("persist_count", fn() { Nil }))
+            |> step.send(audit_key, AuditSaved(count))
+            |> step.view_transition(["count-save"])
+          StoryClamp(next_limit) ->
+            case count > next_limit {
+              True -> step.stay(next_limit)
+              False -> step.stay(count)
+            }
+        }
+      },
     )
-    |> component.logic_with_context_update(fn(ctx, count, msg) {
-      let max_limit = component.update_read_or(ctx, limit_key, 3)
-      case msg {
-        StoryInc ->
-          case count < max_limit {
-            True -> step.set(count + 1)
-            False -> step.stay(count)
-          }
-        StoryDec ->
-          case count > 0 {
-            True -> step.set(count - 1)
-            False -> step.stay(count)
-          }
-        StorySave ->
-          step.stay(count)
-          |> step.emit(StorySaved(count))
-          |> step.run(command.noop_task("persist_count", fn() { Nil }))
-          |> step.send(audit_key, AuditSaved(count))
-          |> step.view_transition(["count-save"])
-        StoryClamp(next_limit) ->
-          case count > next_limit {
-            True -> step.set(next_limit)
-            False -> step.stay(count)
-          }
-      }
-    })
-    |> component.logic_with_read_on_change(limit_key, fn(new_limit) {
+    |> component.with_read_on_change(limit_key, fn(new_limit) {
       Some(StoryClamp(new_limit))
     })
-    |> component.logic_with_head(fn(count, label_start) {
+    |> component.with_head(fn(count, label_start) {
       [
         head.Title(
           "Counter "
@@ -1424,6 +1406,7 @@ type RoleOwnerMsg {
 pub fn scene_helper_end_to_end_test() {
   let role_key: step.SharedKey(String, RoleOwnerMsg) =
     step.shared_key("scene:role")
+  let role_read = step.to_read_key(role_key)
 
   let dummy_badge =
     component.simple(
@@ -1434,7 +1417,7 @@ pub fn scene_helper_end_to_end_test() {
     )
 
   let profile_card =
-    component.new(
+    component.logic(
       name: "ProfileCard",
       init: fn(initial_name: String) {
         step.stay(ProfileModel(
@@ -1444,57 +1427,58 @@ pub fn scene_helper_end_to_end_test() {
           saves: 0,
         ))
       },
-      update: fn(model, msg, _p) {
+      update: fn(_ctx, model, msg) {
         case msg {
-          NameChanged(next) -> step.set(ProfileModel(..model, name: next))
-          ToggleNotify -> step.set(ProfileModel(..model, notify: !model.notify))
+          NameChanged(next) -> step.stay(ProfileModel(..model, name: next))
+          ToggleNotify ->
+            step.stay(ProfileModel(..model, notify: !model.notify))
           SubmitProfile ->
-            step.set(ProfileModel(..model, saves: model.saves + 1))
+            step.stay(ProfileModel(..model, saves: model.saves + 1))
             |> step.emit(ProfileSubmitted(model.name))
             |> step.send(role_key, RequestPromotion(model.name))
-          RoleUpdated(r) -> step.set(ProfileModel(..model, role_seen: r))
+          RoleUpdated(r) -> step.stay(ProfileModel(..model, role_seen: r))
         }
       },
-      view: fn(ctx, model, _p) {
-        let role = view.read_or(ctx, role_key, "guest")
-        let saving = view.is_running(ctx, "save_profile")
-        let input_id = view.id(ctx, "name-input")
-        html.section([
-          html.h2([html.text(model.name <> " (" <> role <> ")")])
-            |> html.data("testid", "profile-heading"),
-          html.input()
-            |> html.id(input_id)
-            |> html.value(model.name)
-            |> html.on_input(NameChanged),
-          html.input()
-            |> html.id("notify-chk")
-            |> html.type_("checkbox")
-            |> html.checked(model.notify)
-            |> html.on_click(ToggleNotify),
-          html.div([
-            html.span([
-              html.text(case saving {
-                True -> "Saving..."
-                False -> "Save Profile"
-              }),
-            ])
-            |> html.class("btn-label"),
-          ])
-            |> html.id("save-wrapper")
-            |> html.class("action-box")
-            |> html.on_click(SubmitProfile),
-          html.div([view.slot(ctx, "actions")]) |> html.id("slot-host"),
-          component.child_plain(dummy_badge, "av1", Nil),
-        ])
-      },
     )
-    |> component.with_read_on_change(role_key, fn(r) { Some(RoleUpdated(r)) })
+    |> component.with_read_on_change(role_read, fn(r) { Some(RoleUpdated(r)) })
     |> component.with_head(fn(m, _p) { [head.Title("Profile: " <> m.name)] })
+    |> component.with_view(fn(ctx, model, _p) {
+      let role = view.read_or(ctx, role_read, "guest")
+      let saving = view.is_running(ctx, "save_profile")
+      let input_id = view.id(ctx, "name-input")
+      html.section([
+        html.h2([html.text(model.name <> " (" <> role <> ")")])
+          |> html.data("testid", "profile-heading"),
+        html.input()
+          |> html.id(input_id)
+          |> html.value(model.name)
+          |> html.on_input(NameChanged),
+        html.input()
+          |> html.id("notify-chk")
+          |> html.type_("checkbox")
+          |> html.checked(model.notify)
+          |> html.on_click(ToggleNotify),
+        html.div([
+          html.span([
+            html.text(case saving {
+              True -> "Saving..."
+              False -> "Save Profile"
+            }),
+          ])
+          |> html.class("btn-label"),
+        ])
+          |> html.id("save-wrapper")
+          |> html.class("action-box")
+          |> html.on_click(SubmitProfile),
+        html.div([view.slot("actions")]) |> html.id("slot-host"),
+        component.child_plain(dummy_badge, "av1", Nil),
+      ])
+    })
 
   let sc =
     scene.render(profile_card, "Ada")
     |> scene.with_path("App/ProfileCard[main]")
-    |> scene.with_shared(role_key, "editor")
+    |> scene.with_shared(role_read, "editor")
     |> scene.with_slot(
       "actions",
       html.button([html.text("Extra Action")]) |> html.id("slot-btn"),
@@ -1539,7 +1523,7 @@ pub fn scene_helper_end_to_end_test() {
   scene.head(sc).title |> should.equal(Some("Profile: Grace"))
 
   // `notify_shared` updates shared value + dispatches `with_read_on_change`
-  let sc = sc |> scene.clear_effects |> scene.notify_shared(role_key, "admin")
+  let sc = sc |> scene.clear_effects |> scene.notify_shared(role_read, "admin")
   scene.emitted(sc) |> should.equal([])
   scene.model(sc).role_seen |> should.equal("admin")
   let assert Some(heading_after) = scene.query_by_test_id(sc, "profile-heading")
@@ -1570,45 +1554,45 @@ type TodoAppEvent {
 }
 
 pub fn play_helper_end_to_end_test() {
-  let prefix_key: step.SharedKey(String, Nil) =
-    step.shared_key("play:todo-prefix")
+  let prefix_key: step.ReadKey(String) = step.read_key("play:todo-prefix")
 
   let todo_item =
-    component.new(
+    component.logic(
       name: "TodoItem",
-      init: fn(_) { step.stay(Nil) },
-      update: fn(m, msg, label: String) {
+      init: fn(_: String) { step.stay(Nil) },
+      update: fn(ctx, m, msg) {
+        let label = component.update_props(ctx)
         case msg {
           ClickRemove -> step.stay(m) |> step.emit(RemoveTodo(label))
         }
       },
-      view: fn(ctx, _m, label: String) {
-        let prefix = view.read_or(ctx, prefix_key, "")
-        html.li([
-          html.span([html.text(prefix <> label)]) |> html.class("todo-label"),
-          html.button([html.text("Remove " <> label)])
-            |> html.class("remove-btn")
-            |> html.on_click(ClickRemove),
-        ])
-        |> html.class("todo-row")
-      },
     )
     |> component.with_read(prefix_key)
+    |> component.with_view(fn(ctx, _m, label: String) {
+      let prefix = view.read_or(ctx, prefix_key, "")
+      html.li([
+        html.span([html.text(prefix <> label)]) |> html.class("todo-label"),
+        html.button([html.text("Remove " <> label)])
+          |> html.class("remove-btn")
+          |> html.on_click(ClickRemove),
+      ])
+      |> html.class("todo-row")
+    })
 
   let todo_app =
-    component.new(
+    component.logic(
       name: "TodoApp",
       init: fn(_title: String) {
         step.stay(TodoAppModel(draft: "", items: ["milk"], bumps: 0))
       },
-      update: fn(model, msg, _title) {
+      update: fn(_ctx, model, msg) {
         case msg {
-          DraftChanged(val) -> step.set(TodoAppModel(..model, draft: val))
+          DraftChanged(val) -> step.stay(TodoAppModel(..model, draft: val))
           AddTodo ->
             case string.trim(model.draft) {
               "" -> step.stay(model)
               trimmed ->
-                step.set(
+                step.stay(
                   TodoAppModel(
                     ..model,
                     draft: "",
@@ -1618,40 +1602,15 @@ pub fn play_helper_end_to_end_test() {
                 |> step.emit(TodoAdded(trimmed))
             }
           ChildRemoved(target) ->
-            step.set(
+            step.stay(
               TodoAppModel(
                 ..model,
                 items: list.filter(model.items, fn(x) { x != target }),
               ),
             )
-          BumpCounter -> step.set(TodoAppModel(..model, bumps: model.bumps + 1))
+          BumpCounter ->
+            step.stay(TodoAppModel(..model, bumps: model.bumps + 1))
         }
-      },
-      view: fn(_ctx, model, title: String) {
-        html.div([
-          html.h1([
-            html.text(title <> " (" <> int.to_string(model.bumps) <> ")"),
-          ])
-            |> html.data("testid", "app-title"),
-          html.form([
-            html.input()
-              |> html.id("todo-input")
-              |> html.value(model.draft)
-              |> html.on_input(DraftChanged),
-            html.button([html.text("Add")]) |> html.type_("submit"),
-          ])
-            |> html.id("todo-form")
-            |> html.on_submit(AddTodo),
-          html.ul(
-            list.map(model.items, fn(item) {
-              component.child(todo_item, item, item, fn(ev) {
-                case ev {
-                  RemoveTodo(label) -> Some(ChildRemoved(label))
-                }
-              })
-            }),
-          ),
-        ])
       },
     )
     |> component.with_shares_readonly(prefix_key, fn(_m, title) {
@@ -1659,6 +1618,32 @@ pub fn play_helper_end_to_end_test() {
     })
     |> component.with_head(fn(model, title) {
       [head.Title(title <> " - " <> int.to_string(list.length(model.items)))]
+    })
+    |> component.with_view(fn(_ctx, model, title: String) {
+      html.div([
+        html.h1([
+          html.text(title <> " (" <> int.to_string(model.bumps) <> ")"),
+        ])
+          |> html.data("testid", "app-title"),
+        html.form([
+          html.input()
+            |> html.id("todo-input")
+            |> html.value(model.draft)
+            |> html.on_input(DraftChanged),
+          html.button([html.text("Add")]) |> html.type_("submit"),
+        ])
+          |> html.id("todo-form")
+          |> html.on_submit(AddTodo),
+        html.ul(
+          list.map(model.items, fn(item) {
+            component.child(todo_item, item, item, fn(ev) {
+              case ev {
+                RemoveTodo(label) -> Some(ChildRemoved(label))
+              }
+            })
+          }),
+        ),
+      ])
     })
 
   let p = play.mount(todo_app, "Tasks")

@@ -1,44 +1,24 @@
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import lui/codec.{type Codec}
 import lui/head.{type HeadEntry, type ResolvedHead}
 import lui/internal/ffi.{type Erased, type Ref}
 import lui/internal/share_engine
 import lui/internal/sub_engine
 import lui/mount.{type Mount}
-import lui/step.{type Step}
+import lui/step.{type ReadKey, type SharedKey, type Step}
 import lui/subscription.{type Subscription}
-import lui/view.{
-  type Attr, type EventHandler, type Node, BoundEvent, BoundMount, Child,
-  ChildSpec, EventHandler, Headless, HeadlessSpec, KeepAlive, KeepWhen,
-  LazyChild, NormalChild, StaticHandler,
-}
+import lui/view.{type Attr, type EventHandler, type Node, type Part}
 
-/// Re-exported typed shared-state channel token (`step.SharedKey`).
-pub type SharedKey(value, owner_msg) =
-  step.SharedKey(value, owner_msg)
-
-/// Re-exported opaque headless part enhancement token (`view.Part`).
-pub type Part =
-  view.Part
-
-/// Create a typed `SharedKey` with a unique identifier.
-pub fn shared_key(id: String) -> SharedKey(value, owner_msg) {
-  step.shared_key(id)
-}
-
-/// Read the unique identifier of a `SharedKey`.
-pub fn shared_key_id(key: SharedKey(value, owner_msg)) -> String {
-  step.shared_key_id(key)
-}
-
-/// Context passed to advanced `update` handlers (`with_context_update`) providing
-/// fresh `props` and read access to enclosing shared state.
+/// Context passed to `logic` update handlers providing fresh `props` and read
+/// access to enclosing shared state.
 pub opaque type UpdateContext(props) {
   UpdateContext(props: props, read_shared: fn(String) -> Option(Erased))
   LiveUpdateContext(props: props, instance: ffi.ContextInstance)
 }
 
-/// Construct an `UpdateContext` (used by `lui/runtime` and `lui/testing/story`).
+/// Package-internal `UpdateContext` constructor used by `lui/internal/runtime` and `lui/testing/story`.
+@internal
 pub fn make_update_context(
   props: props,
   read_shared: fn(String) -> Option(Erased),
@@ -46,7 +26,8 @@ pub fn make_update_context(
   UpdateContext(props: props, read_shared: read_shared)
 }
 
-/// Construct a zero-closure live `UpdateContext` capturing `props` for this update.
+/// Package-internal zero-closure live `UpdateContext` capturing `props` for this update.
+@internal
 pub fn make_live_update_context(
   props: props,
   instance: ffi.ContextInstance,
@@ -62,13 +43,13 @@ pub fn update_props(ctx: UpdateContext(props)) -> props {
 /// Read the latest value from the nearest enclosing shared-state owner for `key`.
 pub fn update_read(
   ctx: UpdateContext(props),
-  key: SharedKey(value, owner_msg),
+  key: ReadKey(value),
 ) -> Option(value) {
   let raw_opt = case ctx {
     LiveUpdateContext(instance: instance, ..) ->
-      ffi.call_share_read(instance, step.shared_key_id(key))
+      ffi.call_share_read(instance, step.read_key_id(key))
     UpdateContext(read_shared: read_shared, ..) ->
-      read_shared(step.shared_key_id(key))
+      read_shared(step.read_key_id(key))
   }
   case raw_opt {
     None -> None
@@ -79,14 +60,14 @@ pub fn update_read(
 /// Read shared state inside `update` with a fallback default value.
 pub fn update_read_or(
   ctx: UpdateContext(props),
-  key: SharedKey(value, owner_msg),
+  key: ReadKey(value),
   default: value,
 ) -> value {
   let raw_opt = case ctx {
     LiveUpdateContext(instance: instance, ..) ->
-      ffi.call_share_read(instance, step.shared_key_id(key))
+      ffi.call_share_read(instance, step.read_key_id(key))
     UpdateContext(read_shared: read_shared, ..) ->
-      read_shared(step.shared_key_id(key))
+      read_shared(step.read_key_id(key))
   }
   case raw_opt {
     None -> default
@@ -94,16 +75,20 @@ pub fn update_read_or(
   }
 }
 
-/// Explicit JSON-compatible codec for lossless SSR state serialization and router restoration.
-pub type StateCodec(model) {
-  StateCodec(
-    encode: fn(model) -> Result(Erased, String),
-    decode: fn(Erased) -> Result(model, String),
+/// Reactive render observer descriptor attached via `with_observer` (used by
+/// declarative query bindings to re-render on external store mutations without
+/// fabricating component `msg` values).
+pub type Observer {
+  Observer(
+    key: String,
+    revision: Int,
+    current_revision: fn() -> Int,
+    subscribe: fn(fn() -> Nil) -> fn() -> Nil,
   )
 }
 
-/// Declaration that a component subscribes to an enclosing shared-state channel.
-pub type ReadSpec(msg) {
+/// Opaque declaration that a component subscribes to an enclosing shared-state channel.
+pub opaque type ReadSpec(msg) {
   ReadSpec(
     key_id: String,
     optional: Bool,
@@ -111,8 +96,8 @@ pub type ReadSpec(msg) {
   )
 }
 
-/// Declaration that a component provides a shared-state channel to descendants.
-pub type ShareSpec(props, model, msg) {
+/// Opaque declaration that a component provides a shared-state channel to descendants.
+pub opaque type ShareSpec(props, model, msg) {
   ShareSpec(
     key_id: String,
     compute: fn(model, props) -> Erased,
@@ -121,40 +106,37 @@ pub type ShareSpec(props, model, msg) {
   )
 }
 
-/// Standard mountable Elm-architecture component.
-pub type Component(props, model, msg, event) {
-  Component(
+/// Package-internal structural representation of a component's host-neutral `Logic`.
+@internal
+pub type LogicData(props, model, msg, event) {
+  LogicData(
     name: String,
     init: fn(props) -> Step(model, msg, event),
     update: fn(UpdateContext(props), model, msg) -> Step(model, msg, event),
-    view: fn(view.ViewContext(msg), model, props) -> Node(msg),
     props_equal: Option(fn(props, props) -> Bool),
     subscriptions: Option(fn(model, props) -> Subscription(msg)),
+    observers: List(fn(model, props) -> Observer),
     head: Option(fn(model, props) -> List(HeadEntry)),
     head_reducer: Option(fn(model, props, ResolvedHead) -> ResolvedHead),
     reads: List(ReadSpec(msg)),
     shares: List(ShareSpec(props, model, msg)),
-    on_error: Option(fn(String) -> Node(msg)),
     restore: Bool,
-    state_codec: Option(StateCodec(model)),
+    state_codec: Option(Codec(model)),
   )
 }
 
 /// Host-neutral component logic without a view (testable via `Story`, specializable
 /// via `with_view` or `with_parts`).
-pub type Logic(props, model, msg, event) {
-  Logic(
-    name: String,
-    init: fn(props) -> Step(model, msg, event),
-    update: fn(UpdateContext(props), model, msg) -> Step(model, msg, event),
-    props_equal: Option(fn(props, props) -> Bool),
-    subscriptions: Option(fn(model, props) -> Subscription(msg)),
-    head: Option(fn(model, props) -> List(HeadEntry)),
-    head_reducer: Option(fn(model, props, ResolvedHead) -> ResolvedHead),
-    reads: List(ReadSpec(msg)),
-    shares: List(ShareSpec(props, model, msg)),
-    restore: Bool,
-    state_codec: Option(StateCodec(model)),
+pub opaque type Logic(props, model, msg, event) {
+  Logic(data: LogicData(props, model, msg, event))
+}
+
+/// Standard mountable Elm-architecture component.
+pub opaque type Component(props, model, msg, event) {
+  Component(
+    logic: Logic(props, model, msg, event),
+    view: fn(view.ViewContext(msg), model, props) -> Node(msg),
+    on_error: Option(fn(String) -> Node(msg)),
   )
 }
 
@@ -172,20 +154,10 @@ pub opaque type PartContext(msg) {
 
 /// Headless behavior component returning typed `parts` (plain Gleam records containing
 /// opaque `Part` tokens) instead of rendering DOM directly.
-pub type HeadlessComponent(props, model, msg, event, parts) {
+pub opaque type HeadlessComponent(props, model, msg, event, parts) {
   HeadlessComponent(
-    name: String,
-    init: fn(props) -> Step(model, msg, event),
-    update: fn(UpdateContext(props), model, msg) -> Step(model, msg, event),
+    logic: Logic(props, model, msg, event),
     parts: fn(PartContext(msg), model, props) -> parts,
-    props_equal: Option(fn(props, props) -> Bool),
-    subscriptions: Option(fn(model, props) -> Subscription(msg)),
-    head: Option(fn(model, props) -> List(HeadEntry)),
-    head_reducer: Option(fn(model, props, ResolvedHead) -> ResolvedHead),
-    reads: List(ReadSpec(msg)),
-    shares: List(ShareSpec(props, model, msg)),
-    restore: Bool,
-    state_codec: Option(StateCodec(model)),
   )
 }
 
@@ -211,19 +183,20 @@ pub opaque type LazyComponent(props, model, msg, event) {
   )
 }
 
-/// Full options for mounting a child `Component`.
-pub type ChildOptions(parent_msg, child_event) {
+/// Opaque options for mounting a child `Component`, `LazyComponent`, or `Feature`.
+pub opaque type ChildOptions(parent_msg, child_event) {
   ChildOptions(
     key: String,
     on_emit: Option(fn(child_event) -> Option(parent_msg)),
     slots: List(#(String, Node(parent_msg))),
+    loading: Option(fn() -> Node(parent_msg)),
     fallback: Option(fn(String) -> Node(parent_msg)),
     on_failure: Option(fn(String) -> Option(parent_msg)),
   )
 }
 
-/// Full options for mounting a `HeadlessComponent`.
-pub type HeadlessOptions(parent_msg, child_event) {
+/// Opaque options for mounting a `HeadlessComponent`.
+pub opaque type HeadlessOptions(parent_msg, child_event) {
   HeadlessOptions(
     key: String,
     on_emit: Option(fn(child_event) -> Option(parent_msg)),
@@ -232,7 +205,200 @@ pub type HeadlessOptions(parent_msg, child_event) {
   )
 }
 
-// --- Normal Component Builders ---
+// --- Shared Host-Neutral Logic Builders ---
+
+/// Define host-neutral component logic (`init` + context-aware `update`) reusable
+/// across multiple views, headless parts, and `Story` tests.
+pub fn logic(
+  name name: String,
+  init init: fn(props) -> Step(model, msg, event),
+  update update: fn(UpdateContext(props), model, msg) -> Step(model, msg, event),
+) -> Logic(props, model, msg, event) {
+  Logic(data: LogicData(
+    name: name,
+    init: init,
+    update: update,
+    props_equal: None,
+    subscriptions: None,
+    observers: [],
+    head: None,
+    head_reducer: None,
+    reads: [],
+    shares: [],
+    restore: True,
+    state_codec: None,
+  ))
+}
+
+/// Provide a custom props equality predicate for skipping unchanged child re-renders.
+pub fn with_props_equal(
+  l: Logic(props, model, msg, event),
+  eq: fn(props, props) -> Bool,
+) -> Logic(props, model, msg, event) {
+  Logic(data: LogicData(..l.data, props_equal: Some(eq)))
+}
+
+/// Attach a `subscriptions` function evaluated after mount/update/props change.
+pub fn with_subscriptions(
+  l: Logic(props, model, msg, event),
+  subs: fn(model, props) -> Subscription(msg),
+) -> Logic(props, model, msg, event) {
+  sub_engine.register()
+  Logic(data: LogicData(..l.data, subscriptions: Some(subs)))
+}
+
+/// Attach an external render observer evaluated before each client view/parts render
+/// and reconciled after commit (additive across multiple `with_observer` calls).
+pub fn with_observer(
+  l: Logic(props, model, msg, event),
+  make: fn(model, props) -> Observer,
+) -> Logic(props, model, msg, event) {
+  sub_engine.register_observers()
+  Logic(
+    data: LogicData(..l.data, observers: list.append(l.data.observers, [make])),
+  )
+}
+
+/// Attach document `head` entries folded bottom-up in deterministic path order.
+pub fn with_head(
+  l: Logic(props, model, msg, event),
+  head_fn: fn(model, props) -> List(HeadEntry),
+) -> Logic(props, model, msg, event) {
+  head.register_engine()
+  Logic(data: LogicData(..l.data, head: Some(head_fn)))
+}
+
+/// Attach a `head` reducer to transform or resolve conflicts from descendant head entries.
+pub fn with_head_reducer(
+  l: Logic(props, model, msg, event),
+  reducer: fn(model, props, ResolvedHead) -> ResolvedHead,
+) -> Logic(props, model, msg, event) {
+  head.register_engine()
+  Logic(data: LogicData(..l.data, head_reducer: Some(reducer)))
+}
+
+/// Subscribe this component as a required reader of `key` (marks dirty directly on owner change).
+pub fn with_read(
+  l: Logic(props, model, msg, event),
+  key: ReadKey(value),
+) -> Logic(props, model, msg, event) {
+  share_engine.register()
+  let spec =
+    ReadSpec(key_id: step.read_key_id(key), optional: False, on_change: None)
+  Logic(data: LogicData(..l.data, reads: list.append(l.data.reads, [spec])))
+}
+
+/// Subscribe this component as an optional reader of `key`.
+pub fn with_read_optional(
+  l: Logic(props, model, msg, event),
+  key: ReadKey(value),
+) -> Logic(props, model, msg, event) {
+  share_engine.register()
+  let spec =
+    ReadSpec(key_id: step.read_key_id(key), optional: True, on_change: None)
+  Logic(data: LogicData(..l.data, reads: list.append(l.data.reads, [spec])))
+}
+
+/// Subscribe to `key` and dispatch a message whenever the owner's shared value changes.
+pub fn with_read_on_change(
+  l: Logic(props, model, msg, event),
+  key: ReadKey(value),
+  on_change: fn(value) -> Option(msg),
+) -> Logic(props, model, msg, event) {
+  share_engine.register()
+  let spec =
+    ReadSpec(
+      key_id: step.read_key_id(key),
+      optional: False,
+      on_change: Some(ffi.unsafe_coerce(on_change)),
+    )
+  Logic(data: LogicData(..l.data, reads: list.append(l.data.reads, [spec])))
+}
+
+/// Share derived state with descendant readers and accept typed `step.send` messages.
+pub fn with_shares(
+  l: Logic(props, model, msg, event),
+  key: SharedKey(value, owner_msg),
+  compute: fn(model, props) -> value,
+  on_receive: fn(owner_msg) -> msg,
+) -> Logic(props, model, msg, event) {
+  share_engine.register()
+  let spec =
+    ShareSpec(
+      key_id: step.shared_key_id(key),
+      compute: ffi.unsafe_coerce(compute),
+      receive: Some(fn(raw) { Some(on_receive(ffi.unsafe_coerce(raw))) }),
+      value_equal: None,
+    )
+  Logic(data: LogicData(..l.data, shares: list.append(l.data.shares, [spec])))
+}
+
+/// Share read-only derived state with descendant readers.
+pub fn with_shares_readonly(
+  l: Logic(props, model, msg, event),
+  key: ReadKey(value),
+  compute: fn(model, props) -> value,
+) -> Logic(props, model, msg, event) {
+  share_engine.register()
+  let spec =
+    ShareSpec(
+      key_id: step.read_key_id(key),
+      compute: ffi.unsafe_coerce(compute),
+      receive: None,
+      value_equal: None,
+    )
+  Logic(data: LogicData(..l.data, shares: list.append(l.data.shares, [spec])))
+}
+
+/// Share this component's `model` directly with descendants and accept `msg` via `step.send`.
+pub fn with_shares_self(
+  l: Logic(props, model, msg, event),
+  key: SharedKey(model, msg),
+) -> Logic(props, model, msg, event) {
+  with_shares(l, key, fn(model, _props) { model }, fn(owner_msg) { owner_msg })
+}
+
+/// Share this component's `model` read-only with descendant readers.
+pub fn with_shares_self_readonly(
+  l: Logic(props, model, msg, event),
+  key: ReadKey(model),
+) -> Logic(props, model, msg, event) {
+  with_shares_readonly(l, key, fn(model, _props) { model })
+}
+
+/// Enable or disable state snapshotting for SSR/router restoration.
+pub fn with_restore(
+  l: Logic(props, model, msg, event),
+  enabled: Bool,
+) -> Logic(props, model, msg, event) {
+  Logic(data: LogicData(..l.data, restore: enabled))
+}
+
+/// Attach a `Codec(model)` for lossless SSR hydration and router restoration.
+pub fn with_state_codec(
+  l: Logic(props, model, msg, event),
+  state_codec: Codec(model),
+) -> Logic(props, model, msg, event) {
+  Logic(data: LogicData(..l.data, state_codec: Some(state_codec)))
+}
+
+/// Specialize host-neutral `Logic` into a mountable `Component` by binding a `view`.
+pub fn with_view(
+  l: Logic(props, model, msg, event),
+  view: fn(view.ViewContext(msg), model, props) -> Node(msg),
+) -> Component(props, model, msg, event) {
+  Component(logic: l, view: view, on_error: None)
+}
+
+/// Specialize host-neutral `Logic` into a `HeadlessComponent` by binding `parts`.
+pub fn with_parts(
+  l: Logic(props, model, msg, event),
+  parts: fn(PartContext(msg), model, props) -> parts,
+) -> HeadlessComponent(props, model, msg, event, parts) {
+  HeadlessComponent(logic: l, parts: parts)
+}
+
+// --- Lean Component & HeadlessComponent Shortcuts ---
 
 /// Create a mountable `Component` with standard `init`, `update`, and `view` functions.
 pub fn new(
@@ -241,21 +407,10 @@ pub fn new(
   update update: fn(model, msg, props) -> Step(model, msg, event),
   view view: fn(view.ViewContext(msg), model, props) -> Node(msg),
 ) -> Component(props, model, msg, event) {
-  Component(
-    name: name,
-    init: init,
-    update: fn(ctx, model, msg) { update(model, msg, ctx.props) },
-    view: view,
-    props_equal: None,
-    subscriptions: None,
-    head: None,
-    head_reducer: None,
-    reads: [],
-    shares: [],
-    on_error: None,
-    restore: True,
-    state_codec: None,
-  )
+  logic(name: name, init: init, update: fn(ctx, model, msg) {
+    update(model, msg, ctx.props)
+  })
+  |> with_view(view)
 }
 
 /// Convenience constructor for a prop-less, event-less root or standalone component.
@@ -273,339 +428,6 @@ pub fn simple(
   )
 }
 
-/// Replace `update` with a context-aware updater that can read shared state inside `update`.
-pub fn with_context_update(
-  comp: Component(props, model, msg, event),
-  update: fn(UpdateContext(props), model, msg) -> Step(model, msg, event),
-) -> Component(props, model, msg, event) {
-  Component(..comp, update: update)
-}
-
-/// Provide a custom props equality predicate for skipping unchanged child re-renders.
-pub fn with_props_equal(
-  comp: Component(props, model, msg, event),
-  eq: fn(props, props) -> Bool,
-) -> Component(props, model, msg, event) {
-  Component(..comp, props_equal: Some(eq))
-}
-
-/// Attach a `subscriptions` function evaluated after mount/update/props change.
-pub fn with_subscriptions(
-  comp: Component(props, model, msg, event),
-  subs: fn(model, props) -> Subscription(msg),
-) -> Component(props, model, msg, event) {
-  sub_engine.register()
-  Component(..comp, subscriptions: Some(subs))
-}
-
-/// Attach document `head` entries folded bottom-up in deterministic path order.
-pub fn with_head(
-  comp: Component(props, model, msg, event),
-  head_fn: fn(model, props) -> List(HeadEntry),
-) -> Component(props, model, msg, event) {
-  head.register_engine()
-  Component(..comp, head: Some(head_fn))
-}
-
-/// Attach a `head` reducer to transform or resolve conflicts from descendant head entries.
-pub fn with_head_reducer(
-  comp: Component(props, model, msg, event),
-  reducer: fn(model, props, ResolvedHead) -> ResolvedHead,
-) -> Component(props, model, msg, event) {
-  head.register_engine()
-  Component(..comp, head_reducer: Some(reducer))
-}
-
-/// Subscribe this component as a required reader of `key` (marks dirty directly on owner change).
-pub fn with_read(
-  comp: Component(props, model, msg, event),
-  key: SharedKey(value, owner_msg),
-) -> Component(props, model, msg, event) {
-  share_engine.register()
-  let spec =
-    ReadSpec(key_id: step.shared_key_id(key), optional: False, on_change: None)
-  Component(..comp, reads: list.append(comp.reads, [spec]))
-}
-
-/// Subscribe this component as an optional reader of `key`.
-pub fn with_read_optional(
-  comp: Component(props, model, msg, event),
-  key: SharedKey(value, owner_msg),
-) -> Component(props, model, msg, event) {
-  share_engine.register()
-  let spec =
-    ReadSpec(key_id: step.shared_key_id(key), optional: True, on_change: None)
-  Component(..comp, reads: list.append(comp.reads, [spec]))
-}
-
-/// Subscribe to `key` and dispatch a message whenever the owner's shared value changes.
-pub fn with_read_on_change(
-  comp: Component(props, model, msg, event),
-  key: SharedKey(value, owner_msg),
-  on_change: fn(value) -> Option(msg),
-) -> Component(props, model, msg, event) {
-  share_engine.register()
-  let spec =
-    ReadSpec(
-      key_id: step.shared_key_id(key),
-      optional: False,
-      on_change: Some(ffi.unsafe_coerce(on_change)),
-    )
-  Component(..comp, reads: list.append(comp.reads, [spec]))
-}
-
-/// Share derived state with descendant readers and accept typed `step.send` messages.
-pub fn with_shares(
-  comp: Component(props, model, msg, event),
-  key: SharedKey(value, owner_msg),
-  compute: fn(model, props) -> value,
-  on_receive: fn(owner_msg) -> msg,
-) -> Component(props, model, msg, event) {
-  share_engine.register()
-  let spec =
-    ShareSpec(
-      key_id: step.shared_key_id(key),
-      compute: ffi.unsafe_coerce(compute),
-      receive: Some(fn(raw) { Some(on_receive(ffi.unsafe_coerce(raw))) }),
-      value_equal: None,
-    )
-  Component(..comp, shares: list.append(comp.shares, [spec]))
-}
-
-/// Share read-only derived state with descendant readers.
-pub fn with_shares_readonly(
-  comp: Component(props, model, msg, event),
-  key: SharedKey(value, owner_msg),
-  compute: fn(model, props) -> value,
-) -> Component(props, model, msg, event) {
-  share_engine.register()
-  let spec =
-    ShareSpec(
-      key_id: step.shared_key_id(key),
-      compute: ffi.unsafe_coerce(compute),
-      receive: None,
-      value_equal: None,
-    )
-  Component(..comp, shares: list.append(comp.shares, [spec]))
-}
-
-/// Provide a default component-level error boundary fallback view.
-pub fn with_on_error(
-  comp: Component(props, model, msg, event),
-  fallback: fn(String) -> Node(msg),
-) -> Component(props, model, msg, event) {
-  Component(..comp, on_error: Some(fallback))
-}
-
-/// Enable or disable state snapshotting for router history restoration.
-pub fn with_restore(
-  comp: Component(props, model, msg, event),
-  enabled: Bool,
-) -> Component(props, model, msg, event) {
-  Component(..comp, restore: enabled)
-}
-
-/// Provide an explicit state codec for SSR hydration and router restoration.
-pub fn with_state_codec(
-  comp: Component(props, model, msg, event),
-  encode: fn(model) -> Result(Erased, String),
-  decode: fn(Erased) -> Result(model, String),
-) -> Component(props, model, msg, event) {
-  Component(
-    ..comp,
-    state_codec: Some(StateCodec(encode: encode, decode: decode)),
-  )
-}
-
-// --- Shared Cross-Host Logic Builders ---
-
-/// Define host-neutral component logic (`init` + `update`) reusable across multiple views/hosts.
-pub fn logic(
-  name name: String,
-  init init: fn(props) -> Step(model, msg, event),
-  update update: fn(model, msg, props) -> Step(model, msg, event),
-) -> Logic(props, model, msg, event) {
-  Logic(
-    name: name,
-    init: init,
-    update: fn(ctx, model, msg) { update(model, msg, ctx.props) },
-    props_equal: None,
-    subscriptions: None,
-    head: None,
-    head_reducer: None,
-    reads: [],
-    shares: [],
-    restore: True,
-    state_codec: None,
-  )
-}
-
-pub fn logic_with_context_update(
-  l: Logic(props, model, msg, event),
-  update: fn(UpdateContext(props), model, msg) -> Step(model, msg, event),
-) -> Logic(props, model, msg, event) {
-  Logic(..l, update: update)
-}
-
-pub fn logic_with_props_equal(
-  l: Logic(props, model, msg, event),
-  eq: fn(props, props) -> Bool,
-) -> Logic(props, model, msg, event) {
-  Logic(..l, props_equal: Some(eq))
-}
-
-pub fn logic_with_subscriptions(
-  l: Logic(props, model, msg, event),
-  subs: fn(model, props) -> Subscription(msg),
-) -> Logic(props, model, msg, event) {
-  sub_engine.register()
-  Logic(..l, subscriptions: Some(subs))
-}
-
-pub fn logic_with_head(
-  l: Logic(props, model, msg, event),
-  head_fn: fn(model, props) -> List(HeadEntry),
-) -> Logic(props, model, msg, event) {
-  head.register_engine()
-  Logic(..l, head: Some(head_fn))
-}
-
-pub fn logic_with_head_reducer(
-  l: Logic(props, model, msg, event),
-  reducer: fn(model, props, ResolvedHead) -> ResolvedHead,
-) -> Logic(props, model, msg, event) {
-  head.register_engine()
-  Logic(..l, head_reducer: Some(reducer))
-}
-
-pub fn logic_with_read(
-  l: Logic(props, model, msg, event),
-  key: SharedKey(value, owner_msg),
-) -> Logic(props, model, msg, event) {
-  share_engine.register()
-  let spec =
-    ReadSpec(key_id: step.shared_key_id(key), optional: False, on_change: None)
-  Logic(..l, reads: list.append(l.reads, [spec]))
-}
-
-pub fn logic_with_read_optional(
-  l: Logic(props, model, msg, event),
-  key: SharedKey(value, owner_msg),
-) -> Logic(props, model, msg, event) {
-  share_engine.register()
-  let spec =
-    ReadSpec(key_id: step.shared_key_id(key), optional: True, on_change: None)
-  Logic(..l, reads: list.append(l.reads, [spec]))
-}
-
-pub fn logic_with_read_on_change(
-  l: Logic(props, model, msg, event),
-  key: SharedKey(value, owner_msg),
-  on_change: fn(value) -> Option(msg),
-) -> Logic(props, model, msg, event) {
-  share_engine.register()
-  let spec =
-    ReadSpec(
-      key_id: step.shared_key_id(key),
-      optional: False,
-      on_change: Some(ffi.unsafe_coerce(on_change)),
-    )
-  Logic(..l, reads: list.append(l.reads, [spec]))
-}
-
-pub fn logic_with_shares(
-  l: Logic(props, model, msg, event),
-  key: SharedKey(value, owner_msg),
-  compute: fn(model, props) -> value,
-  on_receive: fn(owner_msg) -> msg,
-) -> Logic(props, model, msg, event) {
-  share_engine.register()
-  let spec =
-    ShareSpec(
-      key_id: step.shared_key_id(key),
-      compute: ffi.unsafe_coerce(compute),
-      receive: Some(fn(raw) { Some(on_receive(ffi.unsafe_coerce(raw))) }),
-      value_equal: None,
-    )
-  Logic(..l, shares: list.append(l.shares, [spec]))
-}
-
-pub fn logic_with_shares_readonly(
-  l: Logic(props, model, msg, event),
-  key: SharedKey(value, owner_msg),
-  compute: fn(model, props) -> value,
-) -> Logic(props, model, msg, event) {
-  share_engine.register()
-  let spec =
-    ShareSpec(
-      key_id: step.shared_key_id(key),
-      compute: ffi.unsafe_coerce(compute),
-      receive: None,
-      value_equal: None,
-    )
-  Logic(..l, shares: list.append(l.shares, [spec]))
-}
-
-pub fn logic_with_restore(
-  l: Logic(props, model, msg, event),
-  enabled: Bool,
-) -> Logic(props, model, msg, event) {
-  Logic(..l, restore: enabled)
-}
-
-pub fn logic_with_state_codec(
-  l: Logic(props, model, msg, event),
-  encode: fn(model) -> Result(Erased, String),
-  decode: fn(Erased) -> Result(model, String),
-) -> Logic(props, model, msg, event) {
-  Logic(..l, state_codec: Some(StateCodec(encode: encode, decode: decode)))
-}
-
-/// Specialize host-neutral `Logic` into a mountable `Component` by binding a `view`.
-pub fn with_view(
-  l: Logic(props, model, msg, event),
-  view: fn(view.ViewContext(msg), model, props) -> Node(msg),
-) -> Component(props, model, msg, event) {
-  Component(
-    name: l.name,
-    init: l.init,
-    update: l.update,
-    view: view,
-    props_equal: l.props_equal,
-    subscriptions: l.subscriptions,
-    head: l.head,
-    head_reducer: l.head_reducer,
-    reads: l.reads,
-    shares: l.shares,
-    on_error: None,
-    restore: l.restore,
-    state_codec: l.state_codec,
-  )
-}
-
-/// Specialize host-neutral `Logic` into a `HeadlessComponent` by binding `parts`.
-pub fn with_parts(
-  l: Logic(props, model, msg, event),
-  parts: fn(PartContext(msg), model, props) -> parts,
-) -> HeadlessComponent(props, model, msg, event, parts) {
-  HeadlessComponent(
-    name: l.name,
-    init: l.init,
-    update: l.update,
-    parts: parts,
-    props_equal: l.props_equal,
-    subscriptions: l.subscriptions,
-    head: l.head,
-    head_reducer: l.head_reducer,
-    reads: l.reads,
-    shares: l.shares,
-    restore: l.restore,
-    state_codec: l.state_codec,
-  )
-}
-
-// --- Headless Component & PartContext ---
-
 /// Create a headless behavior component returning typed `parts` records.
 pub fn new_headless(
   name name: String,
@@ -613,147 +435,24 @@ pub fn new_headless(
   update update: fn(model, msg, props) -> Step(model, msg, event),
   parts parts: fn(PartContext(msg), model, props) -> parts,
 ) -> HeadlessComponent(props, model, msg, event, parts) {
-  HeadlessComponent(
-    name: name,
-    init: init,
-    update: fn(ctx, model, msg) { update(model, msg, ctx.props) },
-    parts: parts,
-    props_equal: None,
-    subscriptions: None,
-    head: None,
-    head_reducer: None,
-    reads: [],
-    shares: [],
-    restore: True,
-    state_codec: None,
-  )
+  logic(name: name, init: init, update: fn(ctx, model, msg) {
+    update(model, msg, ctx.props)
+  })
+  |> with_parts(parts)
 }
 
-pub fn headless_with_context_update(
-  comp: HeadlessComponent(props, model, msg, event, parts),
-  update: fn(UpdateContext(props), model, msg) -> Step(model, msg, event),
-) -> HeadlessComponent(props, model, msg, event, parts) {
-  HeadlessComponent(..comp, update: update)
+/// Provide a default component-level error boundary fallback view on a `Component`.
+pub fn with_on_error(
+  comp: Component(props, model, msg, event),
+  fallback: fn(String) -> Node(msg),
+) -> Component(props, model, msg, event) {
+  Component(..comp, on_error: Some(fallback))
 }
 
-pub fn headless_with_props_equal(
-  comp: HeadlessComponent(props, model, msg, event, parts),
-  eq: fn(props, props) -> Bool,
-) -> HeadlessComponent(props, model, msg, event, parts) {
-  HeadlessComponent(..comp, props_equal: Some(eq))
-}
+// --- PartContext ---
 
-pub fn headless_with_subscriptions(
-  comp: HeadlessComponent(props, model, msg, event, parts),
-  subs: fn(model, props) -> Subscription(msg),
-) -> HeadlessComponent(props, model, msg, event, parts) {
-  sub_engine.register()
-  HeadlessComponent(..comp, subscriptions: Some(subs))
-}
-
-pub fn headless_with_head(
-  comp: HeadlessComponent(props, model, msg, event, parts),
-  head_fn: fn(model, props) -> List(HeadEntry),
-) -> HeadlessComponent(props, model, msg, event, parts) {
-  head.register_engine()
-  HeadlessComponent(..comp, head: Some(head_fn))
-}
-
-pub fn headless_with_head_reducer(
-  comp: HeadlessComponent(props, model, msg, event, parts),
-  reducer: fn(model, props, ResolvedHead) -> ResolvedHead,
-) -> HeadlessComponent(props, model, msg, event, parts) {
-  head.register_engine()
-  HeadlessComponent(..comp, head_reducer: Some(reducer))
-}
-
-pub fn headless_with_read(
-  comp: HeadlessComponent(props, model, msg, event, parts),
-  key: SharedKey(value, owner_msg),
-) -> HeadlessComponent(props, model, msg, event, parts) {
-  share_engine.register()
-  let spec =
-    ReadSpec(key_id: step.shared_key_id(key), optional: False, on_change: None)
-  HeadlessComponent(..comp, reads: list.append(comp.reads, [spec]))
-}
-
-pub fn headless_with_read_optional(
-  comp: HeadlessComponent(props, model, msg, event, parts),
-  key: SharedKey(value, owner_msg),
-) -> HeadlessComponent(props, model, msg, event, parts) {
-  share_engine.register()
-  let spec =
-    ReadSpec(key_id: step.shared_key_id(key), optional: True, on_change: None)
-  HeadlessComponent(..comp, reads: list.append(comp.reads, [spec]))
-}
-
-pub fn headless_with_read_on_change(
-  comp: HeadlessComponent(props, model, msg, event, parts),
-  key: SharedKey(value, owner_msg),
-  on_change: fn(value) -> Option(msg),
-) -> HeadlessComponent(props, model, msg, event, parts) {
-  share_engine.register()
-  let spec =
-    ReadSpec(
-      key_id: step.shared_key_id(key),
-      optional: False,
-      on_change: Some(ffi.unsafe_coerce(on_change)),
-    )
-  HeadlessComponent(..comp, reads: list.append(comp.reads, [spec]))
-}
-
-pub fn headless_with_shares(
-  comp: HeadlessComponent(props, model, msg, event, parts),
-  key: SharedKey(value, owner_msg),
-  compute: fn(model, props) -> value,
-  on_receive: fn(owner_msg) -> msg,
-) -> HeadlessComponent(props, model, msg, event, parts) {
-  share_engine.register()
-  let spec =
-    ShareSpec(
-      key_id: step.shared_key_id(key),
-      compute: ffi.unsafe_coerce(compute),
-      receive: Some(fn(raw) { Some(on_receive(ffi.unsafe_coerce(raw))) }),
-      value_equal: None,
-    )
-  HeadlessComponent(..comp, shares: list.append(comp.shares, [spec]))
-}
-
-pub fn headless_with_shares_readonly(
-  comp: HeadlessComponent(props, model, msg, event, parts),
-  key: SharedKey(value, owner_msg),
-  compute: fn(model, props) -> value,
-) -> HeadlessComponent(props, model, msg, event, parts) {
-  share_engine.register()
-  let spec =
-    ShareSpec(
-      key_id: step.shared_key_id(key),
-      compute: ffi.unsafe_coerce(compute),
-      receive: None,
-      value_equal: None,
-    )
-  HeadlessComponent(..comp, shares: list.append(comp.shares, [spec]))
-}
-
-pub fn headless_with_restore(
-  comp: HeadlessComponent(props, model, msg, event, parts),
-  enabled: Bool,
-) -> HeadlessComponent(props, model, msg, event, parts) {
-  HeadlessComponent(..comp, restore: enabled)
-}
-
-pub fn headless_with_state_codec(
-  comp: HeadlessComponent(props, model, msg, event, parts),
-  encode: fn(model) -> Result(Erased, String),
-  decode: fn(Erased) -> Result(model, String),
-) -> HeadlessComponent(props, model, msg, event, parts) {
-  HeadlessComponent(
-    ..comp,
-    state_codec: Some(StateCodec(encode: encode, decode: decode)),
-  )
-}
-
-/// Construct a `PartContext` (used by `lui/runtime` and `lui/testing`).
+/// Package-internal `PartContext` constructor used by `lui/internal/runtime` and `lui/testing`.
+@internal
 pub fn make_part_context(
   instance_id: Int,
   depth: Int,
@@ -770,7 +469,8 @@ pub fn make_part_context(
   )
 }
 
-/// Construct a zero-closure live `PartContext` backed directly by a mounted headless instance.
+/// Package-internal zero-closure live `PartContext` backed directly by a mounted headless instance.
+@internal
 pub fn make_live_part_context(
   instance: ffi.ContextInstance,
 ) -> PartContext(msg) {
@@ -800,15 +500,12 @@ pub fn part_path(ctx: PartContext(msg)) -> String {
 }
 
 /// Read the latest value from the nearest enclosing shared-state owner for `key`.
-pub fn part_read(
-  ctx: PartContext(msg),
-  key: SharedKey(value, owner_msg),
-) -> Option(value) {
+pub fn part_read(ctx: PartContext(msg), key: ReadKey(value)) -> Option(value) {
   let raw_opt = case ctx {
     LivePartContext(instance) ->
-      ffi.call_share_read(instance, step.shared_key_id(key))
+      ffi.call_share_read(instance, step.read_key_id(key))
     PartContext(read_shared: read_shared, ..) ->
-      read_shared(step.shared_key_id(key))
+      read_shared(step.read_key_id(key))
   }
   case raw_opt {
     None -> None
@@ -819,14 +516,14 @@ pub fn part_read(
 /// Read shared state inside `parts` with a fallback default.
 pub fn part_read_or(
   ctx: PartContext(msg),
-  key: SharedKey(value, owner_msg),
+  key: ReadKey(value),
   default: value,
 ) -> value {
   let raw_opt = case ctx {
     LivePartContext(instance) ->
-      ffi.call_share_read(instance, step.shared_key_id(key))
+      ffi.call_share_read(instance, step.read_key_id(key))
     PartContext(read_shared: read_shared, ..) ->
-      read_shared(step.shared_key_id(key))
+      read_shared(step.read_key_id(key))
   }
   case raw_opt {
     None -> default
@@ -883,42 +580,7 @@ pub fn enhance_full(
       let owner_id = part_owner_id(ctx)
       let owner_depth = part_owner_depth(ctx)
       list.map(events, fn(ev) {
-        case ev {
-          EventHandler(name, options, handler) ->
-            BoundEvent(
-              event: name,
-              options: options,
-              owner_instance_id: owner_id,
-              owner_depth: owner_depth,
-              dispatch_erased: fn(payload) {
-                option.map(handler(payload), ffi.unsafe_coerce)
-              },
-            )
-          StaticHandler(name, options, message) ->
-            BoundEvent(
-              event: name,
-              options: options,
-              owner_instance_id: owner_id,
-              owner_depth: owner_depth,
-              dispatch_erased: ffi.make_static_bound_dispatch(ffi.unsafe_coerce(
-                message,
-              )),
-            )
-          BoundEvent(
-            name,
-            options,
-            existing_owner_id,
-            existing_depth,
-            dispatch_erased,
-          ) ->
-            BoundEvent(
-              event: name,
-              options: options,
-              owner_instance_id: existing_owner_id,
-              owner_depth: existing_depth,
-              dispatch_erased: dispatch_erased,
-            )
-        }
+        view.bind_event_handler(ev, owner_id, owner_depth)
       })
     }
   }
@@ -928,10 +590,10 @@ pub fn enhance_full(
       let owner_id = part_owner_id(ctx)
       let owner_depth = part_owner_depth(ctx)
       list.map(mounts, fn(m) {
-        BoundMount(
-          owner_instance_id: owner_id,
-          owner_depth: owner_depth,
-          mount: mount.map(m, ffi.unsafe_coerce),
+        view.make_bound_mount(
+          owner_id,
+          owner_depth,
+          mount.map(m, ffi.unsafe_coerce),
         )
       })
     }
@@ -949,21 +611,108 @@ pub fn compose_parts(a: Part, b: Part) -> Part {
   view.compose_parts(a, b)
 }
 
-// --- Child & Headless Mounting Helpers ---
+// --- ChildOptions & HeadlessOptions Builders ---
 
-pub fn default_child_options() -> ChildOptions(parent_msg, child_event) {
+/// Create `ChildOptions` with reconciliation `key`.
+pub fn child_options(key: String) -> ChildOptions(parent_msg, child_event) {
   ChildOptions(
-    key: "",
+    key: key,
     on_emit: None,
     slots: [],
+    loading: None,
     fallback: None,
     on_failure: None,
   )
 }
 
-pub fn default_headless_options() -> HeadlessOptions(parent_msg, child_event) {
-  HeadlessOptions(key: "", on_emit: None, fallback: None, on_failure: None)
+/// Map every emitted `child_event` to a `parent_msg`.
+pub fn on_child_event(
+  opts: ChildOptions(parent_msg, child_event),
+  map: fn(child_event) -> parent_msg,
+) -> ChildOptions(parent_msg, child_event) {
+  ChildOptions(..opts, on_emit: Some(fn(ev) { Some(map(ev)) }))
 }
+
+/// Selectively map emitted `child_event` values to `Option(parent_msg)`.
+pub fn on_child_event_maybe(
+  opts: ChildOptions(parent_msg, child_event),
+  map: fn(child_event) -> Option(parent_msg),
+) -> ChildOptions(parent_msg, child_event) {
+  ChildOptions(..opts, on_emit: Some(map))
+}
+
+/// Supply named slot subtrees rendered into `view.slot(name)` outlets inside the child.
+pub fn with_slots(
+  opts: ChildOptions(parent_msg, child_event),
+  slots: List(#(String, Node(parent_msg))),
+) -> ChildOptions(parent_msg, child_event) {
+  ChildOptions(..opts, slots: slots)
+}
+
+/// Supply an error boundary fallback view rendered if the child throws.
+pub fn with_fallback(
+  opts: ChildOptions(parent_msg, child_event),
+  fallback: fn(String) -> Node(parent_msg),
+) -> ChildOptions(parent_msg, child_event) {
+  ChildOptions(..opts, fallback: Some(fallback))
+}
+
+/// Supply a failure notification mapper invoked when the child enters an error boundary.
+pub fn with_on_failure(
+  opts: ChildOptions(parent_msg, child_event),
+  on_failure: fn(String) -> Option(parent_msg),
+) -> ChildOptions(parent_msg, child_event) {
+  ChildOptions(..opts, on_failure: Some(on_failure))
+}
+
+/// Supply a loading placeholder view used by `lazy_child_with` and `feature.render_with`.
+pub fn with_loading(
+  opts: ChildOptions(parent_msg, child_event),
+  loading: fn() -> Node(parent_msg),
+) -> ChildOptions(parent_msg, child_event) {
+  ChildOptions(..opts, loading: Some(loading))
+}
+
+/// Create `HeadlessOptions` with reconciliation `key`.
+pub fn headless_options(
+  key: String,
+) -> HeadlessOptions(parent_msg, child_event) {
+  HeadlessOptions(key: key, on_emit: None, fallback: None, on_failure: None)
+}
+
+/// Map every emitted headless `child_event` to a `parent_msg`.
+pub fn on_headless_event(
+  opts: HeadlessOptions(parent_msg, child_event),
+  map: fn(child_event) -> parent_msg,
+) -> HeadlessOptions(parent_msg, child_event) {
+  HeadlessOptions(..opts, on_emit: Some(fn(ev) { Some(map(ev)) }))
+}
+
+/// Selectively map emitted headless `child_event` values to `Option(parent_msg)`.
+pub fn on_headless_event_maybe(
+  opts: HeadlessOptions(parent_msg, child_event),
+  map: fn(child_event) -> Option(parent_msg),
+) -> HeadlessOptions(parent_msg, child_event) {
+  HeadlessOptions(..opts, on_emit: Some(map))
+}
+
+/// Supply an error boundary fallback view rendered if the headless child throws.
+pub fn with_headless_fallback(
+  opts: HeadlessOptions(parent_msg, child_event),
+  fallback: fn(String) -> Node(parent_msg),
+) -> HeadlessOptions(parent_msg, child_event) {
+  HeadlessOptions(..opts, fallback: Some(fallback))
+}
+
+/// Supply a failure notification mapper invoked when the headless child enters an error boundary.
+pub fn with_headless_on_failure(
+  opts: HeadlessOptions(parent_msg, child_event),
+  on_failure: fn(String) -> Option(parent_msg),
+) -> HeadlessOptions(parent_msg, child_event) {
+  HeadlessOptions(..opts, on_failure: Some(on_failure))
+}
+
+// --- Child, Headless & Type-Safe KeepAlive Placement ---
 
 /// Mount a child `Component` with `key`, `props`, and `on_emit` event handler.
 pub fn child(
@@ -972,17 +721,16 @@ pub fn child(
   props: props,
   on_emit: fn(event) -> Option(parent_msg),
 ) -> Node(parent_msg) {
-  Child(ChildSpec(
-    kind: NormalChild(ffi.unsafe_coerce(comp)),
-    component_name: comp.name,
-    key: key,
-    props: ffi.unsafe_coerce(props),
-    on_emit: Some(ffi.unsafe_coerce(on_emit)),
-    slots: [],
-    loading_fallback: None,
-    fallback: None,
-    on_failure: None,
-  ))
+  view.normal_child_node(
+    ffi.unsafe_coerce(comp),
+    comp.logic.data.name,
+    key,
+    ffi.unsafe_coerce(props),
+    Some(ffi.unsafe_coerce(on_emit)),
+    [],
+    None,
+    None,
+  )
 }
 
 /// Mount a child `Component` that emits no events (`event = Nil`).
@@ -991,20 +739,19 @@ pub fn child_plain(
   key: String,
   props: props,
 ) -> Node(parent_msg) {
-  Child(ChildSpec(
-    kind: NormalChild(ffi.unsafe_coerce(comp)),
-    component_name: comp.name,
-    key: key,
-    props: ffi.unsafe_coerce(props),
-    on_emit: None,
-    slots: [],
-    loading_fallback: None,
-    fallback: None,
-    on_failure: None,
-  ))
+  view.normal_child_node(
+    ffi.unsafe_coerce(comp),
+    comp.logic.data.name,
+    key,
+    ffi.unsafe_coerce(props),
+    None,
+    [],
+    None,
+    None,
+  )
 }
 
-/// Mount a child `Component` with full `ChildOptions` (`key`, `on_emit`, `slots`, `fallback`, `on_failure`).
+/// Mount a child `Component` with full `ChildOptions`.
 pub fn child_with(
   comp: Component(props, model, msg, event),
   props: props,
@@ -1014,60 +761,59 @@ pub fn child_with(
     None -> None
     Some(f) -> Some(ffi.unsafe_coerce(f))
   }
-  Child(ChildSpec(
-    kind: NormalChild(ffi.unsafe_coerce(comp)),
-    component_name: comp.name,
-    key: opts.key,
-    props: ffi.unsafe_coerce(props),
-    on_emit: erased_emit,
-    slots: opts.slots,
-    loading_fallback: None,
-    fallback: opts.fallback,
-    on_failure: opts.on_failure,
-  ))
+  view.normal_child_node(
+    ffi.unsafe_coerce(comp),
+    comp.logic.data.name,
+    opts.key,
+    ffi.unsafe_coerce(props),
+    erased_emit,
+    opts.slots,
+    opts.fallback,
+    opts.on_failure,
+  )
 }
 
 /// Mount a `HeadlessComponent`, passing its typed `parts` to `render` in parent scope.
-pub fn headless(
+pub fn headless_child(
   comp: HeadlessComponent(props, model, msg, event, parts),
   key: String,
   props: props,
   on_emit: fn(event) -> Option(parent_msg),
   render: fn(parts) -> Node(parent_msg),
 ) -> Node(parent_msg) {
-  Headless(HeadlessSpec(
-    component: ffi.unsafe_coerce(comp),
-    component_name: comp.name,
-    key: key,
-    props: ffi.unsafe_coerce(props),
-    on_emit: Some(ffi.unsafe_coerce(on_emit)),
-    render: ffi.unsafe_coerce(render),
-    fallback: None,
-    on_failure: None,
-  ))
+  view.headless_node(
+    ffi.unsafe_coerce(comp),
+    comp.logic.data.name,
+    key,
+    ffi.unsafe_coerce(props),
+    Some(ffi.unsafe_coerce(on_emit)),
+    ffi.unsafe_coerce(render),
+    None,
+    None,
+  )
 }
 
 /// Mount a `HeadlessComponent` that emits no events (`event = Nil`).
-pub fn headless_plain(
+pub fn headless_child_plain(
   comp: HeadlessComponent(props, model, msg, Nil, parts),
   key: String,
   props: props,
   render: fn(parts) -> Node(parent_msg),
 ) -> Node(parent_msg) {
-  Headless(HeadlessSpec(
-    component: ffi.unsafe_coerce(comp),
-    component_name: comp.name,
-    key: key,
-    props: ffi.unsafe_coerce(props),
-    on_emit: None,
-    render: ffi.unsafe_coerce(render),
-    fallback: None,
-    on_failure: None,
-  ))
+  view.headless_node(
+    ffi.unsafe_coerce(comp),
+    comp.logic.data.name,
+    key,
+    ffi.unsafe_coerce(props),
+    None,
+    ffi.unsafe_coerce(render),
+    None,
+    None,
+  )
 }
 
 /// Mount a `HeadlessComponent` with full `HeadlessOptions`.
-pub fn headless_with(
+pub fn headless_child_with(
   comp: HeadlessComponent(props, model, msg, event, parts),
   props: props,
   opts: HeadlessOptions(parent_msg, event),
@@ -1077,30 +823,65 @@ pub fn headless_with(
     None -> None
     Some(f) -> Some(ffi.unsafe_coerce(f))
   }
-  Headless(HeadlessSpec(
-    component: ffi.unsafe_coerce(comp),
-    component_name: comp.name,
-    key: opts.key,
-    props: ffi.unsafe_coerce(props),
-    on_emit: erased_emit,
-    render: ffi.unsafe_coerce(render),
-    fallback: opts.fallback,
-    on_failure: opts.on_failure,
-  ))
+  view.headless_node(
+    ffi.unsafe_coerce(comp),
+    comp.logic.data.name,
+    opts.key,
+    ffi.unsafe_coerce(props),
+    erased_emit,
+    ffi.unsafe_coerce(render),
+    opts.fallback,
+    opts.on_failure,
+  )
 }
 
-/// Type-safe predicate `KeepAlive` wrapper pinning the predicate to `comp`'s `model` and `props`.
-pub fn keep_alive_when(
+/// Mount a child `Component` wrapped in a type-safe `KeepAlive` whose eviction
+/// predicate receives this exact component's live `(model, props)`.
+pub fn keep_alive_child(
+  comp: Component(props, model, msg, event),
   key: String,
-  _comp: Component(props, model, msg, event),
-  predicate: fn(String, model, props) -> Bool,
-  child_node: Node(parent_msg),
+  props: props,
+  on_emit: fn(event) -> Option(parent_msg),
+  keep: fn(model, props) -> Bool,
 ) -> Node(parent_msg) {
-  view.register_keep_alive()
-  KeepAlive(
-    key: key,
-    policy: KeepWhen(ffi.unsafe_coerce(predicate)),
-    child: child_node,
+  view.keep_alive_child_node(
+    key,
+    comp.logic.data.name,
+    key,
+    ffi.unsafe_coerce(keep),
+    child(comp, key, props, on_emit),
+  )
+}
+
+/// Mount a prop/event-plain child `Component` wrapped in a type-safe `KeepAlive`.
+pub fn keep_alive_child_plain(
+  comp: Component(props, model, msg, Nil),
+  key: String,
+  props: props,
+  keep: fn(model, props) -> Bool,
+) -> Node(parent_msg) {
+  view.keep_alive_child_node(
+    key,
+    comp.logic.data.name,
+    key,
+    ffi.unsafe_coerce(keep),
+    child_plain(comp, key, props),
+  )
+}
+
+/// Mount a child `Component` with `ChildOptions` wrapped in a type-safe `KeepAlive`.
+pub fn keep_alive_child_with(
+  comp: Component(props, model, msg, event),
+  props: props,
+  opts: ChildOptions(parent_msg, event),
+  keep: fn(model, props) -> Bool,
+) -> Node(parent_msg) {
+  view.keep_alive_child_node(
+    opts.key,
+    comp.logic.data.name,
+    opts.key,
+    ffi.unsafe_coerce(keep),
+    child_with(comp, props, opts),
   )
 }
 
@@ -1175,7 +956,7 @@ pub fn lazy_state(
 
 /// Subscribe to settlement of a `LazyComponent` (triggers `preload` if idle; invokes
 /// `on_settled` immediately if already settled). Returns an idempotent unsubscribe
-/// callback that detaches the waiter before settlement. Used by `lui/runtime`.
+/// callback that detaches the waiter before settlement.
 pub fn lazy_subscribe(
   lazy_comp: LazyComponent(props, model, msg, event),
   on_settled: fn() -> Nil,
@@ -1250,39 +1031,246 @@ pub fn lazy_child(
   loading: fn() -> Node(parent_msg),
   fallback: fn(String) -> Node(parent_msg),
 ) -> Node(parent_msg) {
-  Child(ChildSpec(
-    kind: LazyChild(ffi.unsafe_coerce(lazy_comp)),
-    component_name: lazy_comp.name,
-    key: key,
-    props: ffi.unsafe_coerce(props),
-    on_emit: Some(fn(raw) { on_emit(ffi.unsafe_coerce(raw)) }),
-    slots: [],
-    loading_fallback: Some(loading),
-    fallback: Some(fallback),
-    on_failure: None,
-  ))
+  view.lazy_child_node(
+    ffi.unsafe_coerce(lazy_comp),
+    lazy_comp.name,
+    key,
+    ffi.unsafe_coerce(props),
+    Some(fn(raw) { on_emit(ffi.unsafe_coerce(raw)) }),
+    [],
+    Some(loading),
+    Some(fallback),
+    None,
+  )
 }
 
-/// Mount an async `LazyComponent` with full `ChildOptions` and a loading fallback.
+/// Mount an async `LazyComponent` that emits no events (`event = Nil`).
+pub fn lazy_child_plain(
+  lazy_comp: LazyComponent(props, model, msg, Nil),
+  key: String,
+  props: props,
+  loading: fn() -> Node(parent_msg),
+  fallback: fn(String) -> Node(parent_msg),
+) -> Node(parent_msg) {
+  view.lazy_child_node(
+    ffi.unsafe_coerce(lazy_comp),
+    lazy_comp.name,
+    key,
+    ffi.unsafe_coerce(props),
+    None,
+    [],
+    Some(loading),
+    Some(fallback),
+    None,
+  )
+}
+
+/// Mount an async `LazyComponent` with `ChildOptions` (using `with_loading` for the loading placeholder).
 pub fn lazy_child_with(
   lazy_comp: LazyComponent(props, model, msg, event),
   props: props,
   opts: ChildOptions(parent_msg, event),
-  loading: fn() -> Node(parent_msg),
 ) -> Node(parent_msg) {
   let erased_emit = case opts.on_emit {
     None -> None
     Some(f) -> Some(fn(raw) { f(ffi.unsafe_coerce(raw)) })
   }
-  Child(ChildSpec(
-    kind: LazyChild(ffi.unsafe_coerce(lazy_comp)),
-    component_name: lazy_comp.name,
-    key: opts.key,
-    props: ffi.unsafe_coerce(props),
-    on_emit: erased_emit,
-    slots: opts.slots,
-    loading_fallback: Some(loading),
-    fallback: opts.fallback,
-    on_failure: opts.on_failure,
-  ))
+  view.lazy_child_node(
+    ffi.unsafe_coerce(lazy_comp),
+    lazy_comp.name,
+    opts.key,
+    ffi.unsafe_coerce(props),
+    erased_emit,
+    opts.slots,
+    opts.loading,
+    opts.fallback,
+    opts.on_failure,
+  )
+}
+
+// =============================================================================
+// Package-Internal Feature Bridges & Runtime/Testing Accessors
+// =============================================================================
+
+@internal
+pub fn provided_child(
+  contract_name: String,
+  token: Int,
+  comp: Component(props, model, msg, event),
+  props: props,
+  opts: ChildOptions(parent_msg, event),
+) -> Node(parent_msg) {
+  let erased_emit = case opts.on_emit {
+    None -> None
+    Some(f) -> Some(ffi.unsafe_coerce(f))
+  }
+  view.provided_sync_child_node(
+    token,
+    ffi.unsafe_coerce(comp),
+    contract_name,
+    opts.key,
+    ffi.unsafe_coerce(props),
+    erased_emit,
+    opts.slots,
+    opts.loading,
+    opts.fallback,
+    opts.on_failure,
+  )
+}
+
+@internal
+pub fn provided_lazy_child(
+  contract_name: String,
+  token: Int,
+  lazy_comp: LazyComponent(props, model, msg, event),
+  props: props,
+  opts: ChildOptions(parent_msg, event),
+) -> Node(parent_msg) {
+  let erased_emit = case opts.on_emit {
+    None -> None
+    Some(f) -> Some(ffi.unsafe_coerce(f))
+  }
+  view.provided_lazy_child_node(
+    token,
+    ffi.unsafe_coerce(lazy_comp),
+    contract_name,
+    opts.key,
+    ffi.unsafe_coerce(props),
+    erased_emit,
+    opts.slots,
+    opts.loading,
+    opts.fallback,
+    opts.on_failure,
+  )
+}
+
+@internal
+pub fn feature_child(
+  feature_id: String,
+  contract_name: String,
+  props: props,
+  opts: ChildOptions(parent_msg, event),
+) -> Node(parent_msg) {
+  let erased_emit = case opts.on_emit {
+    None -> None
+    Some(f) -> Some(ffi.unsafe_coerce(f))
+  }
+  view.feature_child_node(
+    feature_id,
+    contract_name,
+    opts.key,
+    ffi.unsafe_coerce(props),
+    erased_emit,
+    opts.slots,
+    opts.loading,
+    opts.fallback,
+    opts.on_failure,
+  )
+}
+
+@internal
+pub fn loading_or_empty(
+  opts: ChildOptions(parent_msg, child_event),
+) -> Node(parent_msg) {
+  case opts.loading {
+    Some(render_loading) -> render_loading()
+    None -> view.empty()
+  }
+}
+
+@internal
+pub fn component_logic(comp: Component(p, m, msg, e)) -> Logic(p, m, msg, e) {
+  comp.logic
+}
+
+@internal
+pub fn headless_logic(
+  comp: HeadlessComponent(p, m, msg, e, parts),
+) -> Logic(p, m, msg, e) {
+  comp.logic
+}
+
+@internal
+pub fn logic_data(l: Logic(p, m, msg, e)) -> LogicData(p, m, msg, e) {
+  l.data
+}
+
+@internal
+pub fn render_view(
+  comp: Component(p, m, msg, e),
+  ctx: view.ViewContext(msg),
+  model: m,
+  props: p,
+) -> Node(msg) {
+  comp.view(ctx, model, props)
+}
+
+@internal
+pub fn render_parts(
+  comp: HeadlessComponent(p, m, msg, e, parts),
+  ctx: PartContext(msg),
+  model: m,
+  props: p,
+) -> parts {
+  comp.parts(ctx, model, props)
+}
+
+@internal
+pub fn component_on_error(
+  comp: Component(p, m, msg, e),
+) -> Option(fn(String) -> Node(msg)) {
+  comp.on_error
+}
+
+@internal
+pub fn read_change(
+  spec: ReadSpec(msg),
+  key_id: String,
+  value: Erased,
+) -> Option(msg) {
+  case spec.key_id == key_id, spec.on_change {
+    True, Some(handler) -> handler(value)
+    _, _ -> None
+  }
+}
+
+@internal
+pub fn read_spec_key_id(spec: ReadSpec(msg)) -> String {
+  spec.key_id
+}
+
+@internal
+pub fn read_spec_optional(spec: ReadSpec(msg)) -> Bool {
+  spec.optional
+}
+
+@internal
+pub fn read_spec_on_change(
+  spec: ReadSpec(msg),
+) -> Option(fn(Erased) -> Option(msg)) {
+  spec.on_change
+}
+
+@internal
+pub fn share_spec_key_id(spec: ShareSpec(p, m, msg)) -> String {
+  spec.key_id
+}
+
+@internal
+pub fn share_spec_compute(spec: ShareSpec(p, m, msg)) -> fn(m, p) -> Erased {
+  spec.compute
+}
+
+@internal
+pub fn share_spec_receive(
+  spec: ShareSpec(p, m, msg),
+) -> Option(fn(Erased) -> Option(msg)) {
+  spec.receive
+}
+
+@internal
+pub fn share_spec_value_equal(
+  spec: ShareSpec(p, m, msg),
+) -> Option(fn(Erased, Erased) -> Bool) {
+  spec.value_equal
 }

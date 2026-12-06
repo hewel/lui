@@ -1,16 +1,15 @@
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
-import lui/component.{
-  type Component, type HeadlessComponent, type Part, type SharedKey,
-}
+import lui/component.{type Component, type HeadlessComponent}
 import lui/html
 import lui/html/browser_host.{type DomNode}
 import lui/html/hydrate
 import lui/html/server.{type SsrResult}
+import lui/part
 import lui/renderer.{type MountedRoot}
-import lui/step.{type Step}
-import lui/view.{type Node, Attribute, StaticHandler}
+import lui/step.{type ReadKey, type SharedKey, type Step}
+import lui/view.{type Node, type Part}
 
 // =============================================================================
 // Domain Types & Shared Channel
@@ -43,20 +42,20 @@ pub type ProviderMessage {
 }
 
 pub fn provider_key() -> SharedKey(Option(String), ProviderMessage) {
-  component.shared_key("provider")
+  step.shared_key("provider")
 }
 
 // =============================================================================
 // Shared App Logic
 // =============================================================================
 
-fn build_rows(i: Int, acc: List(Row)) -> List(Row) {
-  case i < 0 {
+fn build_rows(index: Int, acc: List(Row)) -> List(Row) {
+  case index < 0 {
     True -> acc
     False -> {
-      let s = int.to_string(i)
-      build_rows(i - 1, [
-        Row(id: "r" <> s, label: "Row " <> s, done: False),
+      let suffix = int.to_string(index)
+      build_rows(index - 1, [
+        Row(id: "r" <> suffix, label: "Row " <> suffix, done: False),
         ..acc
       ])
     }
@@ -69,10 +68,10 @@ fn init_app(count: Int) -> Step(List(Row), AppMessage, Nil) {
 
 fn update_app(
   rows: List(Row),
-  msg: AppMessage,
+  message: AppMessage,
   _count: Int,
 ) -> Step(List(Row), AppMessage, Nil) {
-  case msg {
+  case message {
     Toggle(id) ->
       step.stay(
         list.map(rows, fn(row) {
@@ -93,13 +92,6 @@ fn done_label(done: Bool) -> String {
   }
 }
 
-fn bool_string(value: Bool) -> String {
-  case value {
-    True -> "true"
-    False -> "false"
-  }
-}
-
 // =============================================================================
 // Building-Block Components (NormalRow, Disclosure, WrappedRow, Provider, Poker,
 // Body, ReaderRow)
@@ -109,19 +101,19 @@ fn bool_string(value: Bool) -> String {
 fn make_normal_row() -> Component(Row, Bool, Flip, Nil) {
   component.new(
     name: "Row",
-    init: fn(_) { step.stay(False) },
-    update: fn(open, _msg, _row) { step.stay(!open) },
+    init: fn(_row) { step.stay(False) },
+    update: fn(open, _message, _row) { step.stay(!open) },
     view: fn(ctx, open, row: Row) {
       let panel_id = view.id(ctx, "panel")
       html.li([
         html.button([html.text(row.label)])
-          |> html.attr("aria-expanded", bool_string(open))
-          |> html.attr("aria-controls", panel_id)
+          |> html.aria_expanded(open)
+          |> html.aria_controls(panel_id)
           |> html.on_click(Flip),
         html.span([html.text(done_label(row.done))]),
         html.div([html.text("details")])
           |> html.id(panel_id)
-          |> html.bool_attr("hidden", !open),
+          |> html.hidden(!open),
       ])
       |> html.class("row")
       |> html.bool_attr("data-done", row.done)
@@ -129,34 +121,26 @@ fn make_normal_row() -> Component(Row, Bool, Flip, Nil) {
   )
 }
 
-/// Headless disclosure: owns only the open state and emits trigger/panel parts.
+/// Headless disclosure: owns only the open state and emits trigger/panel parts
+/// via the fluent `lui/part` builder.
 fn make_disclosure() -> HeadlessComponent(Nil, Bool, Flip, Nil, DisclosureParts) {
-  let click_flip =
-    StaticHandler(
-      event: "click",
-      options: view.default_event_options(),
-      message: Flip,
-    )
   component.new_headless(
     name: "Disclosure",
-    init: fn(_) { step.stay(False) },
-    update: fn(open, _msg, _props) { step.stay(!open) },
+    init: fn(_props) { step.stay(False) },
+    update: fn(open, _message, _props) { step.stay(!open) },
     parts: fn(p, open, _props) {
       let panel_id = component.part_id(p, "panel")
       let trigger =
-        component.enhance(
-          p,
-          [
-            Attribute("aria-expanded", bool_string(open)),
-            Attribute("aria-controls", panel_id),
-          ],
-          [click_flip],
-        )
-      let panel_attrs = case open {
-        True -> [Attribute("id", panel_id)]
-        False -> [Attribute("id", panel_id), Attribute("hidden", "")]
-      }
-      let panel = component.enhance(p, panel_attrs, [])
+        part.new()
+        |> part.aria_expanded(open)
+        |> part.aria_controls(panel_id)
+        |> part.on_click(Flip)
+        |> part.bind(p)
+      let panel =
+        part.new()
+        |> part.id(panel_id)
+        |> part.hidden(!open)
+        |> part.bind(p)
       DisclosureParts(open: open, trigger: trigger, panel: panel)
     },
   )
@@ -166,17 +150,16 @@ fn render_headless_row(
   disclosure_comp: HeadlessComponent(Nil, Bool, Flip, Nil, DisclosureParts),
   row: Row,
 ) -> Node(parent_msg) {
-  component.headless_plain(disclosure_comp, row.id, Nil, fn(disclosure) {
-    html.li([
-      html.button([html.text(row.label)])
-        |> html.with_part(disclosure.trigger),
-      html.span([html.text(done_label(row.done))]),
-      html.div([html.text("details")])
-        |> html.with_part(disclosure.panel),
-    ])
-    |> html.class("row")
-    |> html.bool_attr("data-done", row.done)
-  })
+  use disclosure <- component.headless_child_plain(disclosure_comp, row.id, Nil)
+  html.li([
+    html.button([html.text(row.label)])
+      |> html.with_part(disclosure.trigger),
+    html.span([html.text(done_label(row.done))]),
+    html.div([html.text("details")])
+      |> html.with_part(disclosure.panel),
+  ])
+  |> html.class("row")
+  |> html.bool_attr("data-done", row.done)
 }
 
 /// Normal row component wrapping a headless Disclosure so props skip happens
@@ -186,20 +169,23 @@ fn make_wrapped_row(
 ) -> Component(Row, Nil, Nil, Nil) {
   component.new(
     name: "Row",
-    init: fn(_) { step.stay(Nil) },
-    update: fn(model, _msg, _row) { step.stay(model) },
+    init: fn(_row) { step.stay(Nil) },
+    update: fn(model, _message, _row) { step.stay(model) },
     view: fn(_ctx, _model, row: Row) {
-      component.headless_plain(disclosure_comp, "d", Nil, fn(disclosure) {
-        html.li([
-          html.button([html.text(row.label)])
-            |> html.with_part(disclosure.trigger),
-          html.span([html.text(done_label(row.done))]),
-          html.div([html.text("details")])
-            |> html.with_part(disclosure.panel),
-        ])
-        |> html.class("row")
-        |> html.bool_attr("data-done", row.done)
-      })
+      use disclosure <- component.headless_child_plain(
+        disclosure_comp,
+        "d",
+        Nil,
+      )
+      html.li([
+        html.button([html.text(row.label)])
+          |> html.with_part(disclosure.trigger),
+        html.span([html.text(done_label(row.done))]),
+        html.div([html.text("details")])
+          |> html.with_part(disclosure.panel),
+      ])
+      |> html.class("row")
+      |> html.bool_attr("data-done", row.done)
     },
   )
 }
@@ -209,11 +195,11 @@ fn make_wrapped_row(
 fn make_provider(
   key: SharedKey(Option(String), ProviderMessage),
 ) -> HeadlessComponent(Nil, ProviderModel, ProviderMessage, Nil, ProviderModel) {
-  component.new_headless(
+  component.logic(
     name: "Provider",
-    init: fn(_) { step.stay(ProviderModel(open: None, touches: 0)) },
-    update: fn(model, msg, _props) {
-      case msg {
+    init: fn(_props) { step.stay(ProviderModel(open: None, touches: 0)) },
+    update: fn(_ctx, model, message) {
+      case message {
         Touch -> step.stay(ProviderModel(..model, touches: model.touches + 1))
         Open(id) ->
           step.stay(
@@ -224,13 +210,11 @@ fn make_provider(
           )
       }
     },
-    parts: fn(_p, model, _props) { model },
   )
-  |> component.headless_with_shares(
-    key,
-    fn(model, _props) { model.open },
-    fn(msg) { msg },
-  )
+  |> component.with_shares(key, fn(model, _props) { model.open }, fn(message) {
+    message
+  })
+  |> component.with_parts(fn(_p, model, _props) { model })
 }
 
 /// Sends `Touch` / `Open("r0")` upward to `Provider` via `step.send`.
@@ -239,10 +223,10 @@ fn make_poker(
 ) -> Component(Nil, Nil, ProviderMessage, Nil) {
   component.new(
     name: "Poker",
-    init: fn(_) { step.stay(Nil) },
-    update: fn(model, msg, _props) {
+    init: fn(_props) { step.stay(Nil) },
+    update: fn(model, message, _props) {
       step.stay(model)
-      |> step.send(key, msg)
+      |> step.send(key, message)
     },
     view: fn(_ctx, _model, _props) {
       html.div([
@@ -268,21 +252,20 @@ fn under_provider(
   poker_comp: Component(Nil, Nil, ProviderMessage, Nil),
   render_rows: fn() -> Node(AppMessage),
 ) -> Node(AppMessage) {
-  component.headless_plain(provider_comp, "tips", Nil, fn(provider) {
-    html.div([
-      html.span([html.text(int.to_string(provider.touches))])
-        |> html.class("touches"),
-      html.span([
-        html.text(case provider.open {
-          Some(id) -> id
-          None -> "null"
-        }),
-      ])
-        |> html.class("open"),
-      component.child_plain(poker_comp, "poke", Nil),
-      render_rows(),
+  use provider <- component.headless_child_plain(provider_comp, "tips", Nil)
+  html.div([
+    html.span([html.text(int.to_string(provider.touches))])
+      |> html.class("touches"),
+    html.span([
+      html.text(case provider.open {
+        Some(id) -> id
+        None -> "null"
+      }),
     ])
-  })
+      |> html.class("open"),
+    component.child_plain(poker_comp, "poke", Nil),
+    render_rows(),
+  ])
 }
 
 /// Normal boundary component directly under Provider holding headless rows.
@@ -291,8 +274,8 @@ fn make_body(
 ) -> Component(List(Row), Nil, Nil, Nil) {
   component.new(
     name: "Body",
-    init: fn(_) { step.stay(Nil) },
-    update: fn(model, _msg, _rows) { step.stay(model) },
+    init: fn(_rows) { step.stay(Nil) },
+    update: fn(model, _message, _rows) { step.stay(model) },
     view: fn(_ctx, _model, rows: List(Row)) {
       html.ul(
         list.map(rows, fn(row) { render_headless_row(disclosure_comp, row) }),
@@ -301,35 +284,34 @@ fn make_body(
   )
 }
 
-/// Wrapped row that also subscribes to Provider's shared `open` value.
+/// Wrapped row that also subscribes to Provider's read-only shared `open` value.
 fn make_reader_row(
   disclosure_comp: HeadlessComponent(Nil, Bool, Flip, Nil, DisclosureParts),
-  key: SharedKey(Option(String), ProviderMessage),
+  read_key: ReadKey(Option(String)),
 ) -> Component(Row, Nil, Nil, Nil) {
-  component.new(
+  component.logic(
     name: "Row",
-    init: fn(_) { step.stay(Nil) },
-    update: fn(model, _msg, _row) { step.stay(model) },
-    view: fn(ctx, _model, row: Row) {
-      let is_open = case view.read_or(ctx, key, None) {
-        Some(open_id) -> open_id == row.id
-        None -> False
-      }
-      component.headless_plain(disclosure_comp, "d", Nil, fn(disclosure) {
-        html.li([
-          html.button([html.text(row.label)])
-            |> html.with_part(disclosure.trigger),
-          html.span([html.text(done_label(row.done))]),
-          html.div([html.text("details")])
-            |> html.with_part(disclosure.panel),
-        ])
-        |> html.class("row")
-        |> html.bool_attr("data-done", row.done)
-        |> html.bool_attr("data-open", is_open)
-      })
-    },
+    init: fn(_row) { step.stay(Nil) },
+    update: fn(_ctx, model, _message) { step.stay(model) },
   )
-  |> component.with_read(key)
+  |> component.with_read(read_key)
+  |> component.with_view(fn(ctx, _model, row: Row) {
+    let is_open = case view.read_or(ctx, read_key, None) {
+      Some(open_id) -> open_id == row.id
+      None -> False
+    }
+    use disclosure <- component.headless_child_plain(disclosure_comp, "d", Nil)
+    html.li([
+      html.button([html.text(row.label)])
+        |> html.with_part(disclosure.trigger),
+      html.span([html.text(done_label(row.done))]),
+      html.div([html.text("details")])
+        |> html.with_part(disclosure.panel),
+    ])
+    |> html.class("row")
+    |> html.bool_attr("data-done", row.done)
+    |> html.bool_attr("data-open", is_open)
+  })
 }
 
 // =============================================================================
@@ -348,13 +330,13 @@ pub fn plain() -> Component(Int, List(Row), AppMessage, Nil) {
           let panel_id = view.id_keyed(ctx, "panel", row.id)
           html.li([
             html.button([html.text(row.label)])
-              |> html.attr("aria-expanded", "false")
-              |> html.attr("aria-controls", panel_id)
+              |> html.aria_expanded(False)
+              |> html.aria_controls(panel_id)
               |> html.on_click(Toggle(row.id)),
             html.span([html.text(done_label(row.done))]),
             html.div([html.text("details")])
               |> html.id(panel_id)
-              |> html.bool_attr("hidden", True),
+              |> html.hidden(True),
           ])
           |> html.key(row.id)
           |> html.class("row")
@@ -480,8 +462,9 @@ pub fn owner_boundary() -> Component(Int, List(Row), AppMessage, Nil) {
 /// 8. `lui-owner-readers`: wrapped rows that each read Provider's shared `open`.
 pub fn owner_readers() -> Component(Int, List(Row), AppMessage, Nil) {
   let key = provider_key()
+  let read_key = step.to_read_key(key)
   let disclosure_comp = make_disclosure()
-  let reader_row_comp = make_reader_row(disclosure_comp, key)
+  let reader_row_comp = make_reader_row(disclosure_comp, read_key)
   let provider_comp = make_provider(key)
   let poker_comp = make_poker(key)
   component.new(

@@ -1,10 +1,13 @@
 import gleam/dict
+import gleam/dynamic/decode
 import gleam/int
+import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleeunit/should
-import lui/component.{ChildOptions}
+import lui/codec
+import lui/component
 import lui/feature
 import lui/html
 import lui/internal/ffi
@@ -16,6 +19,12 @@ import lui/step
 import lui/testing/play
 import lui/validation
 import lui/virtualizer
+
+fn client_with_clock(now: fn() -> Int) -> query.QueryClient {
+  query.new_client_with_options(
+    query.default_client_options() |> query.with_clock(now),
+  )
+}
 
 // ============================================================================
 // Shared test types
@@ -66,7 +75,7 @@ type ScreenMsg {
 
 pub fn query_deduplicated_inflight_and_cancellation_test() {
   let clock = ffi.new_ref(1000)
-  let client = query.new_client_with_clock(fn() { ffi.get_ref(clock) })
+  let client = client_with_clock(fn() { ffi.get_ref(clock) })
 
   let fetch_count = ffi.new_ref(0)
   let cancel_count = ffi.new_ref(0)
@@ -152,7 +161,7 @@ pub fn query_deduplicated_inflight_and_cancellation_test() {
 
 pub fn query_cache_hit_and_stale_boundary_test() {
   let clock = ffi.new_ref(1000)
-  let client = query.new_client_with_clock(fn() { ffi.get_ref(clock) })
+  let client = client_with_clock(fn() { ffi.get_ref(clock) })
   let fetch_count = ffi.new_ref(0)
   let cancel_count = ffi.new_ref(0)
   let pending: ffi.Ref(Option(fn(Result(String, String)) -> Nil)) =
@@ -239,7 +248,7 @@ pub fn query_cache_hit_and_stale_boundary_test() {
 
 pub fn query_stale_while_revalidate_and_drop_previous_test() {
   let clock = ffi.new_ref(100)
-  let client = query.new_client_with_clock(fn() { ffi.get_ref(clock) })
+  let client = client_with_clock(fn() { ffi.get_ref(clock) })
   let pending: ffi.Ref(Option(fn(Result(String, String)) -> Nil)) =
     ffi.new_ref(None)
 
@@ -355,7 +364,7 @@ pub fn query_stale_while_revalidate_and_drop_previous_test() {
 
 pub fn query_invalidation_modes_and_mount_options_test() {
   let clock = ffi.new_ref(1000)
-  let client = query.new_client_with_clock(fn() { ffi.get_ref(clock) })
+  let client = client_with_clock(fn() { ffi.get_ref(clock) })
 
   let user_fetches = ffi.new_ref(0)
   let user_cancels = ffi.new_ref(0)
@@ -478,14 +487,12 @@ pub fn query_invalidation_modes_and_mount_options_test() {
   // attach_to_mount_options composes query invalidation with existing on_invalidate hook
   let prev_keys = ffi.vec_new()
   let base_opts =
-    renderer.MountOptions(
-      ..renderer.default_mount_options(),
-      on_invalidate: Some(fn(keys) {
-        list.each(keys, fn(k) { ffi.vec_push(prev_keys, k) })
-      }),
-    )
+    renderer.default_mount_options()
+    |> renderer.add_on_invalidate(fn(keys) {
+      list.each(keys, fn(k) { ffi.vec_push(prev_keys, k) })
+    })
   let wired_opts = query.attach_to_mount_options(base_opts, client)
-  let assert Some(on_inv) = wired_opts.on_invalidate
+  let assert Some(on_inv) = renderer.mount_on_invalidate(wired_opts)
   let theme_key = query.cache_key(settings_def, "theme")
   on_inv([theme_key])
   ffi.vec_to_list(prev_keys) |> should.equal([theme_key])
@@ -495,7 +502,7 @@ pub fn query_invalidation_modes_and_mount_options_test() {
 
 pub fn query_optimistic_updates_and_rollback_test() {
   let clock = ffi.new_ref(1000)
-  let client = query.new_client_with_clock(fn() { ffi.get_ref(clock) })
+  let client = client_with_clock(fn() { ffi.get_ref(clock) })
 
   let todo_def =
     query.define(
@@ -599,25 +606,23 @@ pub fn query_optimistic_updates_and_rollback_test() {
 
 pub fn query_ssr_dehydrate_hydrate_and_redaction_test() {
   let server_clock = ffi.new_ref(2000)
-  let server_client =
-    query.new_client_with_clock(fn() { ffi.get_ref(server_clock) })
+  let server_client = client_with_clock(fn() { ffi.get_ref(server_clock) })
 
   let user_codec =
-    query.QueryCodec(
+    codec.json(
       encode: fn(u: CachedUser) {
-        Ok(ffi.unsafe_coerce(int.to_string(u.id) <> "|" <> u.name))
+        json.string(int.to_string(u.id) <> "|" <> u.name)
       },
-      decode: fn(raw) {
-        let s: String = ffi.unsafe_coerce(raw)
+      decode: decode.then(decode.string, fn(s) {
         case string.split_once(s, "|") {
           Ok(#(id_str, name)) ->
             case int.parse(id_str) {
-              Ok(id) -> Ok(CachedUser(id: id, name: name))
-              Error(_) -> Error("invalid id")
+              Ok(id) -> decode.success(CachedUser(id: id, name: name))
+              Error(_) -> decode.failure(CachedUser(0, ""), "valid user id")
             }
-          Error(_) -> Error("invalid user payload")
+          Error(_) -> decode.failure(CachedUser(0, ""), "id|name")
         }
-      },
+      }),
     )
 
   let user_fetches = ffi.new_ref(0)
@@ -674,7 +679,7 @@ pub fn query_ssr_dehydrate_hydrate_and_redaction_test() {
     )
 
   query.register_codec(server_client, user_def, user_codec)
-  query.register_codec(server_client, public_html_def, query.string_codec())
+  query.register_codec(server_client, public_html_def, codec.string())
 
   let _ = query.fetch(server_client, user_def, 7, fn(_) { Nil })
   let _ = query.fetch(server_client, public_html_def, "hero", fn(_) { Nil })
@@ -699,10 +704,9 @@ pub fn query_ssr_dehydrate_hydrate_and_redaction_test() {
 
   // Hydrate into a fresh client before any QueryDef touches the entries
   let client_clock = ffi.new_ref(2500)
-  let browser_client =
-    query.new_client_with_clock(fn() { ffi.get_ref(client_clock) })
+  let browser_client = client_with_clock(fn() { ffi.get_ref(client_clock) })
   query.register_codec(browser_client, user_def, user_codec)
-  query.register_codec(browser_client, public_html_def, query.string_codec())
+  query.register_codec(browser_client, public_html_def, codec.string())
 
   query.hydrate(browser_client, dehydrated) |> should.equal(Ok(Nil))
   query.has_key(browser_client, query.cache_key(user_def, 7)) |> should.be_true
@@ -744,7 +748,7 @@ pub fn query_ssr_dehydrate_hydrate_and_redaction_test() {
   query.hydrate(browser_client, "[[\"only-one\"]]") |> should.be_error
 
   // Failed codec decode resets corrupted entry to Initial
-  let bad_client = query.new_client_with_clock(fn() { 3000 })
+  let bad_client = client_with_clock(fn() { 3000 })
   query.register_codec(bad_client, user_def, user_codec)
   query.hydrate(
     bad_client,
@@ -818,12 +822,16 @@ pub fn query_async_result_combinators_test() {
 
 pub fn feature_key_registry_and_merge_test() {
   let k1: feature.FeatureKey(String, Nil) = feature.define("Header")
-  let k2: feature.FeatureKey(String, Nil) = feature.key("Footer")
+  let k1_dup: feature.FeatureKey(String, Nil) = feature.define("Header")
+  let k2: feature.FeatureKey(String, Nil) = feature.define("Footer")
 
   feature.name(k1) |> should.equal("Header")
-  feature.id(k1) |> should.equal("feature/Header")
+  string.starts_with(feature.id(k1), "feature#") |> should.be_true
+  string.ends_with(feature.id(k1), "/Header") |> should.be_true
+  should.not_equal(feature.id(k1), feature.id(k1_dup))
   feature.name(k2) |> should.equal("Footer")
-  feature.id(k2) |> should.equal("feature/Footer")
+  string.starts_with(feature.id(k2), "feature#") |> should.be_true
+  string.ends_with(feature.id(k2), "/Footer") |> should.be_true
 
   let make_label = fn(prefix: String) {
     component.new(
@@ -918,32 +926,32 @@ pub fn feature_sync_provider_swap_and_events_test() {
     )
 
   let consumer =
-    component.new(
+    component.logic(
       name: "FeatureConsumer",
       init: fn(_p: Nil) { step.stay([]) },
-      update: fn(log, msg: FeatureHostMsg, _p) {
+      update: fn(_ctx, log, msg: FeatureHostMsg) {
         let GotFeatureEvent(ev) = msg
-        step.set(list.append(log, [ev]))
-      },
-      view: fn(ctx, log, _p) {
-        html.div([
-          feature.render(
-            ctx,
-            action_key,
-            "act",
-            "Save",
-            fn(ev) { Some(GotFeatureEvent(ev)) },
-            fn() { html.text("no-btn") },
-          ),
-          feature.render_plain(ctx, badge_key, "bdg", "Pro", fn() {
-            html.text("no-badge")
-          }),
-          html.span([html.text("|" <> string.join(log, ","))])
-            |> html.id("ev-log"),
-        ])
+        step.stay(list.append(log, [ev]))
       },
     )
     |> feature.reads_features
+    |> component.with_view(fn(ctx, log, _p) {
+      html.div([
+        feature.render(
+          ctx,
+          action_key,
+          "act",
+          "Save",
+          fn(ev) { Some(GotFeatureEvent(ev)) },
+          fn() { html.text("no-btn") },
+        ),
+        feature.render_plain(ctx, badge_key, "bdg", "Pro", fn() {
+          html.text("no-badge")
+        }),
+        html.span([html.text("|" <> string.join(log, ","))])
+          |> html.id("ev-log"),
+      ])
+    })
 
   let root =
     component.new(
@@ -954,9 +962,10 @@ pub fn feature_sync_provider_swap_and_events_test() {
         component.child_with(
           feature.provider(),
           reg,
-          ChildOptions(..component.default_child_options(), key: "fp", slots: [
-            #("default", component.child_plain(consumer, "c", Nil)),
-          ]),
+          component.child_options("fp")
+            |> component.with_slots([
+              #("default", component.child_plain(consumer, "c", Nil)),
+            ]),
         )
       },
     )
@@ -988,43 +997,43 @@ pub fn feature_sync_provider_swap_and_events_test() {
 
   // Live dynamic swap via with_dynamic_features when host props update
   let dyn_consumer =
-    component.new(
+    component.logic(
       name: "DynConsumer",
       init: fn(_label: String) { step.stay([]) },
-      update: fn(log, msg: FeatureHostMsg, _label) {
+      update: fn(_ctx, log, msg: FeatureHostMsg) {
         let GotFeatureEvent(ev) = msg
-        step.set(list.append(log, [ev]))
-      },
-      view: fn(ctx, log, label) {
-        html.div([
-          feature.render(
-            ctx,
-            action_key,
-            "act-" <> label,
-            label,
-            fn(ev) { Some(GotFeatureEvent(ev)) },
-            fn() { html.text("no-btn") },
-          ),
-          html.span([html.text("|" <> string.join(log, ","))]),
-        ])
+        step.stay(list.append(log, [ev]))
       },
     )
     |> feature.reads_features
+    |> component.with_view(fn(ctx, log, label) {
+      html.div([
+        feature.render(
+          ctx,
+          action_key,
+          "act-" <> label,
+          label,
+          fn(ev) { Some(GotFeatureEvent(ev)) },
+          fn() { html.text("no-btn") },
+        ),
+        html.span([html.text("|" <> string.join(log, ","))]),
+      ])
+    })
 
   let dyn_host =
-    component.new(
+    component.logic(
       name: "DynamicHost",
       init: fn(_p: #(Bool, String)) { step.stay(Nil) },
-      update: fn(_m, _msg: Nil, _p) { step.stay(Nil) },
-      view: fn(_ctx, _m, props) {
-        component.child_plain(dyn_consumer, "c", props.1)
-      },
+      update: fn(_ctx, _m, _msg: Nil) { step.stay(Nil) },
     )
     |> feature.with_dynamic_features(fn(_m, props) {
       case props.0 {
         False -> reg_v1
         True -> reg_v2
       }
+    })
+    |> component.with_view(fn(_ctx, _m, props) {
+      component.child_plain(dyn_consumer, "c", props.1)
     })
 
   let p3 = play.mount(dyn_host, #(False, "Save"))
@@ -1078,48 +1087,48 @@ pub fn feature_async_provider_loading_resolve_and_failure_test() {
   let assert Some(reject_panel) = ffi.get_ref(fail_rejecter)
 
   let consumer =
-    component.simple(
+    component.logic(
       name: "AsyncConsumer",
-      init: fn() { step.stay(Nil) },
-      update: fn(_m, _msg: Nil) { step.stay(Nil) },
-      view: fn(ctx, _m) {
-        html.div([
-          feature.render_with(
-            ctx,
-            async_ok_key,
-            "Revenue",
-            ChildOptions(
-              ..component.default_child_options(),
-              key: "chart",
-              fallback: Some(fn(err) { html.text("CHART_ERR:" <> err) }),
-            ),
-            fn() { html.text("CHART_LOADING") },
-          ),
-          html.text("|"),
-          feature.render_with(
-            ctx,
-            async_fail_key,
-            "Alerts",
-            ChildOptions(
-              ..component.default_child_options(),
-              key: "panel",
-              fallback: Some(fn(err) { html.text("PANEL_ERR:" <> err) }),
-            ),
-            fn() { html.text("PANEL_LOADING") },
-          ),
-        ])
-      },
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(_ctx, _m, _msg: Nil) { step.stay(Nil) },
     )
     |> feature.reads_features
+    |> component.with_view(fn(ctx, _m, _p) {
+      html.div([
+        feature.render_with(
+          ctx,
+          async_ok_key,
+          "Revenue",
+          component.child_options("chart")
+            |> component.with_fallback(fn(err) {
+              html.text("CHART_ERR:" <> err)
+            })
+            |> component.with_loading(fn() { html.text("CHART_LOADING") }),
+        ),
+        html.text("|"),
+        feature.render_with(
+          ctx,
+          async_fail_key,
+          "Alerts",
+          component.child_options("panel")
+            |> component.with_fallback(fn(err) {
+              html.text("PANEL_ERR:" <> err)
+            })
+            |> component.with_loading(fn() { html.text("PANEL_LOADING") }),
+        ),
+      ])
+    })
 
   let host =
-    component.simple(
+    component.logic(
       name: "AsyncHost",
-      init: fn() { step.stay(Nil) },
-      update: fn(_m, _msg: Nil) { step.stay(Nil) },
-      view: fn(_ctx, _m) { component.child_plain(consumer, "c", Nil) },
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(_ctx, _m, _msg: Nil) { step.stay(Nil) },
     )
     |> feature.with_features(registry)
+    |> component.with_view(fn(_ctx, _m, _p) {
+      component.child_plain(consumer, "c", Nil)
+    })
 
   let p = play.mount(host, Nil)
   // Both async features render their loading views while pending
@@ -1152,33 +1161,35 @@ pub fn feature_missing_key_and_no_provider_fallback_test() {
     |> feature.provide(present_key, present_comp)
 
   let consumer =
-    component.simple(
+    component.logic(
       name: "FallbackConsumer",
-      init: fn() { step.stay(Nil) },
-      update: fn(_m, _msg: Nil) { step.stay(Nil) },
-      view: fn(ctx, _m) {
-        html.div([
-          feature.render_plain(ctx, present_key, "p", "Hi", fn() {
-            html.text("FALLBACK_PRESENT")
-          }),
-          html.text("/"),
-          feature.render_plain(ctx, missing_key, "m", "Hi", fn() {
-            html.text("FALLBACK_MISSING")
-          }),
-        ])
-      },
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(_ctx, _m, _msg: Nil) { step.stay(Nil) },
     )
     |> feature.reads_features
+    |> component.with_view(fn(ctx, _m, _p) {
+      html.div([
+        feature.render_plain(ctx, present_key, "p", "Hi", fn() {
+          html.text("FALLBACK_PRESENT")
+        }),
+        html.text("/"),
+        feature.render_plain(ctx, missing_key, "m", "Hi", fn() {
+          html.text("FALLBACK_MISSING")
+        }),
+      ])
+    })
 
   // 1. Registry provided by ancestor, missing_key is absent -> present renders, missing falls back
   let with_partial =
-    component.simple(
+    component.logic(
       name: "PartialHost",
-      init: fn() { step.stay(Nil) },
-      update: fn(_m, _msg: Nil) { step.stay(Nil) },
-      view: fn(_ctx, _m) { component.child_plain(consumer, "c", Nil) },
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(_ctx, _m, _msg: Nil) { step.stay(Nil) },
     )
     |> feature.with_features(partial_registry)
+    |> component.with_view(fn(_ctx, _m, _p) {
+      component.child_plain(consumer, "c", Nil)
+    })
   let p1 = play.mount(with_partial, Nil)
   play.text(p1) |> should.equal("OK:Hi/FALLBACK_MISSING")
   play.dispose(p1)
@@ -1259,7 +1270,8 @@ pub fn feature_mount_options_provide_and_missing_fallback_test() {
 
   // Missing in MountOptions -> invokes error fallback with missing feature ID
   let p2 = play.mount_with(host, Nil, renderer.default_mount_options())
-  play.text(p2) |> should.equal("ERR:Missing feature: feature/MountWidget")
+  play.text(p2)
+  |> should.equal("ERR:Missing feature: " <> feature.id(widget_key))
   play.dispose(p2)
 }
 
@@ -1358,25 +1370,25 @@ pub fn route_bidirectional_root_literals_and_params_test() {
   // Root route
   let root_rt = route.root()
   route.parse_url(root_rt, "/") |> should.equal(Some(Nil))
-  route.print_url(root_rt, Nil) |> should.equal("/")
+  route.print_url(root_rt, Nil) |> should.equal(Ok("/"))
   route.parse_url(root_rt, "/extra") |> should.equal(None)
 
   // Multi-segment literal
   let docs_rt = route.lit("docs/getting-started")
   route.parse_url(docs_rt, "/docs/getting-started") |> should.equal(Some(Nil))
-  route.print_url(docs_rt, Nil) |> should.equal("/docs/getting-started")
+  route.print_url(docs_rt, Nil) |> should.equal(Ok("/docs/getting-started"))
   route.parse_url(docs_rt, "/docs/other") |> should.equal(None)
 
   // String param with percent-encoding round-trip
   let tag_rt = route.slash_param(route.lit("tags"), "slug")
-  let printed_tag = route.print_url(tag_rt, "hello world/v2")
+  let assert Ok(printed_tag) = route.print_url(tag_rt, "hello world/v2")
   printed_tag |> should.equal("/tags/hello%20world%2Fv2")
   route.parse_url(tag_rt, printed_tag) |> should.equal(Some("hello world/v2"))
 
   // Int param accepts integers and rejects non-integers
   let user_rt = route.slash_int(route.lit("users"), "id")
   route.parse_url(user_rt, "/users/42") |> should.equal(Some(42))
-  route.print_url(user_rt, 42) |> should.equal("/users/42")
+  route.print_url(user_rt, 42) |> should.equal(Ok("/users/42"))
   route.parse_url(user_rt, "/users/-7") |> should.equal(Some(-7))
   route.parse_url(user_rt, "/users/abc") |> should.equal(None)
   route.parse_url(user_rt, "/users/42/extra") |> should.equal(None)
@@ -1400,7 +1412,8 @@ pub fn route_bidirectional_root_literals_and_params_test() {
   let files_rt = route.seq_right(route.lit("files"), route.rest_string())
   route.parse_url(files_rt, "/files/a/b/c.txt")
   |> should.equal(Some("a/b/c.txt"))
-  route.print_url(files_rt, "a/b/c.txt") |> should.equal("/files/a/b/c.txt")
+  route.print_url(files_rt, "a/b/c.txt")
+  |> should.equal(Ok("/files/a/b/c.txt"))
 }
 
 pub fn route_nested_routes_and_one_of_test() {
@@ -1417,8 +1430,8 @@ pub fn route_nested_routes_and_one_of_test() {
 
   list.each(cases, fn(pair) {
     let #(expected_route, expected_url) = pair
-    route.print_url(routes, expected_route) |> should.equal(expected_url)
-    route.href(routes, expected_route) |> should.equal(expected_url)
+    route.print_url(routes, expected_route) |> should.equal(Ok(expected_url))
+    router.link_href(routes, expected_route) |> should.equal(Ok(expected_url))
     route.parse_url(routes, expected_url) |> should.equal(Some(expected_route))
   })
 
@@ -1437,7 +1450,7 @@ pub fn route_nested_routes_and_one_of_test() {
       archived: True,
       tags: ["ui", "ssr"],
     )
-  route.print_path(routes, search) |> should.equal("/search")
+  route.print_path(routes, search) |> should.equal(Ok("/search"))
 }
 
 pub fn route_search_params_roundtrip_and_invalid_search_test() {
@@ -1452,7 +1465,7 @@ pub fn route_search_params_roundtrip_and_invalid_search_test() {
       archived: False,
       tags: [],
     )
-  route.print_url(routes, default_search) |> should.equal("/search")
+  route.print_url(routes, default_search) |> should.equal(Ok("/search"))
   route.parse_url(routes, "/search") |> should.equal(Some(default_search))
 
   // Non-default values and repeated list keys round-trip cleanly
@@ -1464,7 +1477,7 @@ pub fn route_search_params_roundtrip_and_invalid_search_test() {
       archived: True,
       tags: ["gleam", "lui"],
     )
-  let printed = route.print_url(routes, full_search)
+  let assert Ok(printed) = route.print_url(routes, full_search)
   printed
   |> should.equal(
     "/search?q=virtual+list&sort=stars&page=3&archived=true&tag=gleam&tag=lui",
@@ -1493,7 +1506,7 @@ pub fn route_search_params_roundtrip_and_invalid_search_test() {
     |> route.with_query_only(route.query_required_string("code"))
   route.parse_url(required_q, "/oauth") |> should.equal(None)
   route.parse_url(required_q, "/oauth?code=xyz") |> should.equal(Some("xyz"))
-  route.print_url(required_q, "xyz") |> should.equal("/oauth?code=xyz")
+  route.print_url(required_q, "xyz") |> should.equal(Ok("/oauth?code=xyz"))
 
   // query_int returns Some(Int) on valid, None + invalid_search on invalid
   let opt_int_rt =
@@ -1525,7 +1538,7 @@ pub fn route_search_params_roundtrip_and_invalid_search_test() {
       },
     )
   route.parse_url(custom_rt, "/filter?min=12") |> should.equal(Some(#(Nil, 12)))
-  route.print_url(custom_rt, #(Nil, 12)) |> should.equal("/filter?min=12")
+  route.print_url(custom_rt, #(Nil, 12)) |> should.equal(Ok("/filter?min=12"))
 }
 
 pub fn route_404_errors_table_ranking_redirects_and_base_test() {
@@ -1628,12 +1641,12 @@ pub fn route_404_errors_table_ranking_redirects_and_base_test() {
   let assert Some(redir) = route.resolve(tbl, "/old-about")
   redir.route |> should.equal(About)
   redir.redirected |> should.be_true
-  route.print_url(tbl, About) |> should.equal("/users/about")
+  route.print_url(tbl, About) |> should.equal(Ok("/users/about"))
 
   // 4. Base path prefix and hash mode
   let prefixed = build_app_routes() |> route.set_base("/app/")
   route.base(prefixed) |> should.equal("/app")
-  route.print_url(prefixed, UserDetail(5)) |> should.equal("/app/users/5")
+  route.print_url(prefixed, UserDetail(5)) |> should.equal(Ok("/app/users/5"))
   route.parse_url(prefixed, "/app/users/5") |> should.equal(Some(UserDetail(5)))
   route.parse_url(prefixed, "/other/users/5") |> should.equal(None)
 
@@ -1642,7 +1655,7 @@ pub fn route_404_errors_table_ranking_redirects_and_base_test() {
   bare_base.redirected |> should.be_true
 
   let hashed = build_app_routes() |> route.set_base("#")
-  route.print_url(hashed, About) |> should.equal("#/about")
+  route.print_url(hashed, About) |> should.equal(Ok("#/about"))
   route.parse_url(hashed, "#/about") |> should.equal(Some(About))
 }
 
@@ -1693,13 +1706,14 @@ pub fn router_navigation_history_fallback_patch_search_and_blockers_test() {
       archived: False,
       tags: [],
     )
-  router.patch_search(r, updated_search, True)
+  router.patch_search(r, updated_search, router.ReplaceEntry)
   |> should.equal(Ok(router.PatchNavigated))
   router.current(r).route |> should.equal(updated_search)
   router.current(r).hash |> should.equal("#results")
 
   // patch_search returns PatchStale when path differs
-  router.patch_search(r, About, True) |> should.equal(Ok(router.PatchStale))
+  router.patch_search(r, About, router.ReplaceEntry)
+  |> should.equal(Ok(router.PatchStale))
 
   // Blockers intercept navigation (newest blocker notified), allow patch_search, and retry after unblock
   let attempts_1 = ffi.vec_new()
@@ -1716,11 +1730,12 @@ pub fn router_navigation_history_fallback_patch_search_and_blockers_test() {
   router.current(r).route |> should.equal(updated_search)
   ffi.vec_length(attempts_1) |> should.equal(0)
   let assert [blocked_attempt] = ffi.vec_to_list(attempts_2)
-  blocked_attempt |> should.equal(router.AttemptNavigate("/about", False))
+  blocked_attempt
+  |> should.equal(router.AttemptNavigate("/about", router.PushEntry))
 
   // patch_search bypasses blockers
   let updated_search_2 = SearchPage(..updated_search, page: 3)
-  router.patch_search(r, updated_search_2, True)
+  router.patch_search(r, updated_search_2, router.ReplaceEntry)
   |> should.equal(Ok(router.PatchNavigated))
 
   // Unblock both and retry the captured attempt
@@ -1740,13 +1755,14 @@ pub fn router_navigation_history_fallback_patch_search_and_blockers_test() {
   // Disposed router blocks further navigation
   router.dispose(r)
   router.push(r, Home) |> should.equal(Ok(router.Blocked))
-  router.patch_search(r, Home, True) |> should.equal(Ok(router.PatchBlocked))
+  router.patch_search(r, Home, router.ReplaceEntry)
+  |> should.equal(Ok(router.PatchBlocked))
 
   // Static router never mutates history
   let static_r = router.static(routes, "/about", NotFound("404"))
   router.current(static_r).route |> should.equal(About)
   router.push(static_r, Home) |> should.equal(Ok(router.Blocked))
-  router.patch_search(static_r, About, True)
+  router.patch_search(static_r, About, router.ReplaceEntry)
   |> should.equal(Ok(router.PatchBlocked))
 }
 
@@ -1855,7 +1871,7 @@ pub fn route_stack_render_keep_alive_test() {
       init: fn(_title: String) { step.stay(0) },
       update: fn(count, msg: ScreenMsg, _title) {
         let IncScreen = msg
-        step.set(count + 1)
+        step.stay(count + 1)
       },
       view: fn(_ctx, count, title) {
         html.div([
@@ -1869,32 +1885,32 @@ pub fn route_stack_render_keep_alive_test() {
     )
 
   let app =
-    component.new(
+    component.logic(
       name: "StackApp",
       init: fn(_p: Nil) {
         step.stay(router.stack_init(router.current(r).route))
       },
-      update: fn(stack, msg: StackMsg, _p) {
+      update: fn(_ctx, stack, msg: StackMsg) {
         let LocationChanged(loc) = msg
-        step.set(router.stack_follow(routes, stack, loc))
-      },
-      view: fn(_ctx, stack, _p) {
-        router.render_stack(stack, fn(entry) {
-          let title = case entry.route {
-            StackHome -> "HOME"
-            StackItems(f) -> "ITEMS(" <> f <> ")"
-            StackItem(id) -> "ITEM(" <> int.to_string(id) <> ")"
-          }
-          component.child_plain(
-            counter_screen,
-            "s-" <> int.to_string(entry.id),
-            title,
-          )
-        })
+        step.stay(router.stack_follow(routes, stack, loc))
       },
     )
     |> component.with_subscriptions(fn(_m, _p) {
       router.subscription(r, LocationChanged)
+    })
+    |> component.with_view(fn(_ctx, stack, _p) {
+      router.render_stack(stack, fn(entry) {
+        let title = case entry.route {
+          StackHome -> "HOME"
+          StackItems(f) -> "ITEMS(" <> f <> ")"
+          StackItem(id) -> "ITEM(" <> int.to_string(id) <> ")"
+        }
+        component.child_plain(
+          counter_screen,
+          "s-" <> int.to_string(entry.id),
+          title,
+        )
+      })
     })
 
   let p = play.mount(app, Nil)

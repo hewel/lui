@@ -2,17 +2,30 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
-import lui/command
-import lui/component.{type Component, type LazyComponent, ChildOptions}
+import lui/component.{type Component, type LazyComponent}
 import lui/head
 import lui/html
 import lui/html/browser_host
-import lui/internal/ffi
-import lui/query.{type AsyncResult, type QueryClient, type QueryDef, Success}
+import lui/query.{
+  type QueryClient, type QueryDef, Failure, Initial, Loading, Success,
+}
 import lui/route.{type Route}
-import lui/router.{type Location, type Router}
+import lui/router.{
+  type Location, type NavigationError, type PatchOutcome, type Router, PushEntry,
+}
 import lui/step
 import lui/view.{type Node}
+
+type TimerHandle
+
+@external(javascript, "./bench_ffi.mjs", "schedule_microtask")
+fn schedule_microtask(task: fn() -> Nil) -> Nil
+
+@external(javascript, "./bench_ffi.mjs", "set_timeout")
+fn set_timeout(delay_ms: Int, callback: fn() -> Nil) -> TimerHandle
+
+@external(javascript, "./bench_ffi.mjs", "clear_timeout")
+fn clear_timeout(timer: TimerHandle) -> Nil
 
 // =============================================================================
 // Typed Routes (ported faithfully from @effect/ui examples/routing/src/routes.ts)
@@ -32,57 +45,57 @@ pub fn app_route() -> Route(AppRoute) {
   route.one_of([
     route.root() |> route.map_exact(Home),
     route.lit("nested/route/is/very/nested") |> route.map_exact(Nested),
-    route.lit("people")
-      |> route.with_query_only(route.query_string_or("searchText", ""))
-      |> route.map(
-        decode: fn(search_text) { People(search_text: search_text) },
-        encode: fn(r) {
-          case r {
-            People(search_text) -> Some(search_text)
-            _ -> None
-          }
-        },
-      ),
-    route.lit("people")
-      |> route.slash_int("personId")
-      |> route.map(
-        decode: fn(person_id) { Person(person_id: person_id) },
-        encode: fn(r) {
-          case r {
-            Person(person_id) -> Some(person_id)
-            _ -> None
-          }
-        },
-      ),
+    {
+      use candidate <- route.map(
+        route.lit("people")
+          |> route.with_query_only(route.query_string_or("searchText", "")),
+        fn(search_text) { People(search_text: search_text) },
+      )
+      case candidate {
+        People(search_text) -> Some(search_text)
+        Home | Nested | Person(_) | FilesIndex | Files(_) | NotFound(_) -> None
+      }
+    },
+    {
+      use candidate <- route.map(
+        route.lit("people") |> route.slash_int("personId"),
+        fn(person_id) { Person(person_id: person_id) },
+      )
+      case candidate {
+        Person(person_id) -> Some(person_id)
+        Home | Nested | People(_) | FilesIndex | Files(_) | NotFound(_) -> None
+      }
+    },
     route.lit("files") |> route.map_exact(FilesIndex),
-    route.lit("files")
-      |> route.slash_rest()
-      |> route.try_map(
-        decode: fn(segs) {
-          case segs {
+    {
+      use candidate <- route.try_map(
+        route.lit("files") |> route.slash_rest(),
+        fn(segments) {
+          case segments {
             [] -> Error(Nil)
-            _ -> Ok(Files(path: segs))
+            _ -> Ok(Files(path: segments))
           }
         },
-        encode: fn(r) {
-          case r {
-            Files(path) -> Some(path)
-            _ -> None
-          }
-        },
-      ),
-    route.rest_string()
-      |> route.as_catch_all()
-      |> route.map(decode: fn(p) { NotFound(path: "/" <> p) }, encode: fn(r) {
-        case r {
-          NotFound(p) ->
-            Some(case string.starts_with(p, "/") {
-              True -> string.drop_start(p, 1)
-              False -> p
-            })
-          _ -> None
-        }
-      }),
+      )
+      case candidate {
+        Files(path) -> Some(path)
+        Home | Nested | People(_) | Person(_) | FilesIndex | NotFound(_) -> None
+      }
+    },
+    {
+      use candidate <- route.map(
+        route.rest_string() |> route.as_catch_all(),
+        fn(path) { NotFound(path: "/" <> path) },
+      )
+      case candidate {
+        NotFound(path) ->
+          Some(case string.starts_with(path, "/") {
+            True -> string.drop_start(path, 1)
+            False -> path
+          })
+        Home | Nested | People(_) | Person(_) | FilesIndex | Files(_) -> None
+      }
+    },
   ])
 }
 
@@ -203,8 +216,8 @@ fn search_people_query() -> QueryDef(String, List(PersonRecord), String) {
     key_fn: fn(search_text) { search_text },
     fetch: fn(search_text, done) {
       let timer =
-        ffi.set_timeout(300, fn() { done(Ok(search_people(search_text))) })
-      fn() { ffi.clear_timeout(timer) }
+        set_timeout(300, fn() { done(Ok(search_people(search_text))) })
+      fn() { clear_timeout(timer) }
     },
   )
   |> query.with_stale_ms(86_400_000)
@@ -375,11 +388,11 @@ fn files_page(
   ])
 }
 
-fn person_detail(label: String, val: String) -> Node(msg) {
+fn person_detail(label: String, value: String) -> Node(msg) {
   html.div([
     html.h2([html.text(label)])
       |> html.class("text-sm font-medium text-gray-500 uppercase tracking-wide"),
-    html.p([html.text(val)]) |> html.class("text-lg text-gray-900 mt-1"),
+    html.p([html.text(value)]) |> html.class("text-lg text-gray-900 mt-1"),
   ])
 }
 
@@ -423,7 +436,7 @@ fn person_page(
 }
 
 // =============================================================================
-// PeoplePage (Lazy-Loaded Component with lui/query + Router.patch_search)
+// PeoplePage (Lazy-Loaded Component with query.with_view + patch_search_command)
 // =============================================================================
 
 pub type PeoplePageProps {
@@ -440,7 +453,7 @@ pub type PeoplePageProps {
 pub type PeoplePageMessage {
   ChangedSearchInput(String)
   SubmittedSearch
-  QueryUpdated(AsyncResult(List(PersonRecord), String))
+  SearchPatched(Result(PatchOutcome, NavigationError))
   NavigateFromPeople(AppRoute)
 }
 
@@ -455,152 +468,159 @@ fn people_status_text(
   case search_text {
     "" -> "Click on any person to view their details:"
     term -> {
-      let n = list.length(found)
-      let noun = case n {
+      let count = list.length(found)
+      let noun = case count {
         1 -> "result"
         _ -> "results"
       }
-      int.to_string(n) <> " " <> noun <> " for “" <> term <> "”"
+      int.to_string(count) <> " " <> noun <> " for “" <> term <> "”"
     }
   }
 }
 
+fn render_people_list(
+  routes: Route(AppRoute),
+  people: List(PersonRecord),
+) -> Node(PeoplePageMessage) {
+  html.ul(
+    list.map(people, fn(person) {
+      html.li([
+        html.a([
+          html.div([
+            html.h2([html.text(person.name)])
+              |> html.class("text-xl font-semibold text-gray-800"),
+            html.p([html.text(person.role)])
+              |> html.class("text-gray-600"),
+          ])
+          |> html.class("flex justify-between items-center"),
+        ])
+        |> router.link(routes, Person(person_id: person.id), NavigateFromPeople)
+        |> html.class("block p-4"),
+      ])
+      |> html.key(int.to_string(person.id))
+      |> html.class("border border-gray-200 rounded-lg hover:bg-gray-50")
+    }),
+  )
+  |> html.class("space-y-3")
+}
+
 pub fn people_page() -> Component(
   PeoplePageProps,
-  AsyncResult(List(PersonRecord), String),
+  Nil,
   PeoplePageMessage,
   PeoplePageEvent,
 ) {
   let people_query = search_people_query()
-  component.new(
-    name: "PeoplePage",
-    init: fn(props: PeoplePageProps) {
-      step.stay(query.peek(props.client, people_query, props.search_text))
-    },
-    update: fn(model, msg, props: PeoplePageProps) {
-      case msg {
-        ChangedSearchInput(value) ->
-          step.stay(model) |> step.emit(SearchInputChanged(value))
-        SubmittedSearch ->
-          step.stay(model)
-          |> step.run(
-            command.noop_task("router:patch-search", fn() {
-              let _ =
-                router.patch_search(
-                  props.router,
-                  People(search_text: props.search_input),
-                  False,
-                )
-              Nil
-            })
-            |> command.on_work,
-          )
-        QueryUpdated(result) -> step.stay(result)
-        NavigateFromPeople(target) ->
-          step.stay(model) |> step.run(router.push_noop(props.router, target))
-      }
-    },
-    view: fn(_ctx, people_result, props: PeoplePageProps) {
-      let status = case people_result {
-        Success(value: people, ..) ->
-          people_status_text(props.search_text, people)
-        _ -> "Searching…"
-      }
-      let history_node = case props.search_history {
-        [] -> html.empty()
-        terms ->
-          html.div([
-            html.span([html.text("Recent searches:")])
-              |> html.class("font-medium"),
-            ..list.map(terms, fn(term) {
-              html.span([html.text(term)])
-              |> html.key(term)
-              |> html.class(
-                "px-2 py-1 bg-gray-200 rounded font-mono text-gray-800",
-              )
-            })
-          ])
-          |> html.class("mb-6 text-sm text-gray-600 flex flex-wrap gap-2")
-      }
-      let list_node = case people_result {
-        Success(value: people, ..) ->
-          html.ul(
-            list.map(people, fn(person) {
-              html.li([
-                html.a([
-                  html.div([
-                    html.h2([html.text(person.name)])
-                      |> html.class("text-xl font-semibold text-gray-800"),
-                    html.p([html.text(person.role)])
-                      |> html.class("text-gray-600"),
-                  ])
-                  |> html.class("flex justify-between items-center"),
-                ])
-                |> router.link(
-                  props.routes,
-                  Person(person_id: person.id),
-                  NavigateFromPeople,
-                )
-                |> html.class("block p-4"),
-              ])
-              |> html.key(int.to_string(person.id))
-              |> html.class(
-                "border border-gray-200 rounded-lg hover:bg-gray-50",
-              )
-            }),
-          )
-          |> html.class("space-y-3")
-        _ -> html.empty()
-      }
-
-      html.div([
-        html.h1([html.text("People")])
-          |> html.class("text-4xl font-bold text-gray-800 mb-6"),
-        html.search([
-          html.form([
-            html.div([
-              html.label([html.text("Search people")])
-                |> html.for_("people-search")
-                |> html.class("sr-only"),
-              html.input()
-                |> html.id("people-search")
-                |> html.type_("search")
-                |> html.placeholder("Search by name or role...")
-                |> html.attr("autocomplete", "off")
-                |> html.value(props.search_input)
-                |> html.on_input(ChangedSearchInput)
-                |> html.class(
-                  "w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500",
-                ),
-            ])
-              |> html.class("flex-1"),
-            html.button([html.text("Search")])
-              |> html.type_("submit")
-              |> html.class(
-                "px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition cursor-pointer",
-              ),
-          ])
-          |> html.on_submit(SubmittedSearch)
-          |> html.class("flex gap-2"),
-        ])
-          |> html.class("mb-6"),
-        history_node,
-        html.p([html.text(status)])
-          |> html.key("status")
-          |> html.aria("live", "polite")
-          |> html.class("text-lg text-gray-600 mb-6"),
-        list_node,
-      ])
-    },
-  )
-  |> component.with_subscriptions(fn(_model, props: PeoplePageProps) {
-    query.subscription(
-      props.client,
+  let people_binding =
+    query.binding_from(
+      fn(_model, props: PeoplePageProps) { props.client },
       people_query,
-      props.search_text,
-      QueryUpdated,
+      fn(_model, props: PeoplePageProps) { props.search_text },
     )
-  })
+
+  let logic =
+    component.logic(
+      name: "PeoplePage",
+      init: fn(_props: PeoplePageProps) { step.stay(Nil) },
+      update: fn(ctx, model, message) {
+        let props = component.update_props(ctx)
+        case message {
+          ChangedSearchInput(value) ->
+            step.stay(model) |> step.emit(SearchInputChanged(value))
+          SubmittedSearch ->
+            step.stay(model)
+            |> step.run(router.patch_search_command(
+              props.router,
+              People(search_text: props.search_input),
+              PushEntry,
+              SearchPatched,
+            ))
+          SearchPatched(_outcome) -> step.stay(model)
+          NavigateFromPeople(target) ->
+            step.stay(model)
+            |> step.run(router.push_noop(props.router, target))
+        }
+      },
+    )
+
+  use _ctx, _model, props, people_result <- query.with_view(
+    logic,
+    people_binding,
+  )
+
+  let #(status, list_node) = case people_result {
+    Initial | Loading -> #("Searching…", html.empty())
+    Success(value: people, waiting: waiting, ..) -> {
+      let base = people_status_text(props.search_text, people)
+      let summary = case waiting {
+        True -> base <> " (updating…)"
+        False -> base
+      }
+      #(summary, render_people_list(props.routes, people))
+    }
+    Failure(error: error, previous: previous, ..) -> {
+      let fallback_list = case previous {
+        Some(people) -> render_people_list(props.routes, people)
+        None -> html.empty()
+      }
+      #("Couldn't load people: " <> error, fallback_list)
+    }
+  }
+
+  let history_node = case props.search_history {
+    [] -> html.empty()
+    terms ->
+      html.div([
+        html.span([html.text("Recent searches:")])
+          |> html.class("font-medium"),
+        ..list.map(terms, fn(term) {
+          html.span([html.text(term)])
+          |> html.key(term)
+          |> html.class("px-2 py-1 bg-gray-200 rounded font-mono text-gray-800")
+        })
+      ])
+      |> html.class("mb-6 text-sm text-gray-600 flex flex-wrap gap-2")
+  }
+
+  html.div([
+    html.h1([html.text("People")])
+      |> html.class("text-4xl font-bold text-gray-800 mb-6"),
+    html.search([
+      html.form([])
+      |> html.class("flex gap-2")
+      |> html.on_submit(SubmittedSearch)
+      |> html.children([
+        html.div([
+          html.label([html.text("Search people")])
+            |> html.for_("people-search")
+            |> html.class("sr-only"),
+          html.input()
+            |> html.id("people-search")
+            |> html.type_("search")
+            |> html.placeholder("Search by name or role...")
+            |> html.attr("autocomplete", "off")
+            |> html.value(props.search_input)
+            |> html.on_input(ChangedSearchInput)
+            |> html.class(
+              "w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500",
+            ),
+        ])
+          |> html.class("flex-1"),
+        html.button([html.text("Search")])
+          |> html.type_("submit")
+          |> html.class(
+            "px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition cursor-pointer",
+          ),
+      ]),
+    ])
+      |> html.class("mb-6"),
+    history_node,
+    html.p([html.text(status)])
+      |> html.key("status")
+      |> html.aria("live", "polite")
+      |> html.class("text-lg text-gray-600 mb-6"),
+    list_node,
+  ])
 }
 
 // =============================================================================
@@ -614,7 +634,7 @@ pub type AppProps {
     client: QueryClient,
     people_page: LazyComponent(
       PeoplePageProps,
-      AsyncResult(List(PersonRecord), String),
+      Nil,
       PeoplePageMessage,
       PeoplePageEvent,
     ),
@@ -631,16 +651,16 @@ pub type AppMessage {
   AppSearchInputChanged(String)
 }
 
-fn route_title(r: AppRoute) -> String {
-  case r {
+fn route_title(current_route: AppRoute) -> String {
+  case current_route {
     Home -> "Routing"
     Nested -> "Nested | Routing"
     People(_) -> "People | Routing"
     Person(id) -> "Person " <> int.to_string(id) <> " | Routing"
     FilesIndex -> "Files | Routing"
-    Files(segs) -> {
+    Files(segments) -> {
       let leaf =
-        list.last(segs)
+        list.last(segments)
         |> option.from_result
         |> option.unwrap("")
       leaf <> " | Files | Routing"
@@ -649,10 +669,10 @@ fn route_title(r: AppRoute) -> String {
   }
 }
 
-fn search_text_of(r: AppRoute) -> String {
-  case r {
-    People(search_text: s) -> s
-    _ -> ""
+fn search_text_of(current_route: AppRoute) -> String {
+  case current_route {
+    People(search_text: search_text) -> search_text
+    Home | Nested | Person(_) | FilesIndex | Files(_) | NotFound(_) -> ""
   }
 }
 
@@ -671,16 +691,13 @@ fn nav_link(
     )
     |> html.class_if("bg-blue-700/50", in_section)
     |> html.bool_attr("data-active", active)
-    |> html.attr_opt("aria-current", case active {
-      True -> Some("page")
-      False -> None
-    }),
+    |> html.attr_if("aria-current", "page", active),
   ])
   |> html.key(label)
 }
 
 pub fn app() -> Component(AppProps, AppModel, AppMessage, Nil) {
-  component.new(
+  component.logic(
     name: "App",
     init: fn(props: AppProps) {
       let initial = router.current(props.router).route
@@ -691,8 +708,9 @@ pub fn app() -> Component(AppProps, AppModel, AppMessage, Nil) {
         search_history: add_search_to_history([], search_text),
       ))
     },
-    update: fn(model: AppModel, msg: AppMessage, props: AppProps) {
-      case msg {
+    update: fn(ctx, model: AppModel, message: AppMessage) {
+      let props = component.update_props(ctx)
+      case message {
         Navigate(target) ->
           step.stay(model) |> step.run(router.push_noop(props.router, target))
         ChangedRoute(location) -> {
@@ -710,94 +728,6 @@ pub fn app() -> Component(AppProps, AppModel, AppMessage, Nil) {
           step.stay(AppModel(..model, search_input: value))
       }
     },
-    view: fn(_ctx, model: AppModel, props: AppProps) {
-      let current_route = model.route
-      let is_home = current_route == Home
-      let is_people = case current_route {
-        People(_) -> True
-        _ -> False
-      }
-      let is_person = case current_route {
-        Person(_) -> True
-        _ -> False
-      }
-      let is_files_index = current_route == FilesIndex
-      let is_files = case current_route {
-        Files(_) -> True
-        _ -> False
-      }
-      let is_nested = current_route == Nested
-
-      let page = case current_route {
-        Home -> home_page()
-        Nested -> nested_page()
-        People(search_text: search_text) ->
-          component.lazy_child_with(
-            props.people_page,
-            PeoplePageProps(
-              routes: props.routes,
-              router: props.router,
-              client: props.client,
-              search_text: search_text,
-              search_input: model.search_input,
-              search_history: model.search_history,
-            ),
-            ChildOptions(
-              ..component.default_child_options(),
-              key: "people-page",
-              on_emit: Some(fn(ev) {
-                case ev {
-                  SearchInputChanged(val) -> Some(AppSearchInputChanged(val))
-                }
-              }),
-              fallback: Some(fn(_) {
-                html.p([
-                  html.text("Couldn't load this page. Reload to try again."),
-                ])
-                |> html.class("text-lg text-gray-600")
-              }),
-            ),
-            fn() {
-              html.p([html.text("Loading…")])
-              |> html.class("text-lg text-gray-600")
-            },
-          )
-        Person(person_id: id) -> person_page(props.routes, id, Navigate)
-        FilesIndex -> files_index_page(props.routes, Navigate)
-        Files(path: segs) -> files_page(props.routes, segs, Navigate)
-        NotFound(path: p) -> not_found_page(props.routes, p, Navigate)
-      }
-
-      html.div([
-        html.header([
-          html.nav([
-            html.ul([
-              nav_link(props.routes, "Home", Home, is_home, False),
-              nav_link(
-                props.routes,
-                "People",
-                People(search_text: ""),
-                is_people,
-                is_person,
-              ),
-              nav_link(
-                props.routes,
-                "Files",
-                FilesIndex,
-                is_files_index,
-                is_files,
-              ),
-              nav_link(props.routes, "Nested", Nested, is_nested, False),
-            ])
-            |> html.class("max-w-4xl mx-auto flex gap-6 list-none"),
-          ])
-          |> html.class("bg-blue-500 text-white p-4 mb-6")
-          |> html.aria("label", "Main"),
-        ]),
-        html.main([page]) |> html.class("max-w-4xl mx-auto px-4 py-8"),
-      ])
-      |> html.class("min-h-screen bg-gray-100")
-    },
   )
   |> component.with_subscriptions(fn(_model, props: AppProps) {
     router.subscription(props.router, ChangedRoute)
@@ -805,11 +735,96 @@ pub fn app() -> Component(AppProps, AppModel, AppMessage, Nil) {
   |> component.with_head(fn(model: AppModel, _props: AppProps) {
     [head.Title(route_title(model.route))]
   })
+  |> component.with_view(fn(_ctx, model: AppModel, props: AppProps) {
+    let current_route = model.route
+    let is_home = current_route == Home
+    let is_people = case current_route {
+      People(_) -> True
+      Home | Nested | Person(_) | FilesIndex | Files(_) | NotFound(_) -> False
+    }
+    let is_person = case current_route {
+      Person(_) -> True
+      Home | Nested | People(_) | FilesIndex | Files(_) | NotFound(_) -> False
+    }
+    let is_files_index = current_route == FilesIndex
+    let is_files = case current_route {
+      Files(_) -> True
+      Home | Nested | People(_) | Person(_) | FilesIndex | NotFound(_) -> False
+    }
+    let is_nested = current_route == Nested
+
+    let page = case current_route {
+      Home -> home_page()
+      Nested -> nested_page()
+      People(search_text: search_text) ->
+        component.lazy_child_with(
+          props.people_page,
+          PeoplePageProps(
+            routes: props.routes,
+            router: props.router,
+            client: props.client,
+            search_text: search_text,
+            search_input: model.search_input,
+            search_history: model.search_history,
+          ),
+          component.child_options("people-page")
+            |> component.on_child_event(fn(event) {
+              case event {
+                SearchInputChanged(value) -> AppSearchInputChanged(value)
+              }
+            })
+            |> component.with_loading(fn() {
+              html.p([html.text("Loading…")])
+              |> html.class("text-lg text-gray-600")
+            })
+            |> component.with_fallback(fn(_reason) {
+              html.p([
+                html.text("Couldn't load this page. Reload to try again."),
+              ])
+              |> html.class("text-lg text-gray-600")
+            }),
+        )
+      Person(person_id: id) -> person_page(props.routes, id, Navigate)
+      FilesIndex -> files_index_page(props.routes, Navigate)
+      Files(path: segments) -> files_page(props.routes, segments, Navigate)
+      NotFound(path: path) -> not_found_page(props.routes, path, Navigate)
+    }
+
+    html.div([
+      html.header([
+        html.nav([
+          html.ul([
+            nav_link(props.routes, "Home", Home, is_home, False),
+            nav_link(
+              props.routes,
+              "People",
+              People(search_text: ""),
+              is_people,
+              is_person,
+            ),
+            nav_link(
+              props.routes,
+              "Files",
+              FilesIndex,
+              is_files_index,
+              is_files,
+            ),
+            nav_link(props.routes, "Nested", Nested, is_nested, False),
+          ])
+          |> html.class("max-w-4xl mx-auto flex gap-6 list-none"),
+        ])
+        |> html.class("bg-blue-500 text-white p-4 mb-6")
+        |> html.aria("label", "Main"),
+      ]),
+      html.main([page]) |> html.class("max-w-4xl mx-auto px-4 py-8"),
+    ])
+    |> html.class("min-h-screen bg-gray-100")
+  })
 }
 
 pub fn main() -> Nil {
   let routes = app_route()
-  let r = case router.browser(routes, NotFound("/")) {
+  let active_router = case router.browser(routes, NotFound("/")) {
     Ok(browser_router) -> browser_router
     Error(_) -> router.memory(routes, "/", NotFound("/"))
   }
@@ -817,18 +832,21 @@ pub fn main() -> Nil {
   let lazy_people =
     component.lazy_load("PeoplePage", fn(resolve, _reject) {
       let comp = people_page()
-      ffi.schedule_microtask(fn() { resolve(comp) })
+      schedule_microtask(fn() { resolve(comp) })
     })
-  let _ =
+  case
     browser_host.mount_by_id(
       app(),
       AppProps(
         routes: routes,
-        router: r,
+        router: active_router,
         client: client,
         people_page: lazy_people,
       ),
       "root",
     )
-  Nil
+  {
+    Ok(_mounted) -> Nil
+    Error(reason) -> panic as reason
+  }
 }

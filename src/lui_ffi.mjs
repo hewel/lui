@@ -20,7 +20,26 @@ import {
 
 const EMPTY_VEC = /*#__PURE__*/ Object.freeze([]);
 const HAS_OWN = Object.prototype.hasOwnProperty;
+// Sentinel distinguishing absent optional slots from present `Nil` (`undefined`)
+// without calling `delete` on monomorphic `LuiExtra` instances.
+const ABSENT = /*#__PURE__*/ Symbol("lui.absent");
 let uidCounter = 0;
+
+let featureRegistryKeySingleton = ABSENT;
+export function feature_registry_key_once(make) {
+  if (featureRegistryKeySingleton === ABSENT) {
+    featureRegistryKeySingleton = make();
+  }
+  return featureRegistryKeySingleton;
+}
+
+let queryClientKeySingleton = ABSENT;
+export function query_client_key_once(make) {
+  if (queryClientKeySingleton === ABSENT) {
+    queryClientKeySingleton = make();
+  }
+  return queryClientKeySingleton;
+}
 
 function formatError(err) {
   try {
@@ -413,11 +432,77 @@ export function try_finally(body, cleanup) {
   }
 }
 
-export function throw_error(message) {
-  throw new Error(message);
+// --- JSON, Query v2 Snapshot, Escaping, URI & Security ---
+
+export function is_safe_int(value) {
+  return typeof value === "number" && Number.isSafeInteger(value);
 }
 
-// --- JSON, Query v2 Snapshot, Escaping, URI & Security ---
+export function is_finite_float(value) {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function checkJsonWire(value, visiting, verified) {
+  if (value === null) return true;
+  const t = typeof value;
+  if (t === "string" || t === "boolean") return true;
+  if (t === "number") return Number.isFinite(value);
+  if (t !== "object") return false;
+  if (visiting.has(value)) return false;
+  if (verified.has(value)) return true;
+
+  if (Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Array.prototype) return false;
+    if (Object.getOwnPropertySymbols(value).length > 0) return false;
+    const len = value.length;
+    if (Object.keys(value).length !== len) return false;
+    if (Object.getOwnPropertyNames(value).length !== len + 1) return false;
+    visiting.add(value);
+    for (let i = 0; i < len; i++) {
+      const desc = Object.getOwnPropertyDescriptor(value, i);
+      if (!desc || !("value" in desc) || !desc.enumerable) {
+        visiting.delete(value);
+        return false;
+      }
+      if (!checkJsonWire(desc.value, visiting, verified)) {
+        visiting.delete(value);
+        return false;
+      }
+    }
+    visiting.delete(value);
+    verified.add(value);
+    return true;
+  }
+
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return false;
+  if (Object.getOwnPropertySymbols(value).length > 0) return false;
+  const keys = Object.getOwnPropertyNames(value);
+  visiting.add(value);
+  for (let i = 0; i < keys.length; i++) {
+    const desc = Object.getOwnPropertyDescriptor(value, keys[i]);
+    if (!desc || !("value" in desc) || !desc.enumerable) {
+      visiting.delete(value);
+      return false;
+    }
+    if (!checkJsonWire(desc.value, visiting, verified)) {
+      visiting.delete(value);
+      return false;
+    }
+  }
+  visiting.delete(value);
+  verified.add(value);
+  return true;
+}
+
+export function is_json_wire(value) {
+  if (value === null) return true;
+  const t = typeof value;
+  if (t === "string" || t === "boolean") return true;
+  if (t === "number") return Number.isFinite(value);
+  if (t !== "object") return false;
+  return checkJsonWire(value, new Set(), new Set());
+}
 
 export function json_stringify(value) {
   try {
@@ -459,7 +544,7 @@ export function encode_query_snapshot(rows) {
       ) {
         return Result$Error("Query snapshot updatedAt must be a non-negative safe integer");
       }
-      if (JSON.stringify(val) === undefined) {
+      if (val === undefined) {
         return Result$Error("Query snapshot value is not JSON-serializable");
       }
       outRows.push([name, subkey, val, updatedAt]);
@@ -1103,6 +1188,88 @@ export function url_attribute_js(svg, name) {
   }
 }
 
+// --- Unified Host-Neutral HTML, Event & Head Policy (Candidate #5) ---
+
+const DIRECT_EVENTS = /*#__PURE__*/ new Set([
+  "focus",
+  "blur",
+  "scroll",
+  "load",
+  "error",
+  "mouseenter",
+  "mouseleave",
+  "pointerenter",
+  "pointerleave",
+  "toggle",
+  "close",
+  "cancel",
+]);
+
+export function is_direct_event(name) {
+  return DIRECT_EVENTS.has(name);
+}
+
+const HTML_BOOLEAN_ATTRS = /*#__PURE__*/ new Set([
+  "disabled",
+  "hidden",
+  "checked",
+  "selected",
+  "readonly",
+  "required",
+  "multiple",
+  "autofocus",
+  "open",
+  "novalidate",
+  "controls",
+  "autoplay",
+  "loop",
+  "muted",
+  "playsinline",
+  "defer",
+  "async",
+  "ismap",
+  "reversed",
+  "inert",
+  "allowfullscreen",
+  "nomodule",
+  "default",
+]);
+
+export function is_html_boolean_attr(name) {
+  return HTML_BOOLEAN_ATTRS.has(ascii_lower(name));
+}
+
+const CONTROLLED_PROPS = /*#__PURE__*/ new Set([
+  "value",
+  "checked",
+  "selected",
+  "open",
+  "popoverOpen",
+]);
+
+export function is_controlled_prop(name) {
+  return CONTROLLED_PROPS.has(name);
+}
+
+export function allow_head_link_attr(name, value) {
+  if (!valid_attribute_name_js(false, name)) return false;
+  const lower = ascii_lower(name);
+  if (
+    lower === "rel" ||
+    lower === "href" ||
+    lower === "data-eui" ||
+    (lower.length >= 2 &&
+      lower.charCodeAt(0) === 111 &&
+      lower.charCodeAt(1) === 110)
+  ) {
+    return false;
+  }
+  if (url_attribute_js(false, name) && is_blocked_url(value)) {
+    return false;
+  }
+  return true;
+}
+
 export function is_negative_zero(x) {
   return Object.is(x, -0);
 }
@@ -1137,10 +1304,6 @@ const F_NS_SVG = 1 << 12;
 const F_FAILED = 1 << 13;
 const F_HAS_LAST_PARTS = 1 << 14;
 
-// Sentinel distinguishing absent optional slots from present `Nil` (`undefined`)
-// without calling `delete` on monomorphic `LuiExtra` instances.
-const ABSENT = /*#__PURE__*/ Symbol("lui.absent");
-
 class LuiExtra {
   constructor() {
     this.path = ABSENT;
@@ -1156,12 +1319,14 @@ class LuiExtra {
     this.parentAnchorUp = ABSENT;
     this.stateCodec = ABSENT;
     this.keptBacklink = ABSENT;
+    this.pendingObservers = ABSENT;
     this.slots = undefined;
     this.slotOutlets = undefined;
     this.refs = undefined;
     this.children = undefined;
     this.keptChildren = undefined;
     this.activeSubs = undefined;
+    this.activeObservers = undefined;
     this.runningCmds = undefined;
     this.readBindings = undefined;
     this.sharedChannels = undefined;
@@ -1306,6 +1471,9 @@ export function inst_id(inst) {
 export function inst_name(inst) {
   return inst.name;
 }
+export function inst_key(inst) {
+  return inst.key;
+}
 export function inst_depth(inst) {
   return inst.depth;
 }
@@ -1398,6 +1566,14 @@ export function inst_last_parts_unchecked(inst) {
 export function inst_set_last_parts(inst, parts) {
   getExtra(inst).lastParts = parts;
   inst.flags |= F_HAS_LAST_PARTS;
+  return undefined;
+}
+export function inst_clear_last_parts(inst) {
+  inst.flags &= ~F_HAS_LAST_PARTS;
+  const e = inst.extra;
+  if (e !== undefined && e.lastParts !== ABSENT) {
+    e.lastParts = ABSENT;
+  }
   return undefined;
 }
 
@@ -1527,6 +1703,7 @@ function isOptExtraSlot(field) {
     case "parentAnchorUp":
     case "stateCodec":
     case "keptBacklink":
+    case "pendingObservers":
       return true;
     default:
       return false;
@@ -1914,6 +2091,40 @@ export function call_sub_reconcile(env, inst, subTree) {
 }
 export function call_sub_stop_all(env, inst) {
   if (regSubStopAll !== null) regSubStopAll(env, inst);
+  return undefined;
+}
+
+let regObsReconcile = null;
+let regObsStopAll = null;
+let regObsPark = null;
+let regObsUnpark = null;
+
+export function register_observer_engine(
+  reconcileFn,
+  stopAllFn,
+  parkFn,
+  unparkFn,
+) {
+  regObsReconcile = reconcileFn;
+  regObsStopAll = stopAllFn;
+  regObsPark = parkFn;
+  regObsUnpark = unparkFn;
+  return undefined;
+}
+export function call_observer_reconcile(env, inst, observers) {
+  if (regObsReconcile !== null) regObsReconcile(env, inst, observers);
+  return undefined;
+}
+export function call_observer_stop_all(inst) {
+  if (regObsStopAll !== null) regObsStopAll(inst);
+  return undefined;
+}
+export function call_observer_park(inst) {
+  if (regObsPark !== null) regObsPark(inst);
+  return undefined;
+}
+export function call_observer_unpark(env, inst, observers) {
+  if (regObsUnpark !== null) regObsUnpark(env, inst, observers);
   return undefined;
 }
 

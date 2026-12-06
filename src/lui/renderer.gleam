@@ -1,7 +1,9 @@
-import gleam/option.{type Option, None}
+import gleam/json.{type Json}
+import gleam/list
+import gleam/option.{type Option, None, Some}
 import lui/head.{type ResolvedHead}
-import lui/internal/attribute
-import lui/internal/ffi.{type Erased, type MutMap, type MutSet}
+import lui/internal/ffi.{type Erased, type MutSet}
+import lui/internal/policy
 import lui/step.{type ListAction}
 import lui/view.{
   type Attr, type EventOptions, type EventPayload, type Node,
@@ -37,7 +39,7 @@ pub type HostEventRecord {
 }
 
 /// Host-agnostic renderer interface implemented by `BrowserHost`, `TestHost`,
-/// `ServerHost`, and `HydrationHost`.
+/// and custom render hosts.
 pub type Host(host_node) {
   Host(
     create_element: fn(String) -> host_node,
@@ -92,8 +94,21 @@ pub type Host(host_node) {
   )
 }
 
-/// Configuration options passed to `runtime.mount_root` / `runtime.hydrate_root` / `browser_host.mount_with`.
-pub type MountOptions {
+/// Host-parameterized hydration capabilities paired with a `Host(h)` (used by
+/// `hydrate.hydrate_on_host` and `lui/testing/play.hydrate`).
+pub type HydrationHost(h) {
+  HydrationHost(
+    host: Host(h),
+    is_svg_element: fn(h) -> Bool,
+    get_attr: fn(h, String) -> Option(String),
+    capture_dirty_control: fn(h, String) -> Nil,
+    reconcile_adopted_attrs: fn(h, String, List(Attr), List(#(String, String))) ->
+      Nil,
+  )
+}
+
+/// Configuration options passed to `browser_host.mount_with` and `hydrate` entrypoints.
+pub opaque type MountOptions {
   MountOptions(
     root_key: String,
     features: List(#(String, Erased)),
@@ -102,14 +117,13 @@ pub type MountOptions {
     on_error: Option(fn(String, String, String) -> Nil),
     root_fallback: Option(fn(String) -> Node(Erased)),
     is_server: Bool,
-    hydrated_state: Option(MutMap(String, Erased)),
     deferred_paths: Option(MutSet(String)),
     on_head_change: Option(fn(ResolvedHead) -> Nil),
   )
 }
 
 /// Handle to a live mounted application root.
-pub type MountedRoot(msg) {
+pub opaque type MountedRoot(msg) {
   MountedRoot(
     send: fn(msg) -> Nil,
     flush_sync: fn() -> Nil,
@@ -117,13 +131,11 @@ pub type MountedRoot(msg) {
     on_adopted: fn(fn() -> Nil) -> Nil,
     is_adopted: fn() -> Bool,
     get_head: fn() -> ResolvedHead,
-    /// Internal opaque runtime tree handle inspected by `lui/runtime`, `lui/server`, and `lui/testing/test_host`.
     internal_tree: Erased,
   )
 }
 
-/// Serializable structural snapshot of a rendered tree (produced by `runtime.snapshot_tree`
-/// and consumed by `lui/server` for HTML + comment-marker + state serialization).
+/// Serializable structural snapshot of a rendered tree (produced by `runtime.snapshot_tree`).
 pub type SnapshotNode {
   SnapText(content: String)
   SnapElement(
@@ -139,7 +151,7 @@ pub type SnapshotNode {
     bare: Bool,
     failed: Bool,
     deferred: Bool,
-    encoded_state: Option(Erased),
+    encoded_state: Option(Json),
     children: List(SnapshotNode),
   )
   SnapFragment(children: List(SnapshotNode))
@@ -153,9 +165,9 @@ pub type TreeSnapshot {
     root_key: String,
     root_node: SnapshotNode,
     head: ResolvedHead,
-    states: List(#(String, Erased)),
+    states: List(#(String, Json)),
     deferred: List(String),
-    kept: List(#(String, List(#(String, Erased)))),
+    kept: List(#(String, List(#(String, Json)))),
   )
 }
 
@@ -201,10 +213,179 @@ pub fn default_mount_options() -> MountOptions {
     on_error: None,
     root_fallback: None,
     is_server: False,
-    hydrated_state: None,
     deferred_paths: None,
     on_head_change: None,
   )
+}
+
+/// Set the canonical root component key used for SSR/hydration path stability.
+pub fn with_root_key(opts: MountOptions, root_key: String) -> MountOptions {
+  MountOptions(..opts, root_key: root_key)
+}
+
+/// Attach a runtime error callback receiving `(path, phase, message)`.
+pub fn with_on_error(
+  opts: MountOptions,
+  on_error: fn(String, String, String) -> Nil,
+) -> MountOptions {
+  MountOptions(..opts, on_error: Some(on_error))
+}
+
+/// Attach a callback invoked when components emit pagination `ListAction`s.
+pub fn with_on_list_action(
+  opts: MountOptions,
+  on_list_action: fn(ListAction) -> Nil,
+) -> MountOptions {
+  MountOptions(..opts, on_list_action: Some(on_list_action))
+}
+
+/// Attach a callback invoked whenever the resolved document `ResolvedHead` changes.
+pub fn with_on_head_change(
+  opts: MountOptions,
+  on_head_change: fn(ResolvedHead) -> Nil,
+) -> MountOptions {
+  MountOptions(..opts, on_head_change: Some(on_head_change))
+}
+
+/// Compose an invalidation callback onto `opts`, invoking `on_invalidate` before
+/// any previously registered callback.
+pub fn add_on_invalidate(
+  opts: MountOptions,
+  on_invalidate: fn(List(String)) -> Nil,
+) -> MountOptions {
+  let next = case opts.on_invalidate {
+    None -> on_invalidate
+    Some(previous) -> fn(keys) {
+      on_invalidate(keys)
+      previous(keys)
+    }
+  }
+  MountOptions(..opts, on_invalidate: Some(next))
+}
+
+/// Package-internal feature map setter (replaces any prior entry for `feature_id`).
+@internal
+pub fn put_feature(
+  opts: MountOptions,
+  feature_id: String,
+  comp: Erased,
+) -> MountOptions {
+  let #(found, rev) =
+    list.fold(opts.features, #(False, []), fn(acc, entry) {
+      case entry.0 == feature_id {
+        True -> #(True, [#(feature_id, comp), ..acc.1])
+        False -> #(acc.0, [entry, ..acc.1])
+      }
+    })
+  let next_features = case found {
+    True -> list.reverse(rev)
+    False -> list.reverse([#(feature_id, comp), ..rev])
+  }
+  MountOptions(..opts, features: next_features)
+}
+
+@internal
+pub fn with_server_mode(opts: MountOptions, is_server: Bool) -> MountOptions {
+  MountOptions(..opts, is_server: is_server)
+}
+
+@internal
+pub fn with_deferred_paths(
+  opts: MountOptions,
+  deferred_paths: Option(MutSet(String)),
+) -> MountOptions {
+  MountOptions(..opts, deferred_paths: deferred_paths)
+}
+
+@internal
+pub fn with_root_fallback(
+  opts: MountOptions,
+  fallback: Option(fn(String) -> Node(Erased)),
+) -> MountOptions {
+  MountOptions(..opts, root_fallback: fallback)
+}
+
+@internal
+pub fn mount_root_key(opts: MountOptions) -> String {
+  opts.root_key
+}
+
+@internal
+pub fn mount_features(opts: MountOptions) -> List(#(String, Erased)) {
+  opts.features
+}
+
+@internal
+pub fn mount_on_invalidate(
+  opts: MountOptions,
+) -> Option(fn(List(String)) -> Nil) {
+  opts.on_invalidate
+}
+
+@internal
+pub fn mount_on_list_action(
+  opts: MountOptions,
+) -> Option(fn(ListAction) -> Nil) {
+  opts.on_list_action
+}
+
+@internal
+pub fn mount_on_error(
+  opts: MountOptions,
+) -> Option(fn(String, String, String) -> Nil) {
+  opts.on_error
+}
+
+@internal
+pub fn mount_root_fallback(
+  opts: MountOptions,
+) -> Option(fn(String) -> Node(Erased)) {
+  opts.root_fallback
+}
+
+@internal
+pub fn mount_is_server(opts: MountOptions) -> Bool {
+  opts.is_server
+}
+
+@internal
+pub fn mount_deferred_paths(opts: MountOptions) -> Option(MutSet(String)) {
+  opts.deferred_paths
+}
+
+@internal
+pub fn mount_on_head_change(
+  opts: MountOptions,
+) -> Option(fn(ResolvedHead) -> Nil) {
+  opts.on_head_change
+}
+
+/// Package-internal `MountedRoot` constructor used by `lui/internal/runtime`.
+@internal
+pub fn make_mounted_root(
+  send: fn(msg) -> Nil,
+  flush_sync: fn() -> Nil,
+  dispose: fn() -> Nil,
+  on_adopted: fn(fn() -> Nil) -> Nil,
+  is_adopted: fn() -> Bool,
+  get_head: fn() -> ResolvedHead,
+  internal_tree: Erased,
+) -> MountedRoot(msg) {
+  MountedRoot(
+    send: send,
+    flush_sync: flush_sync,
+    dispose: dispose,
+    on_adopted: on_adopted,
+    is_adopted: is_adopted,
+    get_head: get_head,
+    internal_tree: internal_tree,
+  )
+}
+
+/// Package-internal handle to the underlying runtime tree.
+@internal
+pub fn mounted_root_tree(root: MountedRoot(msg)) -> Erased {
+  root.internal_tree
 }
 
 /// Dispatch a message to the mounted root component.
@@ -239,14 +420,5 @@ pub fn head(root: MountedRoot(msg)) -> ResolvedHead {
 
 /// Returns `True` for the 5 controlled HTML properties tracked by `BrowserHost` and `TestHost`.
 pub fn is_controlled_prop(name: String) -> Bool {
-  case name {
-    "value" | "checked" | "selected" | "open" | "popoverOpen" -> True
-    _ -> False
-  }
-}
-
-/// Returns `True` for attribute names whose values must be sanitized against `javascript:`/`vbscript:` URLs
-/// (ASCII case-insensitive across both HTML and SVG URL-bearing attributes).
-pub fn is_blocked_url_attr(name: String) -> Bool {
-  attribute.url_attribute(attribute.Svg, name)
+  policy.is_controlled_prop(name)
 }

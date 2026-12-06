@@ -1,10 +1,13 @@
+import gleam/dynamic/decode
 import gleam/int
+import gleam/json
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleeunit
 import gleeunit/should
 import lui
-import lui/component.{ChildOptions, HeadlessOptions}
+import lui/codec
+import lui/component
 import lui/feature
 import lui/head.{
   BodyClass, BodyData, Dir, HtmlClass, HtmlData, JsonLd, Lang, Link, Meta, Rtl,
@@ -24,8 +27,7 @@ import lui/testing/scene
 import lui/testing/story
 import lui/testing/test_host
 import lui/view.{
-  Attribute, EmptyPayload, EventHandler, EventOptions, KeepAlive, KeepAlways,
-  PreventAlways, PreventOnHandled, StaticHandler,
+  Attribute, EmptyPayload, EventOptions, PreventAlways, PreventOnHandled,
 }
 
 pub fn main() {
@@ -84,9 +86,12 @@ fn dom_prop_checked(el: DomNode) -> Bool
 @external(javascript, "./dom_shim_ffi.mjs", "get_attr")
 fn dom_get_attr(el: DomNode, name: String) -> String
 
+@external(javascript, "./dom_shim_ffi.mjs", "throw_error")
+fn throw_error(message: String) -> Nil
+
 fn mount_ssr_doc(ssr: server.SsrResult) -> DomNode {
-  let #(head_html, html_attrs, body_attrs) = server.render_head_tags(ssr.head)
-  dom_install(html_attrs, body_attrs, head_html, ssr.html)
+  let hm = server.render_head_markup(ssr.head)
+  dom_install(hm.html_attrs, hm.body_attrs, hm.head_html, ssr.html)
 }
 
 // =============================================================================
@@ -104,48 +109,59 @@ type CounterModel {
 }
 
 pub fn normal_component_ssr_and_hydrate_test() {
+  let counter_codec =
+    codec.json(
+      encode: fn(m: CounterModel) {
+        json.object([
+          #("count", json.int(m.count)),
+          #("note", json.string(m.note)),
+          #("done", json.bool(m.done)),
+        ])
+      },
+      decode: {
+        use count <- decode.field("count", decode.int)
+        use note <- decode.field("note", decode.string)
+        use done <- decode.field("done", decode.bool)
+        decode.success(CounterModel(count: count, note: note, done: done))
+      },
+    )
+
   // Include path-special chars (`/`, `[`, `]`, `%`) to verify SSR <-> runtime path escaping parity
   let counter =
-    lui.component(
+    component.logic(
       name: "app/counter[v1]%25",
       init: fn(initial: Int) {
         lui.stay(CounterModel(count: initial, note: "hello", done: True))
       },
-      update: fn(model, msg, _props) {
+      update: fn(_ctx, model, msg) {
         case msg {
-          Inc -> lui.set(CounterModel(..model, count: model.count + 1))
-          SetText(s) -> lui.set(CounterModel(..model, note: s))
-          ToggleCheck -> lui.set(CounterModel(..model, done: !model.done))
+          Inc -> lui.stay(CounterModel(..model, count: model.count + 1))
+          SetText(s) -> lui.stay(CounterModel(..model, note: s))
+          ToggleCheck -> lui.stay(CounterModel(..model, done: !model.done))
         }
       },
-      view: fn(ctx, model, _props) {
-        html.div([
-          html.span([html.text(int.to_string(model.count))])
-            |> html.id(view.id(ctx, "count")),
-          html.button([html.text("Add")])
-            |> html.id("inc-btn")
-            |> html.on_click(Inc),
-          html.textarea()
-            |> html.id("note")
-            |> html.value(model.note)
-            |> html.on_input(SetText),
-          html.input()
-            |> html.id("flag")
-            |> html.type_("checkbox")
-            |> html.checked(model.done)
-            |> html.on_checked(fn(_) { ToggleCheck }),
-        ])
-        |> html.id("root-box")
-        |> html.class("panel")
-      },
     )
-    |> component.with_state_codec(
-      fn(m) { Ok(ffi.unsafe_coerce(#(m.count, m.note, m.done))) },
-      fn(raw) {
-        let #(c, n, d): #(Int, String, Bool) = ffi.unsafe_coerce(raw)
-        Ok(CounterModel(count: c, note: n, done: d))
-      },
-    )
+    |> component.with_state_codec(counter_codec)
+    |> component.with_view(fn(ctx, model, _props) {
+      html.div([
+        html.span([html.text(int.to_string(model.count))])
+          |> html.id(view.id(ctx, "count")),
+        html.button([html.text("Add")])
+          |> html.id("inc-btn")
+          |> html.on_click(Inc),
+        html.textarea()
+          |> html.id("note")
+          |> html.value(model.note)
+          |> html.on_input(SetText),
+        html.input()
+          |> html.id("flag")
+          |> html.type_("checkbox")
+          |> html.checked(model.done)
+          |> html.on_checked(fn(_) { ToggleCheck }),
+      ])
+      |> html.id("root-box")
+      |> html.class("panel")
+    })
 
   let ssr_opts =
     server.default_options()
@@ -164,7 +180,7 @@ pub fn normal_component_ssr_and_hydrate_test() {
   let cb_before = dom_query(container, "#flag")
 
   // Pass a DIFFERENT prop (0) on client so we prove state was restored from state_json (42)!
-  let root = lui.hydrate(counter, 0, container, ssr.state_json)
+  let root = hydrate.hydrate(counter, 0, container, ssr.state_json)
   lui.is_adopted(root) |> should.be_true
 
   // Exact DOM node identity preserved (adopted in-place, not recreated)
@@ -192,20 +208,20 @@ pub fn normal_component_ssr_and_hydrate_test() {
 
 pub fn restore_false_skips_state_serialization_test() {
   let comp =
-    component.simple(
+    component.logic(
       name: "NoRestore",
-      init: fn() { step.stay(99) },
-      update: fn(m, _msg) { step.stay(m) },
-      view: fn(_ctx, m) { html.span([html.text(int.to_string(m))]) },
+      init: fn(_: Nil) { step.stay(99) },
+      update: fn(_ctx, m, _msg: Nil) { step.stay(m) },
     )
     |> component.with_restore(False)
-    |> component.with_state_codec(fn(m) { Ok(ffi.unsafe_coerce(m)) }, fn(raw) {
-      Ok(ffi.unsafe_coerce(raw))
+    |> component.with_state_codec(codec.int())
+    |> component.with_view(fn(_ctx, m, _p) {
+      html.span([html.text(int.to_string(m))])
     })
 
   let ssr = server.render_to_html(comp, Nil)
   let assert Ok(parsed) = hydrate.parse_state(ssr.state_json)
-  ffi.map_size(parsed.states) |> should.equal(0)
+  hydrate.state_count(parsed) |> should.equal(0)
 }
 
 // =============================================================================
@@ -227,59 +243,56 @@ type HostMsg {
 
 pub fn headless_parts_ssr_and_hydrate_test() {
   let disclosure =
-    component.new_headless(
+    component.logic(
       name: "Disclosure",
       init: fn(initial_open: Bool) { step.stay(initial_open) },
-      update: fn(is_open, msg, _props) {
+      update: fn(_ctx, is_open, msg) {
         case msg {
           Toggle -> {
             let next = !is_open
-            step.set(next) |> step.emit(next)
+            step.stay(next) |> step.emit(next)
           }
         }
       },
-      parts: fn(ctx, is_open, _props) {
-        let panel_id = component.part_id(ctx, "panel")
-        let trigger =
-          component.enhance_full(
-            ctx,
-            "headless-trigger",
-            [
-              Attribute("aria-expanded", case is_open {
-                True -> "true"
-                False -> "false"
-              }),
-              Attribute("aria-controls", panel_id),
-            ],
-            [],
-            [
-              StaticHandler(
-                "click",
-                EventOptions(
-                  ..view.default_event_options(),
-                  prevent_default: PreventAlways,
-                ),
-                Toggle,
+    )
+    |> component.with_state_codec(codec.bool())
+    |> component.with_parts(fn(ctx, is_open, _props) {
+      let panel_id = component.part_id(ctx, "panel")
+      let trigger =
+        component.enhance_full(
+          ctx,
+          "headless-trigger",
+          [
+            Attribute("aria-expanded", case is_open {
+              True -> "true"
+              False -> "false"
+            }),
+            Attribute("aria-controls", panel_id),
+          ],
+          [],
+          [
+            view.static_handler(
+              "click",
+              EventOptions(
+                ..view.default_event_options(),
+                prevent_default: PreventAlways,
               ),
-            ],
-            [],
-          )
-        let panel =
-          component.enhance_full(
-            ctx,
-            "headless-panel",
-            [Attribute("id", panel_id), Attribute("role", "region")],
-            [],
-            [],
-            [],
-          )
-        ToggleParts(is_open: is_open, trigger: trigger, panel: panel)
-      },
-    )
-    |> component.headless_with_state_codec(
-      fn(open) { Ok(ffi.unsafe_coerce(open)) },
-      fn(raw) { Ok(ffi.unsafe_coerce(raw)) },
-    )
+              Toggle,
+            ),
+          ],
+          [],
+        )
+      let panel =
+        component.enhance_full(
+          ctx,
+          "headless-panel",
+          [Attribute("id", panel_id), Attribute("role", "region")],
+          [],
+          [],
+          [],
+        )
+      ToggleParts(is_open: is_open, trigger: trigger, panel: panel)
+    })
 
   let host_comp =
     component.simple(
@@ -288,14 +301,14 @@ pub fn headless_parts_ssr_and_hydrate_test() {
       update: fn(state, msg) {
         let #(clicks, last_open) = state
         case msg {
-          ParentClicked -> step.set(#(clicks + 1, last_open))
-          Toggled(v) -> step.set(#(clicks, v))
+          ParentClicked -> step.stay(#(clicks + 1, last_open))
+          Toggled(v) -> step.stay(#(clicks, v))
         }
       },
       view: fn(_ctx, state) {
         let #(clicks, _) = state
         html.div([
-          component.headless(
+          component.headless_child(
             disclosure,
             "d1",
             False,
@@ -360,6 +373,7 @@ type ReaderMsg {
 pub fn shares_reads_and_features_ssr_and_hydrate_test() {
   let theme_key: step.SharedKey(String, ThemeMsg) =
     step.shared_key("test:theme")
+  let theme_read = step.to_read_key(theme_key)
   let badge_feat: feature.FeatureKey(String, Nil) = feature.define("Badge")
 
   let badge_impl =
@@ -373,54 +387,54 @@ pub fn shares_reads_and_features_ssr_and_hydrate_test() {
     )
 
   let reader_child =
-    component.new(
+    component.logic(
       name: "ThemeReader",
-      init: fn(_) { step.stay("") },
-      update: fn(_seen, msg, _props) {
+      init: fn(_: Nil) { step.stay("") },
+      update: fn(_ctx, _seen, msg) {
         case msg {
           RequestDark -> step.stay("") |> step.send(theme_key, SetTheme("dark"))
-          ThemeObserved(t) -> step.set(t)
+          ThemeObserved(t) -> step.stay(t)
         }
       },
-      view: fn(ctx, seen, _props) {
-        let current = view.read_or(ctx, theme_key, "missing")
-        html.div([
-          html.span([html.text(current <> "|" <> seen)]) |> html.id("theme-val"),
-          html.button([html.text("Dark")])
-            |> html.id("go-dark")
-            |> html.on_click(RequestDark),
-        ])
-        |> html.id("reader")
-      },
     )
-    |> component.with_read_on_change(theme_key, fn(next) {
+    |> component.with_read_on_change(theme_read, fn(next) {
       Some(ThemeObserved(next))
+    })
+    |> component.with_view(fn(ctx, seen, _props) {
+      let current = view.read_or(ctx, theme_read, "missing")
+      html.div([
+        html.span([html.text(current <> "|" <> seen)]) |> html.id("theme-val"),
+        html.button([html.text("Dark")])
+          |> html.id("go-dark")
+          |> html.on_click(RequestDark),
+      ])
+      |> html.id("reader")
     })
 
   let app =
-    component.new(
+    component.logic(
       name: "SharedApp",
       init: fn(initial_theme: String) { step.stay(initial_theme) },
-      update: fn(_m, msg, _p) {
+      update: fn(_ctx, _m, msg) {
         case msg {
-          SetTheme(next) -> step.set(next)
+          SetTheme(next) -> step.stay(next)
         }
-      },
-      view: fn(_ctx, _theme, _props) {
-        html.div([
-          component.child_plain(reader_child, "r1", Nil),
-          feature.render_mounted_feature(
-            badge_feat,
-            "b1",
-            "Pro",
-            fn(_) { None },
-            fn() { html.span([html.text("...")]) |> html.id("feat-loading") },
-            fn(err) { html.span([html.text(err)]) |> html.id("feat-err") },
-          ),
-        ])
       },
     )
     |> component.with_shares(theme_key, fn(m, _p) { m }, fn(msg) { msg })
+    |> component.with_view(fn(_ctx, _theme, _props) {
+      html.div([
+        component.child_plain(reader_child, "r1", Nil),
+        feature.render_mounted_feature(
+          badge_feat,
+          "b1",
+          "Pro",
+          fn(_) { None },
+          fn() { html.span([html.text("...")]) |> html.id("feat-loading") },
+          fn(err) { html.span([html.text(err)]) |> html.id("feat-err") },
+        ),
+      ])
+    })
 
   // SSR WITHOUT feature registered -> defers FeatureChild and renders loading fallback
   let ssr = server.render_to_html(app, "light")
@@ -428,7 +442,7 @@ pub fn shares_reads_and_features_ssr_and_hydrate_test() {
   string.contains(ssr.html, "feat-loading") |> should.be_true
 
   let assert Ok(parsed) = hydrate.parse_state(ssr.state_json)
-  ffi.set_size(parsed.deferred) |> should.equal(1)
+  hydrate.deferred_count(parsed) |> should.equal(1)
 
   // Hydrate WITH feature registered -> FeatureChild resolves deferred path & adopts!
   let container = mount_ssr_doc(ssr)
@@ -463,8 +477,8 @@ pub fn slots_forwarded_and_headless_ssr_hydrate_test() {
       name: "InnerBox",
       init: fn(_) { step.stay(Nil) },
       update: fn(m, _msg, _p) { step.stay(m) },
-      view: fn(ctx, _m, _p) {
-        html.section([view.slot(ctx, "body")]) |> html.class("inner")
+      view: fn(_ctx, _m, _p) {
+        html.section([view.slot("body")]) |> html.class("inner")
       },
     )
 
@@ -473,16 +487,15 @@ pub fn slots_forwarded_and_headless_ssr_hydrate_test() {
       name: "OuterFrame",
       init: fn(_) { step.stay(Nil) },
       update: fn(m, _msg, _p) { step.stay(m) },
-      view: fn(ctx, _m, _p) {
+      view: fn(_ctx, _m, _p) {
         html.div([
-          html.header([view.slot(ctx, "title")]),
+          html.header([view.slot("title")]),
           // Forward OuterFrame's "content" slot into InnerBox's "body" slot!
           component.child_with(
             inner_box,
             Nil,
-            ChildOptions(..component.default_child_options(), key: "in", slots: [
-              #("body", view.slot(ctx, "content")),
-            ]),
+            component.child_options("in")
+              |> component.with_slots([#("body", view.slot("content"))]),
           ),
         ])
         |> html.class("outer")
@@ -490,33 +503,29 @@ pub fn slots_forwarded_and_headless_ssr_hydrate_test() {
     )
 
   let slot_leaf =
-    component.new(
+    component.logic(
       name: "SlotLeaf",
-      init: fn(_) { step.stay(7) },
-      update: fn(m, _msg, _p) { step.stay(m) },
-      view: fn(ctx, m, _p) {
-        html.span([html.text(int.to_string(m))])
-        |> html.id("leaf-path")
-        |> html.data("path", view.path(ctx))
-      },
+      init: fn(_: Nil) { step.stay(7) },
+      update: fn(_ctx, m, _msg: Nil) { step.stay(m) },
     )
-    |> component.with_state_codec(fn(m) { Ok(ffi.unsafe_coerce(m)) }, fn(raw) {
-      Ok(ffi.unsafe_coerce(raw))
+    |> component.with_state_codec(codec.int())
+    |> component.with_view(fn(ctx, m, _p) {
+      html.span([html.text(int.to_string(m))])
+      |> html.id("leaf-path")
+      |> html.data("path", view.path(ctx))
     })
 
   let root_comp =
     component.simple(
       name: "SlotHost",
       init: fn() { step.stay(0) },
-      update: fn(n, _msg: Nil) { step.set(n + 1) },
+      update: fn(n, _msg: Nil) { step.stay(n + 1) },
       view: fn(_ctx, n) {
         component.child_with(
           outer_frame,
           Nil,
-          ChildOptions(
-            ..component.default_child_options(),
-            key: "frame",
-            slots: [
+          component.child_options("frame")
+            |> component.with_slots([
               #("title", html.h1([html.text("Header")])),
               #(
                 "content",
@@ -527,8 +536,7 @@ pub fn slots_forwarded_and_headless_ssr_hydrate_test() {
                     |> html.on_click(Nil),
                 ]),
               ),
-            ],
-          ),
+            ]),
         )
       },
     )
@@ -577,7 +585,7 @@ pub fn lazy_deferred_ssr_and_hydration_settlement_test() {
     component.new(
       name: "AsyncWidget",
       init: fn(_p: String) { step.stay(5) },
-      update: fn(n, _msg: Nil, _p) { step.set(n + 1) },
+      update: fn(n, _msg: Nil, _p) { step.stay(n + 1) },
       view: fn(_ctx, n, label) {
         html.div([html.text(label <> ":" <> int.to_string(n))])
         |> html.id("async-ready")
@@ -589,7 +597,7 @@ pub fn lazy_deferred_ssr_and_hydration_settlement_test() {
     component.simple(
       name: "LazyPage",
       init: fn() { step.stay(#("v1", 0)) },
-      update: fn(state, _msg: Nil) { step.set(#(state.0, state.1 + 1)) },
+      update: fn(state, _msg: Nil) { step.stay(#(state.0, state.1 + 1)) },
       view: fn(_ctx, state) {
         html.div([
           html.lazy("memo", state.0, fn(tag) {
@@ -618,7 +626,7 @@ pub fn lazy_deferred_ssr_and_hydration_settlement_test() {
   string.contains(ssr.html, "Loading...") |> should.be_true
   string.contains(ssr.html, "MEMO:v1") |> should.be_true
   let assert Ok(parsed) = hydrate.parse_state(ssr.state_json)
-  ffi.set_size(parsed.deferred) |> should.equal(1)
+  hydrate.deferred_count(parsed) |> should.equal(1)
 
   // Hydrate before lazy resolves: adopts loading fallback, `is_adopted` is False!
   let container = mount_ssr_doc(ssr)
@@ -666,7 +674,7 @@ pub fn keep_alive_ssr_hydrate_park_restore_and_evict_test() {
     component.new(
       name: "TabPanel",
       init: fn(label: String) { step.stay(#(label, 0)) },
-      update: fn(state, _msg: Nil, _p) { step.set(#(state.0, state.1 + 1)) },
+      update: fn(state, _msg: Nil, _p) { step.stay(#(state.0, state.1 + 1)) },
       view: fn(_ctx, state, _p) {
         html.div([
           html.button([html.text(state.0 <> "=" <> int.to_string(state.1))])
@@ -686,10 +694,10 @@ pub fn keep_alive_ssr_hydrate_park_restore_and_evict_test() {
       update: fn(state, msg) {
         let #(active, rev) = state
         case msg {
-          SwitchTab(t) -> step.set(#(t, rev))
+          SwitchTab(t) -> step.stay(#(t, rev))
           DropTabA -> {
             ffi.set_ref(allow_a_ref, False)
-            step.set(#(active, rev + 1))
+            step.stay(#(active, rev + 1))
           }
         }
       },
@@ -699,21 +707,16 @@ pub fn keep_alive_ssr_hydrate_park_restore_and_evict_test() {
           case active {
             "a" ->
               // Element-wrapped KeepWhen child verifies `find_primary_instance` + `sweep_owner_kept_evictions`!
-              KeepAlive(
-                key: "tab-a",
-                policy: view.KeepWhen(fn(_k, _m, _p) {
-                  ffi.get_ref(allow_a_ref)
-                }),
-                child: html.div([
-                  component.child_plain(tab_panel, "a", "A"),
-                ])
+              view.keep_alive_when(
+                "tab-a",
+                fn(_k) { ffi.get_ref(allow_a_ref) },
+                html.div([component.child_plain(tab_panel, "a", "A")])
                   |> html.class("tab-shell"),
               )
             _ ->
-              KeepAlive(
-                key: "tab-b",
-                policy: KeepAlways,
-                child: component.child_plain(tab_panel, "b", "B"),
+              view.keep_alive(
+                "tab-b",
+                component.child_plain(tab_panel, "b", "B"),
               )
           },
         ])
@@ -774,18 +777,10 @@ type HeadMsg {
 
 pub fn head_ssr_hydrate_and_cleanup_test() {
   let child_page =
-    component.new(
+    component.logic(
       name: "ArticlePage",
-      init: fn(_) { step.stay(Nil) },
-      update: fn(m, _msg: Nil, _p) { step.stay(m) },
-      view: fn(_ctx, _m, dark: Bool) {
-        html.article([
-          html.text(case dark {
-            True -> "Dark Article"
-            False -> "Light Article"
-          }),
-        ])
-      },
+      init: fn(_: Bool) { step.stay(Nil) },
+      update: fn(_ctx, m, _msg: Nil) { step.stay(m) },
     )
     |> component.with_head(fn(_m, dark) {
       case dark {
@@ -812,32 +807,40 @@ pub fn head_ssr_hydrate_and_cleanup_test() {
         ]
       }
     })
+    |> component.with_view(fn(_ctx, _m, dark: Bool) {
+      html.article([
+        html.text(case dark {
+          True -> "Dark Article"
+          False -> "Light Article"
+        }),
+      ])
+    })
 
   let shell_app =
-    component.simple(
+    component.logic(
       name: "DocShell",
-      init: fn() { step.stay(True) },
-      update: fn(dark, msg) {
+      init: fn(_: Nil) { step.stay(True) },
+      update: fn(_ctx, dark, msg) {
         case msg {
-          SwitchPage -> step.set(!dark)
+          SwitchPage -> step.stay(!dark)
         }
-      },
-      view: fn(_ctx, dark) {
-        html.main_el([component.child_plain(child_page, "page", dark)])
       },
     )
     |> component.with_head(fn(_m, _p) {
       [TitleTemplate("%s | Lui"), Lang("en"), Dir(Rtl)]
     })
+    |> component.with_view(fn(_ctx, dark, _p) {
+      html.main_el([component.child_plain(child_page, "page", dark)])
+    })
 
   let ssr = server.render_to_html(shell_app, Nil)
   ssr.head.title |> should.equal(Some("Deep Dive | Lui"))
-  let #(head_html, html_attrs, body_attrs) = server.render_head_tags(ssr.head)
-  string.contains(head_html, "<title>Deep Dive | Lui</title>")
+  let hm = server.render_head_markup(ssr.head)
+  string.contains(hm.head_html, "<title>Deep Dive | Lui</title>")
   |> should.be_true
-  string.contains(head_html, "hreflang=\"en\"") |> should.be_true
-  string.contains(html_attrs, "theme-dark") |> should.be_true
-  string.contains(body_attrs, "body-dark") |> should.be_true
+  string.contains(hm.head_html, "hreflang=\"en\"") |> should.be_true
+  string.contains(hm.html_attrs, "theme-dark") |> should.be_true
+  string.contains(hm.body_attrs, "body-dark") |> should.be_true
 
   let container = mount_ssr_doc(ssr)
   // Add an unrelated shell class on <html> that must NEVER be removed by lui!
@@ -870,42 +873,41 @@ pub fn head_ssr_hydrate_and_cleanup_test() {
 
 pub fn error_boundary_ssr_rollback_and_hydrate_adoption_test() {
   let missing_key: step.SharedKey(String, Nil) = step.shared_key("missing:key")
+  let missing_read = step.to_read_key(missing_key)
   let never_loaded = component.lazy_load("NeverLoaded", fn(_, _) { Nil })
 
   let bad_reader =
-    component.new(
+    component.logic(
       name: "NeedsMissingKey",
-      init: fn(_) { step.stay("ok") },
-      update: fn(m, _msg: Nil, _p) { step.stay(m) },
-      view: fn(_ctx, m, _p) { html.div([html.text(m)]) },
+      init: fn(_: Nil) { step.stay("ok") },
+      update: fn(_ctx, m, _msg: Nil) { step.stay(m) },
     )
-    |> component.with_read(missing_key)
+    |> component.with_read(missing_read)
+    |> component.with_view(fn(_ctx, m, _p) { html.div([html.text(m)]) })
 
   let crashing_child =
-    component.new(
+    component.logic(
       name: "BoomChild",
-      init: fn(_) { step.stay("should-rollback") },
-      update: fn(m, _msg: Nil, _p) { step.stay(m) },
-      view: fn(_ctx, _m, _p) {
-        // Throws inside `html.lazy` AFTER encoding BoomChild's state and pushing a deferred child!
-        html.div([
-          component.lazy_child(
-            never_loaded,
-            "lz",
-            Nil,
-            fn(_) { None },
-            fn() { html.span([html.text("pending")]) },
-            fn(e) { html.span([html.text(e)]) },
-          ),
-          html.lazy("boom", 1, fn(_) {
-            let _ = ffi.throw_error("kaboom")
-            html.empty()
-          }),
-        ])
-      },
+      init: fn(_: Nil) { step.stay("should-rollback") },
+      update: fn(_ctx, m, _msg: Nil) { step.stay(m) },
     )
-    |> component.with_state_codec(fn(m) { Ok(ffi.unsafe_coerce(m)) }, fn(raw) {
-      Ok(ffi.unsafe_coerce(raw))
+    |> component.with_state_codec(codec.string())
+    |> component.with_view(fn(_ctx, _m, _p) {
+      // Throws inside `html.lazy` AFTER encoding BoomChild's state and pushing a deferred child!
+      html.div([
+        component.lazy_child(
+          never_loaded,
+          "lz",
+          Nil,
+          fn(_) { None },
+          fn() { html.span([html.text("pending")]) },
+          fn(e) { html.span([html.text(e)]) },
+        ),
+        html.lazy("boom", 1, fn(_) {
+          let _ = throw_error("kaboom")
+          html.empty()
+        }),
+      ])
     })
     |> component.with_on_error(fn(err) {
       html.div([html.text("RECOVERED:" <> err)]) |> html.id("boom-fb")
@@ -915,7 +917,7 @@ pub fn error_boundary_ssr_rollback_and_hydrate_adoption_test() {
     component.new_headless(
       name: "BadHeadless",
       init: fn(_) {
-        let _ = ffi.throw_error("headless-boom")
+        let _ = throw_error("headless-boom")
         step.stay(Nil)
       },
       update: fn(m, _msg: Nil, _p) { step.stay(m) },
@@ -934,24 +936,18 @@ pub fn error_boundary_ssr_rollback_and_hydrate_adoption_test() {
           component.child_with(
             bad_reader,
             Nil,
-            ChildOptions(
-              ..component.default_child_options(),
-              key: "r1",
-              fallback: Some(fn(err) {
+            component.child_options("r1")
+              |> component.with_fallback(fn(err) {
                 html.span([html.text("NO_READ:" <> err)]) |> html.id("read-fb")
               }),
-            ),
           ),
-          component.headless_with(
+          component.headless_child_with(
             failing_headless,
             Nil,
-            HeadlessOptions(
-              ..component.default_headless_options(),
-              key: "h1",
-              fallback: Some(fn(err) {
+            component.headless_options("h1")
+              |> component.with_headless_fallback(fn(err) {
                 html.span([html.text("HL:" <> err)]) |> html.id("hl-fb")
               }),
-            ),
             fn(_) { html.div([]) },
           ),
           html.span([html.text("AFTER")]) |> html.id("after"),
@@ -971,8 +967,8 @@ pub fn error_boundary_ssr_rollback_and_hydrate_adoption_test() {
 
   // Crucially: failed subtree's state AND deferred path were ROLLED BACK in state_json!
   let assert Ok(parsed) = hydrate.parse_state(ssr.state_json)
-  ffi.map_size(parsed.states) |> should.equal(0)
-  ffi.set_size(parsed.deferred) |> should.equal(0)
+  hydrate.state_count(parsed) |> should.equal(0)
+  hydrate.deferred_count(parsed) |> should.equal(0)
 
   // Hydrate: error boundaries adopt SSR fallback DOM in-place in exact sibling order!
   let container = mount_ssr_doc(ssr)
@@ -1009,19 +1005,19 @@ pub fn error_boundary_ssr_rollback_and_hydrate_adoption_test() {
 
 pub fn failed_root_fallback_child_preserves_head_test() {
   let fb_page =
-    component.simple(
+    component.logic(
       name: "ErrorPage",
-      init: fn() { step.stay(Nil) },
-      update: fn(m, _msg: Nil) { step.stay(m) },
-      view: fn(_ctx, _m) { html.div([html.text("Oops")]) },
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(_ctx, m, _msg: Nil) { step.stay(m) },
     )
     |> component.with_head(fn(_, _) { [Title("Error 500")] })
+    |> component.with_view(fn(_ctx, _m, _p) { html.div([html.text("Oops")]) })
 
   let broken_root =
     component.simple(
       name: "BrokenRoot",
       init: fn() {
-        let _ = ffi.throw_error("root-crash")
+        let _ = throw_error("root-crash")
         step.stay(Nil)
       },
       update: fn(m, _msg: Nil) { step.stay(m) },
@@ -1080,7 +1076,7 @@ pub fn router_stack_eviction_and_ctrl_click_test() {
     component.new(
       name: "Screen",
       init: fn(id: Int) { step.stay(id * 10) },
-      update: fn(n, _msg: Nil, _id) { step.set(n + 1) },
+      update: fn(n, _msg: Nil, _id) { step.stay(n + 1) },
       view: fn(_ctx, n, id) {
         html.div([
           html.text("S" <> int.to_string(id) <> ":" <> int.to_string(n)),
@@ -1090,62 +1086,64 @@ pub fn router_stack_eviction_and_ctrl_click_test() {
     )
 
   let app =
-    component.simple(
+    component.logic(
       name: "RouterApp",
-      init: fn() { step.stay(#(router.stack_init(router.current(r).route), 0)) },
-      update: fn(state, msg) {
+      init: fn(_: Nil) {
+        step.stay(#(router.stack_init(router.current(r).route), 0))
+      },
+      update: fn(_ctx, state, msg) {
         let #(stack, clicks) = state
         case msg {
           LocChanged(loc) ->
-            step.set(#(router.stack_follow(routes, stack, loc), clicks))
-          ExtraClick -> step.set(#(stack, clicks + 1))
+            step.stay(#(router.stack_follow(routes, stack, loc), clicks))
+          ExtraClick -> step.stay(#(stack, clicks + 1))
         }
-      },
-      view: fn(_ctx, state) {
-        let #(stack, clicks) = state
-        html.div([
-          router.render_stack(stack, fn(entry) {
-            // Wrap in div to verify element-wrapped KeepWhen works!
-            html.div([
-              case entry.route {
-                Home -> component.child_plain(screen_comp, "home", 0)
-                Item(id) ->
-                  component.child_plain(screen_comp, int.to_string(id), id)
-              },
-            ])
-            |> html.class("screen-wrap")
-          }),
-          // Link with an additional NeverPrevent click handler: Ctrl-click must NOT preventDefault!
-          {
-            let assert Ok(item2_href) = router.link_href(routes, Item(2))
-            html.a([html.text("Go:" <> int.to_string(clicks))])
-            |> html.id("nav-link")
-            |> html.href(item2_href)
-          }
-            |> view.with_event(
-              EventHandler(
-                "click",
-                EventOptions(
-                  ..view.default_event_options(),
-                  prevent_default: PreventOnHandled,
-                ),
-                fn(payload) {
-                  case router.should_intercept_click(payload) {
-                    True -> {
-                      let _ = router.push(r, Item(2))
-                      None
-                    }
-                    False -> None
-                  }
-                },
-              ),
-            )
-            |> html.on_click(ExtraClick),
-        ])
       },
     )
     |> component.with_subscriptions(fn(_, _) {
       router.subscription(r, LocChanged)
+    })
+    |> component.with_view(fn(_ctx, state, _p) {
+      let #(stack, clicks) = state
+      html.div([
+        router.render_stack(stack, fn(entry) {
+          // Wrap in div to verify element-wrapped KeepWhen works!
+          html.div([
+            case entry.route {
+              Home -> component.child_plain(screen_comp, "home", 0)
+              Item(id) ->
+                component.child_plain(screen_comp, int.to_string(id), id)
+            },
+          ])
+          |> html.class("screen-wrap")
+        }),
+        // Link with an additional NeverPrevent click handler: Ctrl-click must NOT preventDefault!
+        {
+          let assert Ok(item2_href) = router.link_href(routes, Item(2))
+          html.a([html.text("Go:" <> int.to_string(clicks))])
+          |> html.id("nav-link")
+          |> html.href(item2_href)
+        }
+          |> view.with_event(
+            view.on(
+              "click",
+              EventOptions(
+                ..view.default_event_options(),
+                prevent_default: PreventOnHandled,
+              ),
+              fn(payload) {
+                case router.should_intercept_click(payload) {
+                  True -> {
+                    let _ = router.push(r, Item(2))
+                    None
+                  }
+                  False -> None
+                }
+              },
+            ),
+          )
+          |> html.on_click(ExtraClick),
+      ])
     })
 
   let container = dom_install("", "", "", "")
@@ -1181,8 +1179,8 @@ pub fn testing_pyramid_play_scene_story_consistency_test() {
       init: fn() { step.stay(#(True, 0)) },
       update: fn(st, msg: Int) {
         case msg {
-          0 -> step.set(#(False, st.1))
-          n -> step.set(#(st.0, st.1 + n))
+          0 -> step.stay(#(False, st.1))
+          n -> step.stay(#(st.0, st.1 + n))
         }
       },
       view: fn(ctx, st) {
@@ -1300,31 +1298,36 @@ pub fn feature_registry_headless_slot_and_lazy_states_ssr_hydrate_test() {
     )
 
   let consumer =
-    component.new(
+    component.logic(
       name: "FeatureConsumer",
-      init: fn(_) { step.stay(Nil) },
-      update: fn(m, _msg: Nil, _p) { step.stay(m) },
-      view: fn(ctx, _m, _p) {
-        html.div([
-          feature.render_plain(ctx, banner_key, "b", "Welcome", fn() {
-            html.text("no-banner")
-          }),
-          feature.render_plain(ctx, ok_lazy_key, "l1", "Ready", fn() {
-            html.text("loading-l1")
-          }),
-          feature.render_plain(ctx, bad_lazy_key, "l2", "Ignored", fn() {
-            html.span([html.text("FAILED_LAZY_FALLBACK")])
-            |> html.id("bad-lazy-fb")
-          }),
-          component.headless_plain(wrapper_headless, "hw", Nil, fn(shell_part) {
-            html.section([view.slot(ctx, "extra")])
-            |> html.id("hl-slot-sec")
-            |> html.with_part(shell_part)
-          }),
-        ])
-      },
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(_ctx, m, _msg: Nil) { step.stay(m) },
     )
     |> feature.reads_features
+    |> component.with_view(fn(ctx, _m, _p) {
+      html.div([
+        feature.render_plain(ctx, banner_key, "b", "Welcome", fn() {
+          html.text("no-banner")
+        }),
+        feature.render_plain(ctx, ok_lazy_key, "l1", "Ready", fn() {
+          html.text("loading-l1")
+        }),
+        feature.render_plain(ctx, bad_lazy_key, "l2", "Ignored", fn() {
+          html.span([html.text("FAILED_LAZY_FALLBACK")])
+          |> html.id("bad-lazy-fb")
+        }),
+        component.headless_child_plain(
+          wrapper_headless,
+          "hw",
+          Nil,
+          fn(shell_part) {
+            html.section([view.slot("extra")])
+            |> html.id("hl-slot-sec")
+            |> html.with_part(shell_part)
+          },
+        ),
+      ])
+    })
 
   let slot_child =
     component.new(
@@ -1339,32 +1342,10 @@ pub fn feature_registry_headless_slot_and_lazy_states_ssr_hydrate_test() {
     )
 
   let root_app =
-    component.simple(
+    component.logic(
       name: "RegRoot",
-      init: fn() { step.stay(Nil) },
-      update: fn(m, _msg: Nil) { step.stay(m) },
-      view: fn(_ctx, _m) {
-        component.child_with(
-          feature.provider(),
-          registry,
-          ChildOptions(..component.default_child_options(), key: "fp", slots: [
-            #(
-              "default",
-              component.child_with(
-                consumer,
-                Nil,
-                ChildOptions(
-                  ..component.default_child_options(),
-                  key: "c",
-                  slots: [
-                    #("extra", component.child_plain(slot_child, "s", Nil)),
-                  ],
-                ),
-              ),
-            ),
-          ]),
-        )
-      },
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(_ctx, m, _msg: Nil) { step.stay(m) },
     )
     |> component.with_head(fn(_, _) { [Title("Base")] })
     |> component.with_head_reducer(fn(_, _, resolved) {
@@ -1373,8 +1354,28 @@ pub fn feature_registry_headless_slot_and_lazy_states_ssr_hydrate_test() {
         title: option.map(resolved.title, fn(t) { "[REDUCED] " <> t }),
       )
     })
+    |> component.with_view(fn(_ctx, _m, _p) {
+      component.child_with(
+        feature.provider(),
+        registry,
+        component.child_options("fp")
+          |> component.with_slots([
+            #(
+              "default",
+              component.child_with(
+                consumer,
+                Nil,
+                component.child_options("c")
+                  |> component.with_slots([
+                    #("extra", component.child_plain(slot_child, "s", Nil)),
+                  ]),
+              ),
+            ),
+          ]),
+      )
+    })
 
-  let ssr = lui.render_to_html(root_app, Nil)
+  let ssr = server.render_to_html(root_app, Nil)
   ssr.head.title |> should.equal(Some("[REDUCED] Base"))
   string.contains(ssr.html, "BANNER:Welcome") |> should.be_true
   string.contains(ssr.html, "LAZY_OK:Ready") |> should.be_true
@@ -1386,8 +1387,9 @@ pub fn feature_registry_headless_slot_and_lazy_states_ssr_hydrate_test() {
     dom_get_attr(dom_query(container, "#in-hl-slot"), "data-path")
   let banner_before = dom_query(container, "#reg-banner")
 
-  // Hydrate via top-level `lui.hydrate_by_id`!
-  let assert Ok(root) = lui.hydrate_by_id(root_app, Nil, "app", ssr.state_json)
+  // Hydrate via `hydrate.hydrate_by_id`!
+  let assert Ok(root) =
+    hydrate.hydrate_by_id(root_app, Nil, "app", ssr.state_json)
   lui.is_adopted(root) |> should.be_true
   lui.current_head(root).title |> should.equal(Some("[REDUCED] Base"))
   dom_title() |> should.equal("[REDUCED] Base")

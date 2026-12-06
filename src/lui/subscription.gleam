@@ -22,7 +22,7 @@ pub type Dep {
 ///
 /// The `resolve` function is stored separately from `start`/`attach` so `map`
 /// composes without stale closures when a subscription stays alive across re-renders.
-pub type Subscription(msg) {
+pub opaque type Subscription(msg) {
   None
   Batch(List(Subscription(msg)))
   Sub(
@@ -182,5 +182,54 @@ pub fn as_noop(sub: Subscription(a)) -> Subscription(b) {
         attach: attach,
         resolve: fn(_) { OptNone },
       )
+  }
+}
+
+@internal
+pub fn entry_full_key(s: Subscription(msg)) -> Option(String) {
+  case s {
+    Sub(key, deps_key, _, _) -> Some(full_key(key, deps_key))
+    DirectSub(key, deps_key, _, _, _) -> Some(full_key(key, deps_key))
+    _ -> OptNone
+  }
+}
+
+@internal
+pub fn is_direct(s: Subscription(msg)) -> Bool {
+  case s {
+    DirectSub(_, _, _, _, _) -> True
+    _ -> False
+  }
+}
+
+@internal
+pub fn dispatch_update(
+  spec: Subscription(msg),
+  on_sub: fn(fn(Erased) -> Option(msg)) -> Nil,
+  on_direct: fn(Erased, fn(Erased) -> Option(msg)) -> Nil,
+) -> Nil {
+  case spec {
+    Sub(_, _, _, resolve) -> on_sub(resolve)
+    DirectSub(_, _, next_state, _, resolve) -> on_direct(next_state, resolve)
+    _ -> Nil
+  }
+}
+
+@internal
+pub fn dispatch_start(
+  spec: Subscription(msg),
+  on_sub: fn(fn(fn(Erased) -> Nil) -> Unsubscribe, fn(Erased) -> Option(msg)) ->
+    Nil,
+  on_direct: fn(
+    Erased,
+    fn(fn() -> Erased, fn(Erased) -> Nil) -> Unsubscribe,
+    fn(Erased) -> Option(msg),
+  ) -> Nil,
+) -> Nil {
+  case spec {
+    Sub(_, _, start, resolve) -> on_sub(start, resolve)
+    DirectSub(_, _, initial_state, attach, resolve) ->
+      on_direct(initial_state, attach, resolve)
+    _ -> Nil
   }
 }

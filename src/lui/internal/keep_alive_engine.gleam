@@ -1,78 +1,29 @@
 import gleam/option.{type Option, None, Some}
-import lui/internal/ffi.{type Erased, type MutMap, type Ref, type Vec}
+import lui/internal/ffi.{type Erased, type Ref, type Vec}
+import lui/internal/instance.{type Instance}
 import lui/internal/mount_engine.{type ActiveMount}
 
-const f_has_head = 2
+pub type KaPolicy {
+  KaAlways
+  KaWhenKey(predicate: fn(String) -> Bool)
+  KaWhenChild(
+    component_name: String,
+    child_key: String,
+    predicate: fn(Erased, Erased) -> Bool,
+  )
+}
 
-const f_disposed = 32
-
-const f_parked = 64
-
-const f_deferred = 128
-
-const f_parked_self = 1024
-
-const f_failed = 8192
-
-@external(javascript, "../../lui_ffi.mjs", "inst_parent")
-fn inst_parent(inst: inst) -> Option(inst)
-
-@external(javascript, "../../lui_ffi.mjs", "inst_path")
-fn inst_path(inst: inst) -> String
-
-@external(javascript, "../../lui_ffi.mjs", "inst_model")
-fn inst_model(inst: inst) -> Erased
-
-@external(javascript, "../../lui_ffi.mjs", "inst_props")
-fn inst_props(inst: inst) -> Erased
-
-@external(javascript, "../../lui_ffi.mjs", "inst_flag")
-fn inst_flag(inst: inst, mask: Int) -> Bool
-
-@external(javascript, "../../lui_ffi.mjs", "inst_set_flag")
-fn inst_set_flag(inst: inst, mask: Int, v: Bool) -> Nil
-
-@external(javascript, "../../lui_ffi.mjs", "inst_adjust_head_subtree")
-fn inst_adjust_head_subtree(inst: inst, delta: Int) -> Nil
-
-@external(javascript, "../../lui_ffi.mjs", "inst_set_parent_dom")
-fn inst_set_parent_dom(inst: inst, v: host_node) -> Nil
-
-@external(javascript, "../../lui_ffi.mjs", "inst_bind_vec")
-fn inst_bind_vec(inst: inst, vec_opt: Option(a), up_opt: Option(b)) -> Nil
-
-@external(javascript, "../../lui_ffi.mjs", "inst_extra_opt")
-fn inst_extra_opt(inst: inst, field: String) -> Option(a)
-
-@external(javascript, "../../lui_ffi.mjs", "inst_set_extra_opt")
-fn inst_set_extra_opt(inst: inst, field: String, v: Option(a)) -> Nil
-
-@external(javascript, "../../lui_ffi.mjs", "inst_has_coll")
-fn inst_has_coll(inst: inst, field: String) -> Bool
-
-@external(javascript, "../../lui_ffi.mjs", "inst_map_or_new")
-fn inst_map_or_new(inst: inst, field: String) -> MutMap(String, a)
-
-@external(javascript, "../../lui_ffi.mjs", "inst_map_get")
-fn inst_map_get(inst: inst, field: String, key: String) -> Option(a)
-
-@external(javascript, "../../lui_ffi.mjs", "inst_map_delete")
-fn inst_map_delete(inst: inst, field: String, key: String) -> Nil
-
-@external(javascript, "../../lui_ffi.mjs", "inst_coll_values_vec")
-fn inst_coll_values_vec(inst: inst, field: String) -> Vec(a)
-
-pub type KeptEntry(inst, host_node, mnode) {
+pub type KeptEntry(host_node, mnode) {
   KeptEntry(
     key: String,
     policy: Erased,
     mounted: mnode,
     park_dom: host_node,
-    owner: inst,
+    owner: Instance(host_node),
   )
 }
 
-pub type KaNodeKind(inst, host_node, mnode) {
+pub type KaNodeKind(host_node, mnode) {
   KaLeaf
   KaElement(
     active_mounts: Option(Vec(ActiveMount(host_node))),
@@ -80,7 +31,7 @@ pub type KaNodeKind(inst, host_node, mnode) {
     live: Int,
   )
   KaFragment(children: Vec(mnode))
-  KaInst(inst: inst, mounted: mnode)
+  KaInst(inst: Instance(host_node), mounted: mnode)
   KaInner(inner: mnode)
   KaOutlet(
     inner: mnode,
@@ -89,25 +40,24 @@ pub type KaNodeKind(inst, host_node, mnode) {
   )
 }
 
-pub type KaEnv(inst, host_node, mnode) {
+pub type KaEnv(host_node, mnode) {
   KaEnv(
     runs_mounts: Bool,
     log_enabled: Bool,
     has_head_count: Ref(Int),
     head_dirty: Ref(Bool),
-    classify: fn(mnode) -> KaNodeKind(inst, host_node, mnode),
+    classify: fn(mnode) -> KaNodeKind(host_node, mnode),
     create_container: fn() -> host_node,
     move_mounted: fn(mnode, host_node, Option(host_node)) -> Nil,
     release_node: fn(mnode, Bool) -> Bool,
     restart_mounts: fn(Vec(ActiveMount(host_node))) -> Nil,
+    on_unpark_instance: fn(Instance(host_node)) -> Nil,
     log_kept: fn(String, String) -> Nil,
   )
 }
 
-/// Register the KeepAlive engine (called lazily by `view.keep_alive` and `component.keep_alive_when`).
-pub fn register(
-  policy_pred: fn(Erased) -> Option(fn(String, Erased, Erased) -> Bool),
-) -> Nil {
+/// Register the KeepAlive engine (called lazily by `view.keep_alive*` and `component.keep_alive_child*`).
+pub fn register(policy_decode: fn(Erased) -> KaPolicy) -> Nil {
   ffi.register_ka_engine(
     ffi.unsafe_coerce(
       fn(env, owner, key, parent_dom, anchor, patch_fn, mount_fresh) {
@@ -125,7 +75,7 @@ pub fn register(
     ffi.unsafe_coerce(fn(env, owner, key, policy, inner, disposing) {
       park_or_dispose_impl(
         env,
-        policy_pred,
+        policy_decode,
         owner,
         key,
         policy,
@@ -134,33 +84,33 @@ pub fn register(
       )
     }),
     ffi.unsafe_coerce(fn(env, owner) {
-      sweep_owner_impl(env, policy_pred, owner)
+      sweep_owner_impl(env, policy_decode, owner)
     }),
     ffi.unsafe_coerce(fn(env, batch) {
-      evict_parked_impl(env, policy_pred, batch)
+      evict_parked_impl(env, policy_decode, batch)
     }),
   )
 }
 
 fn restore_or_mount_impl(
-  env: KaEnv(inst, host_node, mnode),
-  owner: inst,
+  env: KaEnv(host_node, mnode),
+  owner: Instance(host_node),
   key: String,
   parent_dom: host_node,
   anchor: Option(host_node),
   patch_fn: fn(mnode) -> mnode,
   mount_fresh: fn() -> mnode,
 ) -> mnode {
-  let kept_opt: Option(KeptEntry(inst, host_node, mnode)) =
-    inst_map_get(owner, "keptChildren", key)
+  let kept_opt: Option(KeptEntry(host_node, mnode)) =
+    instance.get_kept_child(owner, key)
   case kept_opt {
     Some(kept) -> {
-      inst_map_delete(owner, "keptChildren", key)
+      instance.delete_kept_child(owner, key)
       set_kept_backlink(env, kept.mounted, None)
       unpark_mounted_roots(env, kept.mounted)
       env.move_mounted(kept.mounted, parent_dom, anchor)
       rebind_parent_dom(env, kept.mounted, parent_dom, False)
-      case env.runs_mounts && !inst_flag(owner, f_parked) {
+      case env.runs_mounts && !instance.is_parked(owner) {
         True -> reattach_mounts(env, kept.mounted)
         False -> Nil
       }
@@ -171,22 +121,22 @@ fn restore_or_mount_impl(
 }
 
 fn park_or_dispose_impl(
-  env: KaEnv(inst, host_node, mnode),
-  policy_pred: fn(Erased) -> Option(fn(String, Erased, Erased) -> Bool),
-  owner: inst,
+  env: KaEnv(host_node, mnode),
+  policy_decode: fn(Erased) -> KaPolicy,
+  owner: Instance(host_node),
   key: String,
   policy: Erased,
   inner: mnode,
   disposing: Bool,
 ) -> Bool {
-  let should_park = case disposing || inst_flag(owner, f_disposed) {
+  let should_park = case disposing || instance.is_disposed(owner) {
     True -> False
-    False -> should_keep_mounted(env, policy_pred, policy, key, inner)
+    False -> should_keep_mounted(env, policy_decode, policy, key, inner)
   }
   case should_park {
     True -> {
       let park_dom = env.create_container()
-      case !inst_flag(owner, f_parked) {
+      case !instance.is_parked(owner) {
         True -> detach_mounts(env, inner)
         False -> Nil
       }
@@ -201,8 +151,8 @@ fn park_or_dispose_impl(
           park_dom: park_dom,
           owner: owner,
         )
-      let prev_opt: Option(KeptEntry(inst, host_node, mnode)) =
-        inst_map_get(owner, "keptChildren", key)
+      let prev_opt: Option(KeptEntry(host_node, mnode)) =
+        instance.get_kept_child(owner, key)
       let _ = case prev_opt {
         Some(prev) -> {
           let _ = env.release_node(prev.mounted, True)
@@ -210,10 +160,10 @@ fn park_or_dispose_impl(
         }
         None -> Nil
       }
-      ffi.map_set(inst_map_or_new(owner, "keptChildren"), key, entry)
+      ffi.map_set(instance.kept_children_map(owner), key, entry)
       set_kept_backlink(env, inner, Some(entry))
       case env.log_enabled {
-        True -> env.log_kept(inst_path(owner), key)
+        True -> env.log_kept(instance.path(owner), key)
         False -> Nil
       }
       True
@@ -226,14 +176,14 @@ fn park_or_dispose_impl(
 }
 
 fn sweep_owner_impl(
-  env: KaEnv(inst, host_node, mnode),
-  policy_pred: fn(Erased) -> Option(fn(String, Erased, Erased) -> Bool),
-  owner: inst,
+  env: KaEnv(host_node, mnode),
+  policy_decode: fn(Erased) -> KaPolicy,
+  owner: Instance(host_node),
 ) -> Nil {
-  let entries = inst_coll_values_vec(owner, "keptChildren")
+  let entries = instance.kept_children_vec(owner)
   sweep_entries_loop(
     env,
-    policy_pred,
+    policy_decode,
     owner,
     entries,
     0,
@@ -242,10 +192,10 @@ fn sweep_owner_impl(
 }
 
 fn sweep_entries_loop(
-  env: KaEnv(inst, host_node, mnode),
-  policy_pred: fn(Erased) -> Option(fn(String, Erased, Erased) -> Bool),
-  owner: inst,
-  entries: Vec(KeptEntry(inst, host_node, mnode)),
+  env: KaEnv(host_node, mnode),
+  policy_decode: fn(Erased) -> KaPolicy,
+  owner: Instance(host_node),
+  entries: Vec(KeptEntry(host_node, mnode)),
   idx: Int,
   len: Int,
 ) -> Nil {
@@ -253,13 +203,13 @@ fn sweep_entries_loop(
     True -> Nil
     False -> {
       let entry = ffi.vec_get(entries, idx)
-      case policy_pred(entry.policy) {
-        None -> Nil
-        Some(_) ->
+      case policy_decode(entry.policy) {
+        KaAlways -> Nil
+        KaWhenKey(_) | KaWhenChild(_, _, _) ->
           case
             should_keep_mounted(
               env,
-              policy_pred,
+              policy_decode,
               entry.policy,
               entry.key,
               entry.mounted,
@@ -267,30 +217,30 @@ fn sweep_entries_loop(
           {
             True -> Nil
             False -> {
-              inst_map_delete(owner, "keptChildren", entry.key)
+              instance.delete_kept_child(owner, entry.key)
               set_kept_backlink(env, entry.mounted, None)
               let _ = env.release_node(entry.mounted, True)
               Nil
             }
           }
       }
-      sweep_entries_loop(env, policy_pred, owner, entries, idx + 1, len)
+      sweep_entries_loop(env, policy_decode, owner, entries, idx + 1, len)
     }
   }
 }
 
 fn evict_parked_impl(
-  env: KaEnv(inst, host_node, mnode),
-  policy_pred: fn(Erased) -> Option(fn(String, Erased, Erased) -> Bool),
-  batch: Vec(inst),
+  env: KaEnv(host_node, mnode),
+  policy_decode: fn(Erased) -> KaPolicy,
+  batch: Vec(Instance(host_node)),
 ) -> Nil {
-  evict_parked_loop(env, policy_pred, batch, 0, ffi.vec_length(batch))
+  evict_parked_loop(env, policy_decode, batch, 0, ffi.vec_length(batch))
 }
 
 fn evict_parked_loop(
-  env: KaEnv(inst, host_node, mnode),
-  policy_pred: fn(Erased) -> Option(fn(String, Erased, Erased) -> Bool),
-  batch: Vec(inst),
+  env: KaEnv(host_node, mnode),
+  policy_decode: fn(Erased) -> KaPolicy,
+  batch: Vec(Instance(host_node)),
   idx: Int,
   len: Int,
 ) -> Nil {
@@ -298,18 +248,18 @@ fn evict_parked_loop(
     True -> Nil
     False -> {
       let inst = ffi.vec_get(batch, idx)
-      case inst_flag(inst, f_parked_self) && !inst_flag(inst, f_disposed) {
+      case instance.is_parked_self(inst) && !instance.is_disposed(inst) {
         False -> Nil
         True -> {
-          let entry_opt: Option(KeptEntry(inst, host_node, mnode)) =
-            inst_extra_opt(inst, "keptBacklink")
+          let entry_opt: Option(KeptEntry(host_node, mnode)) =
+            instance.kept_backlink(inst)
           case entry_opt {
             None -> Nil
             Some(entry) ->
               case
                 should_keep_mounted(
                   env,
-                  policy_pred,
+                  policy_decode,
                   entry.policy,
                   entry.key,
                   entry.mounted,
@@ -317,8 +267,8 @@ fn evict_parked_loop(
               {
                 True -> Nil
                 False -> {
-                  inst_map_delete(entry.owner, "keptChildren", entry.key)
-                  inst_set_extra_opt(inst, "keptBacklink", None)
+                  instance.delete_kept_child(entry.owner, entry.key)
+                  instance.set_kept_backlink(inst, None)
                   let _ = env.release_node(entry.mounted, True)
                   Nil
                 }
@@ -326,53 +276,53 @@ fn evict_parked_loop(
           }
         }
       }
-      evict_parked_loop(env, policy_pred, batch, idx + 1, len)
+      evict_parked_loop(env, policy_decode, batch, idx + 1, len)
     }
   }
 }
 
 fn should_keep_mounted(
-  env: KaEnv(inst, host_node, mnode),
-  policy_pred: fn(Erased) -> Option(fn(String, Erased, Erased) -> Bool),
+  env: KaEnv(host_node, mnode),
+  policy_decode: fn(Erased) -> KaPolicy,
   policy: Erased,
   key: String,
   node: mnode,
 ) -> Bool {
-  case policy_pred(policy) {
-    None -> True
-    Some(pred) ->
-      case find_primary_instance(env, node) {
-        None ->
+  case policy_decode(policy) {
+    KaAlways -> True
+    KaWhenKey(pred) ->
+      case ffi.try_call1(pred, key) {
+        Ok(keep) -> keep
+        Error(_) -> False
+      }
+    KaWhenChild(expected_name, expected_key, pred) ->
+      case env.classify(node) {
+        KaInst(inst, _) ->
           case
-            ffi.try_call3(
-              pred,
-              key,
-              ffi.unsafe_coerce(Nil),
-              ffi.unsafe_coerce(Nil),
-            )
+            instance.is_disposed_or_failed(inst)
+            || instance.is_placeholder(inst)
+            || instance.is_deferred(inst)
+            || instance.name(inst) != expected_name
+            || instance.key(inst) != expected_key
           {
-            Ok(keep) -> keep
-            Error(_) -> False
-          }
-        Some(inst) ->
-          case inst_flag(inst, f_disposed) || inst_flag(inst, f_failed) {
             True -> False
             False ->
               case
-                ffi.try_call3(pred, key, inst_model(inst), inst_props(inst))
+                ffi.try_call2(pred, instance.model(inst), instance.props(inst))
               {
                 Ok(keep) -> keep
                 Error(_) -> False
               }
           }
+        _ -> False
       }
   }
 }
 
 fn find_primary_instance(
-  env: KaEnv(inst, host_node, mnode),
+  env: KaEnv(host_node, mnode),
   node: mnode,
-) -> Option(inst) {
+) -> Option(Instance(host_node)) {
   case env.classify(node) {
     KaInst(inst, _) -> Some(inst)
     KaElement(_, children, _) ->
@@ -386,11 +336,11 @@ fn find_primary_instance(
 }
 
 fn find_primary_in_vec(
-  env: KaEnv(inst, host_node, mnode),
+  env: KaEnv(host_node, mnode),
   vec: Vec(mnode),
   idx: Int,
   len: Int,
-) -> Option(inst) {
+) -> Option(Instance(host_node)) {
   case idx >= len {
     True -> None
     False ->
@@ -402,38 +352,42 @@ fn find_primary_in_vec(
 }
 
 fn set_kept_backlink(
-  env: KaEnv(inst, host_node, mnode),
+  env: KaEnv(host_node, mnode),
   node: mnode,
-  entry: Option(KeptEntry(inst, host_node, mnode)),
+  entry: Option(KeptEntry(host_node, mnode)),
 ) -> Nil {
   case find_primary_instance(env, node) {
-    Some(inst) -> inst_set_extra_opt(inst, "keptBacklink", entry)
+    Some(inst) -> instance.set_kept_backlink(inst, entry)
     None -> Nil
   }
 }
 
-fn parent_is_parked(inst: inst) -> Bool {
-  case inst_parent(inst) {
-    Some(parent) -> inst_flag(parent, f_parked)
+fn parent_is_parked(inst: Instance(host_node)) -> Bool {
+  case instance.parent(inst) {
+    Some(parent) -> instance.is_parked(parent)
     None -> False
   }
 }
 
 fn update_effective_parked(
-  env: KaEnv(inst, host_node, mnode),
-  inst: inst,
+  env: KaEnv(host_node, mnode),
+  inst: Instance(host_node),
   ancestor_parked: Bool,
 ) -> Nil {
-  let next_parked = inst_flag(inst, f_parked_self) || ancestor_parked
-  let prev_parked = inst_flag(inst, f_parked)
+  let next_parked = instance.is_parked_self(inst) || ancestor_parked
+  let prev_parked = instance.is_parked(inst)
   case prev_parked == next_parked {
     True -> Nil
     False -> {
-      inst_set_flag(inst, f_parked, next_parked)
+      instance.set_parked(inst, next_parked)
+      case next_parked {
+        True -> ffi.call_observer_park(inst)
+        False -> env.on_unpark_instance(inst)
+      }
       case
-        inst_flag(inst, f_has_head)
-        && !inst_flag(inst, f_deferred)
-        && !inst_flag(inst, f_disposed)
+        instance.has_head(inst)
+        && !instance.is_deferred(inst)
+        && !instance.is_disposed(inst)
       {
         True -> {
           let delta = case next_parked {
@@ -445,13 +399,13 @@ fn update_effective_parked(
             ffi.get_ref(env.has_head_count) + delta,
           )
           ffi.set_ref(env.head_dirty, True)
-          inst_adjust_head_subtree(inst, delta)
+          instance.adjust_head_subtree(inst, delta)
         }
         False -> Nil
       }
-      case inst_has_coll(inst, "children") {
+      case instance.has_children(inst) {
         True -> {
-          let children_vec = inst_coll_values_vec(inst, "children")
+          let children_vec = instance.children_vec(inst)
           update_children_parked(
             env,
             children_vec,
@@ -467,8 +421,8 @@ fn update_effective_parked(
 }
 
 fn update_children_parked(
-  env: KaEnv(inst, host_node, mnode),
-  vec: Vec(inst),
+  env: KaEnv(host_node, mnode),
+  vec: Vec(Instance(host_node)),
   idx: Int,
   len: Int,
   ancestor_parked: Bool,
@@ -483,10 +437,10 @@ fn update_children_parked(
 }
 
 fn walk_ka(
-  env: KaEnv(inst, host_node, mnode),
+  env: KaEnv(host_node, mnode),
   node: mnode,
   on_mounts: fn(Vec(ActiveMount(host_node))) -> Nil,
-  on_inst: fn(inst) -> Nil,
+  on_inst: fn(Instance(host_node)) -> Nil,
   descend_inst: Bool,
 ) -> Nil {
   case env.classify(node) {
@@ -522,7 +476,7 @@ fn walk_ka(
       )
     KaInst(inst, mounted) -> {
       on_inst(inst)
-      case descend_inst && !inst_flag(inst, f_parked) {
+      case descend_inst && !instance.is_parked(inst) {
         True -> walk_ka(env, mounted, on_mounts, on_inst, descend_inst)
         False -> Nil
       }
@@ -533,12 +487,12 @@ fn walk_ka(
 }
 
 fn walk_ka_vec(
-  env: KaEnv(inst, host_node, mnode),
+  env: KaEnv(host_node, mnode),
   vec: Vec(mnode),
   idx: Int,
   len: Int,
   on_mounts: fn(Vec(ActiveMount(host_node))) -> Nil,
-  on_inst: fn(inst) -> Nil,
+  on_inst: fn(Instance(host_node)) -> Nil,
   descend_inst: Bool,
 ) -> Nil {
   case idx >= len {
@@ -550,37 +504,34 @@ fn walk_ka_vec(
   }
 }
 
-fn detach_mounts(env: KaEnv(inst, host_node, mnode), node: mnode) -> Nil {
+fn detach_mounts(env: KaEnv(host_node, mnode), node: mnode) -> Nil {
   walk_ka(env, node, ffi.call_mount_stop_all, fn(_) { Nil }, True)
 }
 
-fn reattach_mounts(env: KaEnv(inst, host_node, mnode), node: mnode) -> Nil {
+fn reattach_mounts(env: KaEnv(host_node, mnode), node: mnode) -> Nil {
   walk_ka(env, node, env.restart_mounts, fn(_) { Nil }, True)
 }
 
-fn park_mounted_roots(env: KaEnv(inst, host_node, mnode), node: mnode) -> Nil {
+fn park_mounted_roots(env: KaEnv(host_node, mnode), node: mnode) -> Nil {
   walk_ka(
     env,
     node,
     fn(_) { Nil },
     fn(inst) {
-      inst_set_flag(inst, f_parked_self, True)
+      instance.set_parked_self(inst, True)
       update_effective_parked(env, inst, parent_is_parked(inst))
     },
     False,
   )
 }
 
-fn unpark_mounted_roots(
-  env: KaEnv(inst, host_node, mnode),
-  node: mnode,
-) -> Nil {
+fn unpark_mounted_roots(env: KaEnv(host_node, mnode), node: mnode) -> Nil {
   walk_ka(
     env,
     node,
     fn(_) { Nil },
     fn(inst) {
-      inst_set_flag(inst, f_parked_self, False)
+      instance.set_parked_self(inst, False)
       update_effective_parked(env, inst, parent_is_parked(inst))
     },
     False,
@@ -588,7 +539,7 @@ fn unpark_mounted_roots(
 }
 
 fn rebind_parent_dom(
-  env: KaEnv(inst, host_node, mnode),
+  env: KaEnv(host_node, mnode),
   node: mnode,
   new_dom: host_node,
   clear_parent_vec: Bool,
@@ -596,9 +547,9 @@ fn rebind_parent_dom(
   case env.classify(node) {
     KaLeaf | KaElement(_, _, _) -> Nil
     KaInst(inst, mounted) -> {
-      inst_set_parent_dom(inst, new_dom)
+      instance.set_parent_dom(inst, new_dom)
       case clear_parent_vec {
-        True -> inst_bind_vec(inst, None, None)
+        True -> instance.bind_vec(inst, None, None)
         False -> Nil
       }
       rebind_parent_dom(env, mounted, new_dom, False)
@@ -625,7 +576,7 @@ fn rebind_parent_dom(
 }
 
 fn rebind_frag_dom(
-  env: KaEnv(inst, host_node, mnode),
+  env: KaEnv(host_node, mnode),
   vec: Vec(mnode),
   idx: Int,
   len: Int,
