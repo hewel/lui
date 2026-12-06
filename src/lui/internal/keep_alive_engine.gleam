@@ -7,6 +7,7 @@ pub type KaPolicy {
   KaAlways
   KaWhenKey(predicate: fn(String) -> Bool)
   KaWhenChild(
+    def_id: Int,
     component_name: String,
     child_key: String,
     predicate: fn(Erased, Erased) -> Bool,
@@ -205,7 +206,7 @@ fn sweep_entries_loop(
       let entry = ffi.vec_get(entries, idx)
       case policy_decode(entry.policy) {
         KaAlways -> Nil
-        KaWhenKey(_) | KaWhenChild(_, _, _) ->
+        KaWhenKey(_) | KaWhenChild(_, _, _, _) ->
           case
             should_keep_mounted(
               env,
@@ -295,23 +296,26 @@ fn should_keep_mounted(
         Ok(keep) -> keep
         Error(_) -> False
       }
-    KaWhenChild(expected_name, expected_key, pred) ->
+    KaWhenChild(expected_def_id, expected_name, expected_key, pred) ->
       case env.classify(node) {
         KaInst(inst, _) ->
           case
             instance.is_disposed_or_failed(inst)
             || instance.is_placeholder(inst)
             || instance.is_deferred(inst)
+            || instance.def_id(inst) != expected_def_id
             || instance.name(inst) != expected_name
             || instance.key(inst) != expected_key
           {
             True -> False
             False ->
-              case
-                ffi.try_call2(pred, instance.model(inst), instance.props(inst))
-              {
-                Ok(keep) -> keep
-                Error(_) -> False
+              case instance.model_opt(inst) {
+                None -> False
+                Some(model) ->
+                  case ffi.try_call2(pred, model, instance.props(inst)) {
+                    Ok(keep) -> keep
+                    Error(_) -> False
+                  }
               }
           }
         _ -> False

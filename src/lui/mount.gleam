@@ -21,14 +21,33 @@ type MountRunner {
   )
 }
 
+/// Typed identity key for an element mount whose emitted raw message type stays
+/// fixed across renders (enabling stale-closure-free `map` without mount restarts).
+pub opaque type MountKey(raw) {
+  MountKey(id: Int, name: String)
+}
+
+@internal
+pub type MountFamily {
+  UnmappedMount
+  KeyedMount(Int)
+  EphemeralMount(Int)
+}
+
+/// Allocate a fresh typed `MountKey(raw)` with a human-readable `name`.
+pub fn mount_key(name: String) -> MountKey(raw) {
+  MountKey(id: ffi.next_uid(), name: name)
+}
+
 /// Keyed host-node mount lifecycle attached to an element.
 ///
 /// `resolve` is kept separate from `runner` so `map` never introduces stale closures
-/// when a mount persists across re-renders.
+/// when a mount persists across re-renders under the same typed `MountKey`.
 pub opaque type Mount(msg) {
   Mount(
     name: String,
     args_key: String,
+    family: MountFamily,
     before_commit: Bool,
     runner: MountRunner,
     resolve: fn(Erased) -> Option(msg),
@@ -38,6 +57,9 @@ pub opaque type Mount(msg) {
 
 /// Create a keyed mount that runs `run(host_node, dispatch)` after DOM commit.
 /// Re-runs if `args_key` changes; stays alive if both `name` and `args_key` match.
+///
+/// Use `make_keyed` with a persistent `MountKey` when piping into `map` so
+/// message mappers update in place without restarting the mount.
 pub fn make(
   name: String,
   args_key: String,
@@ -46,6 +68,27 @@ pub fn make(
   Mount(
     name: name,
     args_key: args_key,
+    family: UnmappedMount,
+    before_commit: False,
+    runner: SimpleMount(fn(node, emit_erased) {
+      run(node, fn(m) { emit_erased(ffi.unsafe_coerce(m)) })
+    }),
+    resolve: fn(raw) { Some(ffi.unsafe_coerce(raw)) },
+    paint: None,
+  )
+}
+
+/// Create a typed-key mount that stays alive across `map` closure updates while
+/// `args_key` stays unchanged.
+pub fn make_keyed(
+  key: MountKey(msg),
+  args_key: String,
+  run: fn(HostNode, fn(msg) -> Nil) -> Cleanup,
+) -> Mount(msg) {
+  Mount(
+    name: key.name,
+    args_key: args_key,
+    family: KeyedMount(key.id),
     before_commit: False,
     runner: SimpleMount(fn(node, emit_erased) {
       run(node, fn(m) { emit_erased(ffi.unsafe_coerce(m)) })
@@ -65,6 +108,27 @@ pub fn make_live(
   Mount(
     name: name,
     args_key: args_key,
+    family: UnmappedMount,
+    before_commit: False,
+    runner: LiveMount(fn(node, emit_erased) {
+      start(node, fn(m) { emit_erased(ffi.unsafe_coerce(m)) })
+    }),
+    resolve: fn(raw) { Some(ffi.unsafe_coerce(raw)) },
+    paint: None,
+  )
+}
+
+/// Create a typed-key live mount that keeps its underlying resource alive across
+/// both `args_key` and `map` closure updates.
+pub fn make_live_keyed(
+  key: MountKey(msg),
+  args_key: String,
+  start: fn(HostNode, fn(msg) -> Nil) -> #(fn(String) -> Nil, Cleanup),
+) -> Mount(msg) {
+  Mount(
+    name: key.name,
+    args_key: args_key,
+    family: KeyedMount(key.id),
     before_commit: False,
     runner: LiveMount(fn(node, emit_erased) {
       start(node, fn(m) { emit_erased(ffi.unsafe_coerce(m)) })
@@ -86,11 +150,22 @@ pub fn with_paint(m: Mount(msg), paint: fn(HostNode) -> Nil) -> Mount(msg) {
   Mount(..m, paint: Some(paint))
 }
 
-/// Transform messages emitted by this mount without restarting it on re-render.
+fn mapped_family(family: MountFamily) -> MountFamily {
+  case family {
+    UnmappedMount -> EphemeralMount(ffi.next_uid())
+    KeyedMount(id) -> KeyedMount(id)
+    EphemeralMount(id) -> EphemeralMount(id)
+  }
+}
+
+/// Transform messages emitted by this mount.
+/// Mounts created with `make_keyed` / `make_live_keyed` update their mapper in place
+/// without restarting; unkeyed mounts restart safely on re-render.
 pub fn map(m: Mount(a), f: fn(a) -> b) -> Mount(b) {
   Mount(
     name: m.name,
     args_key: m.args_key,
+    family: mapped_family(m.family),
     before_commit: m.before_commit,
     runner: m.runner,
     resolve: fn(raw) { option.map(m.resolve(raw), f) },
@@ -103,6 +178,7 @@ pub fn as_noop(m: Mount(a)) -> Mount(b) {
   Mount(
     name: m.name,
     args_key: m.args_key,
+    family: mapped_family(m.family),
     before_commit: m.before_commit,
     runner: m.runner,
     resolve: fn(_) { None },
@@ -118,6 +194,11 @@ pub fn mount_name(m: Mount(msg)) -> String {
 @internal
 pub fn mount_args_key(m: Mount(msg)) -> String {
   m.args_key
+}
+
+@internal
+pub fn mount_family(m: Mount(msg)) -> MountFamily {
+  m.family
 }
 
 @internal

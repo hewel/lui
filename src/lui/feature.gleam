@@ -170,13 +170,15 @@ pub fn reads_features(
 /// Reusable scope-provider component that shares its `FeatureRegistry` props and
 /// renders its `"default"` slot.
 pub fn provider() -> Component(FeatureRegistry, Nil, Nil, Nil) {
-  component.logic(
-    name: "FeatureProvider",
-    init: fn(_) { step.stay(Nil) },
-    update: fn(_, _, _) { step.stay(Nil) },
-  )
-  |> component.with_shares_readonly(shared_key(), fn(_, registry) { registry })
-  |> component.with_view(fn(_, _, _) { view.slot("default") })
+  ffi.feature_provider_once(fn() {
+    component.logic(
+      name: "FeatureProvider",
+      init: fn(_) { step.stay(Nil) },
+      update: fn(_, _, _) { step.stay(Nil) },
+    )
+    |> component.with_shares_readonly(shared_key(), fn(_, registry) { registry })
+    |> component.with_view(fn(_, _, _) { view.slot("default") })
+  })
 }
 
 // --- Rendering Features ---

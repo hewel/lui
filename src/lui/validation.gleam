@@ -3,6 +3,7 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import lui/internal/ffi
 
 /// Four-state form field validation lifecycle ported from `@effect/ui`'s `Validation.ts`.
 pub type FieldState(a, e) {
@@ -465,25 +466,39 @@ pub fn max_items(max: Int, message: e) -> Validator(List(a), List(a), e) {
   predicate(fn(xs) { list.length(xs) <= max }, message)
 }
 
-/// Parse a string as a base-10 integer.
+/// Parse a string as a safe base-10 integer (rejecting integers outside JS safe range).
 pub fn parse_int(message: e) -> Validator(String, Int, e) {
   fn(input) {
     case int.parse(string.trim(input)) {
-      Ok(n) -> Ok(n)
+      Ok(n) ->
+        case ffi.is_safe_int(n) {
+          True -> Ok(n)
+          False -> Error([message])
+        }
       Error(Nil) -> Error([message])
     }
   }
 }
 
-/// Parse a string as a floating-point number (accepting integer literals as well).
+/// Parse a string as a finite floating-point number (accepting integer literals as well).
 pub fn parse_float(message: e) -> Validator(String, Float, e) {
   fn(input) {
     let trimmed = string.trim(input)
     case float.parse(trimmed) {
-      Ok(f) -> Ok(f)
+      Ok(f) ->
+        case ffi.is_finite_float(f) {
+          True -> Ok(f)
+          False -> Error([message])
+        }
       Error(Nil) ->
         case int.parse(trimmed) {
-          Ok(n) -> Ok(int.to_float(n))
+          Ok(n) -> {
+            let f = int.to_float(n)
+            case ffi.is_finite_float(f) {
+              True -> Ok(f)
+              False -> Error([message])
+            }
+          }
           Error(Nil) -> Error([message])
         }
     }

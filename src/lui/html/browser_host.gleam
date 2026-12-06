@@ -167,6 +167,13 @@ fn ffi_dispose(state: HostState) -> Nil
 @external(javascript, "../../lui_dom_ffi.mjs", "query_selector")
 pub fn query_selector(selector: String) -> Option(DomNode)
 
+@external(javascript, "../../lui_dom_ffi.mjs", "try_query_selector")
+@internal
+pub fn try_query_selector(selector: String) -> Result(Option(DomNode), String)
+
+@external(javascript, "../../lui_dom_ffi.mjs", "try_to_dom_node")
+fn ffi_try_to_dom_node(node: HostNode) -> Result(DomNode, String)
+
 @external(javascript, "../../lui_dom_ffi.mjs", "get_element_by_id")
 pub fn get_element_by_id(id: String) -> Option(DomNode)
 
@@ -337,15 +344,17 @@ pub fn mount_selector_with(
   selector: String,
   opts: MountOptions,
 ) -> Result(MountedRoot(msg), String) {
-  case query_selector(selector) {
-    Some(container) -> Ok(mount_with(comp, props, container, opts))
-    None -> Error("Element not found for selector: " <> selector)
+  case try_query_selector(selector) {
+    Ok(Some(container)) -> Ok(mount_with(comp, props, container, opts))
+    Ok(None) -> Error("Element not found for selector: " <> selector)
+    Error(err) -> Error(err)
   }
 }
 
-/// Convert an opaque `mount.HostNode` received inside a `Mount` callback to `DomNode`.
-pub fn to_dom_node(node: HostNode) -> DomNode {
-  ffi.unsafe_coerce(node)
+/// Safely convert an opaque `mount.HostNode` received inside a `Mount` callback to `DomNode`,
+/// returning `Error` if the node did not originate from a DOM host.
+pub fn to_dom_node(node: HostNode) -> Result(DomNode, String) {
+  ffi_try_to_dom_node(node)
 }
 
 /// Convert a `DomNode` to an opaque `mount.HostNode`.

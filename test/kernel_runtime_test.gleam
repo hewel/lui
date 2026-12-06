@@ -11,7 +11,6 @@ import lui/component
 import lui/head.{HtmlClass, Lang, Meta, Title, TitleTemplate}
 import lui/html
 import lui/internal/ffi.{type Ref}
-import lui/internal/runtime
 import lui/mount
 import lui/renderer
 import lui/subscription
@@ -392,7 +391,8 @@ pub fn html_lazy_skips_when_arg_equal_and_reinvokes_when_changed_test() {
   // Events inside memoized subtree still dispatch cleanly without re-invoking thunk
   let assert Ok(True) = play.click_by_id(p, "lazy-btn")
   ffi.get_ref(invocations) |> should.equal(1)
-  play.model(p).clicked |> should.equal(1)
+  let assert Ok(m_lazy) = play.model(p)
+  m_lazy.clicked |> should.equal(1)
 
   // Freshly allocated structurally equal arg must NOT re-invoke lazy thunk
   play.send(p, SetLazyArg(LazyArg(string.concat(["al", "pha"]), 1)))
@@ -718,18 +718,14 @@ pub fn child_on_emit_bubbles_to_parent_in_same_flush_and_avoids_stale_closures_t
     )
 
   // Mount with deterministic custom scheduler to verify exact single-flush coalescing
-  let #(host, tree) =
-    test_host.make_test_host_with_schedule(fn(cb) {
-      push_log(scheduled_flushes, cb)
-    })
-  let mounted =
-    runtime.mount_root(
-      host,
-      tree.root,
+  let p =
+    play.mount_with_schedule(
       parent,
       Nil,
       renderer.default_mount_options(),
+      fn(cb) { push_log(scheduled_flushes, cb) },
     )
+  let tree = play.tree(p)
 
   test_host.commits(tree) |> should.equal(1)
   ffi.get_ref(child_views) |> should.equal(1)
@@ -759,15 +755,14 @@ pub fn child_on_emit_bubbles_to_parent_in_same_flush_and_avoids_stale_closures_t
   // Change parent's captured `tag` WITHOUT changing child's `ack` prop:
   // child view MUST be skipped, yet `on_emit` MUST use fresh closure ("v2")!
   let views_before_tag = ffi.get_ref(child_views)
-  renderer.send(mounted, SetParentTag("v2"))
-  renderer.flush_sync(mounted)
+  play.send(p, SetParentTag("v2"))
   ffi.set_ref(scheduled_flushes, [])
   ffi.get_ref(child_views) |> should.equal(views_before_tag)
 
   let assert Some(btn2) = test_host.query_by_id(tree.root, "emit-btn")
   test_host.fire_event(btn2, "click", EmptyPayload) |> should.be_true
   let commits_before = test_host.commits(tree)
-  renderer.flush_sync(mounted)
+  play.flush(p)
   test_host.commits(tree) |> should.equal(commits_before + 1)
 
   let assert Some(parent_log2) = test_host.query_by_id(tree.root, "parent-log")
@@ -776,7 +771,7 @@ pub fn child_on_emit_bubbles_to_parent_in_same_flush_and_avoids_stale_closures_t
     test_host.query_by_id(tree.root, "child-summary")
   test_host.text_content(child_sum2) |> should.equal("self:2|ack:2")
 
-  renderer.dispose(mounted)
+  play.dispose(p)
 }
 
 // =============================================================================
@@ -881,7 +876,8 @@ pub fn slots_update_without_rerendering_child_and_events_dispatch_to_parent_test
   // Clicking button inside slot MUST dispatch to PARENT (not child),
   // updating slot DOM STILL without re-rendering child `view`!
   let assert Ok(True) = play.click_by_id(p, "slot-action-btn")
-  play.model(p).slot_clicks |> should.equal(1)
+  let assert Ok(m_slot) = play.model(p)
+  m_slot.slot_clicks |> should.equal(1)
   ffi.get_ref(parent_updates) |> should.equal(2)
   ffi.get_ref(child_updates) |> should.equal(0)
   ffi.get_ref(child_views) |> should.equal(1)
@@ -1428,7 +1424,8 @@ pub fn error_boundary_catches_child_throw_in_update_test() {
   ])
 
   // 2) on_failure notified parent synchronously in same flush
-  let assert Some(caught_err) = play.model(p).caught
+  let assert Ok(m_crash) = play.model(p)
+  let assert Some(caught_err) = m_crash.caught
   string.contains(caught_err, "boom in update") |> should.be_true
   let assert Some(status) = play.query_by_id(p, "parent-caught")
   string.contains(test_host.text_content(status), "boom in update")
@@ -1445,7 +1442,8 @@ pub fn error_boundary_catches_child_throw_in_update_test() {
 
   // 5) Parent remains completely operational and can remount child cleanly with a new key
   play.send(p, ParentPing)
-  play.model(p).pings |> should.equal(1)
+  let assert Ok(m_ping) = play.model(p)
+  m_ping.pings |> should.equal(1)
   play.send(p, RemountChild("k2"))
   let assert Some(recovered) = play.query_by_id(p, "child-alive")
   test_host.text_content(recovered) |> should.equal("alive:0")
@@ -1522,7 +1520,8 @@ pub fn error_boundary_catches_child_throw_in_view_initial_and_rerender_test() {
   let assert Some(fb_init) = play.query_by_id(p_init, "view-fallback")
   string.contains(test_host.text_content(fb_init), "boom in view")
   |> should.be_true
-  let assert Some(caught_init) = play.model(p_init).caught
+  let assert Ok(m_init) = play.model(p_init)
+  let assert Some(caught_init) = m_init.caught
   string.contains(caught_init, "boom in view") |> should.be_true
   ffi.get_ref(reported_phases) |> should.equal(["view"])
   play.dispose(p_init)
@@ -1532,7 +1531,8 @@ pub fn error_boundary_catches_child_throw_in_view_initial_and_rerender_test() {
   let p_re = play.mount_with(make_parent(False), Nil, mount_opts)
   let assert Some(ok_node) = play.query_by_id(p_re, "healthy")
   test_host.text_content(ok_node) |> should.equal("healthy-view")
-  play.model(p_re).caught |> should.equal(None)
+  let assert Ok(m_re0) = play.model(p_re)
+  m_re0.caught |> should.equal(None)
 
   play.send(p_re, TriggerViewCrash)
 
@@ -1540,7 +1540,8 @@ pub fn error_boundary_catches_child_throw_in_view_initial_and_rerender_test() {
   let assert Some(fb_re) = play.query_by_id(p_re, "view-fallback")
   string.contains(test_host.text_content(fb_re), "boom in view")
   |> should.be_true
-  let assert Some(caught_re) = play.model(p_re).caught
+  let assert Ok(m_re1) = play.model(p_re)
+  let assert Some(caught_re) = m_re1.caught
   string.contains(caught_re, "boom in view") |> should.be_true
   ffi.get_ref(reported_phases) |> should.equal(["view"])
 
@@ -1632,7 +1633,7 @@ pub fn command_concurrent_mode_runs_all_in_parallel_test() {
   ha.resolve()
   play.flush(p)
 
-  play.model(p) |> should.equal(["b", "c", "a"])
+  play.model(p) |> should.equal(Ok(["b", "c", "a"]))
   play.pending_commands(p) |> should.equal([])
   let assert Some(run_after) = play.query_by_id(p, "running")
   test_host.text_content(run_after) |> should.equal("running:false")
@@ -1697,21 +1698,21 @@ pub fn command_queue_mode_executes_strictly_fifo_test() {
   let assert [h1] = ffi.get_ref(handles)
   h1.resolve()
   play.flush(p)
-  play.model(p) |> should.equal(["1"])
+  play.model(p) |> should.equal(Ok(["1"]))
   ffi.get_ref(started) |> should.equal(["1", "2"])
 
   // Completing task 2 starts task 3
   let assert [_, h2] = ffi.get_ref(handles)
   h2.resolve()
   play.flush(p)
-  play.model(p) |> should.equal(["1", "2"])
+  play.model(p) |> should.equal(Ok(["1", "2"]))
   ffi.get_ref(started) |> should.equal(["1", "2", "3"])
 
   // Completing task 3 drains the queue completely
   let assert [_, _, h3] = ffi.get_ref(handles)
   h3.resolve()
   play.flush(p)
-  play.model(p) |> should.equal(["1", "2", "3"])
+  play.model(p) |> should.equal(Ok(["1", "2", "3"]))
   play.pending_commands(p) |> should.equal([])
   let assert Some(qr_done) = play.query_by_id(p, "q-running")
   test_host.text_content(qr_done) |> should.equal("queued-running:false")
@@ -1770,12 +1771,12 @@ pub fn command_switch_mode_cancels_previous_and_ignores_stale_resolve_test() {
   let assert [h1, h2] = ffi.get_ref(handles)
   h1.resolve()
   play.flush(p)
-  play.model(p) |> should.equal([])
+  play.model(p) |> should.equal(Ok([]))
 
   // Resolving latest q2 delivers its message
   h2.resolve()
   play.flush(p)
-  play.model(p) |> should.equal(["q2"])
+  play.model(p) |> should.equal(Ok(["q2"]))
 
   // Explicit interrupt_group cancels active q3 and ignores its stale resolve
   play.send(p, IssueCmd("q3"))
@@ -1784,7 +1785,7 @@ pub fn command_switch_mode_cancels_previous_and_ignores_stale_resolve_test() {
   let assert [_, _, h3] = ffi.get_ref(handles)
   h3.resolve()
   play.flush(p)
-  play.model(p) |> should.equal(["q2"])
+  play.model(p) |> should.equal(Ok(["q2"]))
 
   play.dispose(p)
 }
@@ -1945,49 +1946,57 @@ pub fn subscription_lifecycle_diffing_teardown_before_start_and_direct_test() {
         }
       },
     )
-    |> component.with_subscriptions(fn(m, _) {
-      let room_name = m.room
-      let current_prefix = m.prefix
-      let room_sub =
-        subscription.make(
-          "room",
-          subscription.key_of("room", [subscription.StrDep(room_name)]),
-          fn(emit) {
-            push_log(events, "start:room:" <> room_name)
-            ffi.set_ref(
-              room_emitters,
-              dict.insert(ffi.get_ref(room_emitters), room_name, emit),
-            )
-            fn() { push_log(events, "stop:room:" <> room_name) }
-          },
-        )
-        |> subscription.map(fn(raw) { GotRoomMsg(current_prefix <> ":" <> raw) })
-
-      let extra_sub = case m.extra_on {
-        False -> subscription.none()
-        True ->
-          subscription.make("extra", "v1", fn(_emit) {
-            push_log(events, "start:extra")
-            fn() { push_log(events, "stop:extra") }
+    |> component.with_subscriptions({
+      let room_key: subscription.SubKey(String) = subscription.sub_key("room")
+      let extra_key: subscription.SubKey(String) = subscription.sub_key("extra")
+      let direct_key: subscription.DirectKey(Int, SubMsg) =
+        subscription.direct_key("direct")
+      fn(m: SubModel, _) {
+        let room_name = m.room
+        let current_prefix = m.prefix
+        let room_sub =
+          subscription.make_keyed(
+            room_key,
+            subscription.key_of("room", [subscription.StrDep(room_name)]),
+            fn(emit) {
+              push_log(events, "start:room:" <> room_name)
+              ffi.set_ref(
+                room_emitters,
+                dict.insert(ffi.get_ref(room_emitters), room_name, emit),
+              )
+              fn() { push_log(events, "stop:room:" <> room_name) }
+            },
+          )
+          |> subscription.map(fn(raw) {
+            GotRoomMsg(current_prefix <> ":" <> raw)
           })
-          |> subscription.map(GotExtraMsg)
-      }
 
-      let direct_sub =
-        subscription.direct(
-          "direct",
-          "stable",
-          m.multiplier,
-          fn(get_state, emit) {
-            push_log(events, "start:direct")
-            ffi.set_ref(direct_trigger, fn(n) {
-              emit(GotDirectVal(n * get_state()))
+        let extra_sub = case m.extra_on {
+          False -> subscription.none()
+          True ->
+            subscription.make_keyed(extra_key, "v1", fn(_emit) {
+              push_log(events, "start:extra")
+              fn() { push_log(events, "stop:extra") }
             })
-            fn() { push_log(events, "stop:direct") }
-          },
-        )
+            |> subscription.map(GotExtraMsg)
+        }
 
-      subscription.batch([room_sub, extra_sub, direct_sub])
+        let direct_sub =
+          subscription.direct(
+            direct_key,
+            "stable",
+            m.multiplier,
+            fn(get_state, emit) {
+              push_log(events, "start:direct")
+              ffi.set_ref(direct_trigger, fn(n) {
+                emit(GotDirectVal(n * get_state()))
+              })
+              fn() { push_log(events, "stop:direct") }
+            },
+          )
+
+        subscription.batch([room_sub, extra_sub, direct_sub])
+      }
     })
     |> component.with_view(fn(_ctx, m, _) {
       html.div([html.text(string.join(m.messages, ","))])
@@ -2001,8 +2010,9 @@ pub fn subscription_lifecycle_diffing_teardown_before_start_and_direct_test() {
   emit_a("hi")
   ffi.get_ref(direct_trigger)(5)
   play.flush(p)
-  play.model(p).messages |> should.equal(["p1:hi"])
-  play.model(p).direct_values |> should.equal([10])
+  let assert Ok(sub_m1) = play.model(p)
+  sub_m1.messages |> should.equal(["p1:hi"])
+  sub_m1.direct_values |> should.equal([10])
 
   // Change unrelated prefix & direct multiplier while keys stay unchanged:
   // ZERO restarts, yet subscription.map closure & direct get_state() stay fresh!
@@ -2013,8 +2023,9 @@ pub fn subscription_lifecycle_diffing_teardown_before_start_and_direct_test() {
   emit_a("yo")
   ffi.get_ref(direct_trigger)(5)
   play.flush(p)
-  play.model(p).messages |> should.equal(["p1:hi", "p2:yo"])
-  play.model(p).direct_values |> should.equal([10, 50])
+  let assert Ok(sub_m2) = play.model(p)
+  sub_m2.messages |> should.equal(["p1:hi", "p2:yo"])
+  sub_m2.direct_values |> should.equal([10, 50])
 
   // Add optional "extra" subscription -> only "extra" starts
   play.send(p, SetExtra(True))
@@ -2033,7 +2044,8 @@ pub fn subscription_lifecycle_diffing_teardown_before_start_and_direct_test() {
   let assert Ok(emit_b) = dict.get(ffi.get_ref(room_emitters), "b")
   emit_b("fresh")
   play.flush(p)
-  play.model(p).messages |> should.equal(["p1:hi", "p2:yo", "p2:fresh"])
+  let assert Ok(sub_m3) = play.model(p)
+  sub_m3.messages |> should.equal(["p1:hi", "p2:yo", "p2:fresh"])
 
   // Remove "extra" -> only "extra" stops
   play.send(p, SetExtra(False))
@@ -2049,7 +2061,8 @@ pub fn subscription_lifecycle_diffing_teardown_before_start_and_direct_test() {
   list.contains(final_events, "stop:room:b") |> should.be_true
   list.contains(final_events, "stop:direct") |> should.be_true
   emit_b("after-dispose")
-  play.model(p).messages |> should.equal(["p1:hi", "p2:yo", "p2:fresh"])
+  let assert Ok(sub_m4) = play.model(p)
+  sub_m4.messages |> should.equal(["p1:hi", "p2:yo", "p2:fresh"])
 }
 
 type MountSimpleModel {
@@ -2076,6 +2089,8 @@ pub fn mount_simple_lifecycle_args_diff_map_and_cleanup_test() {
   let commit_at_start = ffi.new_ref(-1)
   let saved_dispatch = ffi.new_ref(fn(_s: String) { Nil })
   let tree_ref = ffi.new_ref(None)
+
+  let widget_key: mount.MountKey(String) = mount.mount_key("widget")
 
   let comp =
     lui.simple(
@@ -2113,8 +2128,8 @@ pub fn mount_simple_lifecycle_args_diff_map_and_cleanup_test() {
             let k = m.args_key
             let current_tag = m.tag
             let hook =
-              mount.make("widget", k, fn(host_node, dispatch) {
-                let tn = test_host.to_test_node(host_node)
+              mount.make_keyed(widget_key, k, fn(host_node, dispatch) {
+                let assert Ok(tn) = test_host.to_test_node(host_node)
                 ffi.set_ref(seen_node_id, test_host.node_id(tn))
                 case ffi.get_ref(tree_ref) {
                   Some(tr) ->
@@ -2134,14 +2149,8 @@ pub fn mount_simple_lifecycle_args_diff_map_and_cleanup_test() {
 
   let #(host, tree) = test_host.make_test_host()
   ffi.set_ref(tree_ref, Some(tree))
-  let mounted =
-    runtime.mount_root(
-      host,
-      tree.root,
-      comp,
-      Nil,
-      renderer.default_mount_options(),
-    )
+  let p =
+    play.mount_on_host(host, tree, comp, Nil, renderer.default_mount_options())
 
   // Received exact mounted TestNode and executed post-commit (commits == 1)
   let assert Some(target) = test_host.query_by_id(tree.root, "mount-target")
@@ -2150,32 +2159,27 @@ pub fn mount_simple_lifecycle_args_diff_map_and_cleanup_test() {
   ffi.get_ref(log) |> should.equal(["start:v1"])
 
   // Unrelated re-render with unchanged args_key keeps mount alive (no restart)
-  renderer.send(mounted, BumpMountTick)
-  renderer.flush_sync(mounted)
+  play.send(p, BumpMountTick)
   ffi.get_ref(log) |> should.equal(["start:v1"])
 
   // Updating mount.map closure (via `tag`) does NOT restart mount, yet dispatches fresh tag!
-  renderer.send(mounted, SetMountTag("t2"))
-  renderer.flush_sync(mounted)
+  play.send(p, SetMountTag("t2"))
   ffi.get_ref(log) |> should.equal(["start:v1"])
   ffi.get_ref(saved_dispatch)("ping")
-  renderer.flush_sync(mounted)
-  let model1: MountSimpleModel =
-    ffi.unsafe_coerce(runtime.get_root_model(mounted))
+  play.flush(p)
+  let assert Ok(model1) = play.model(p)
   model1.dispatched |> should.equal(["t2:ping"])
 
   // Changing args_key tears down v1 BEFORE starting v2
-  renderer.send(mounted, SetMountArgs("v2"))
-  renderer.flush_sync(mounted)
+  play.send(p, SetMountArgs("v2"))
   ffi.get_ref(log) |> should.equal(["start:v1", "cleanup:v1", "start:v2"])
 
   // Removing on_mount hook runs cleanup
-  renderer.send(mounted, SetMountAttached(False))
-  renderer.flush_sync(mounted)
+  play.send(p, SetMountAttached(False))
   ffi.get_ref(log)
   |> should.equal(["start:v1", "cleanup:v1", "start:v2", "cleanup:v2"])
 
-  renderer.dispose(mounted)
+  play.dispose(p)
 }
 
 type LiveMountModel {
@@ -2282,14 +2286,8 @@ pub fn mount_before_commit_runs_pre_commit_and_folds_state_into_same_frame_test(
 
   let #(host, tree) = test_host.make_test_host()
   ffi.set_ref(tree_ref, Some(tree))
-  let mounted =
-    runtime.mount_root(
-      host,
-      tree.root,
-      comp,
-      Nil,
-      renderer.default_mount_options(),
-    )
+  let p =
+    play.mount_on_host(host, tree, comp, Nil, renderer.default_mount_options())
 
   // Ran strictly BEFORE host.commit() (commits was 0 inside run)
   ffi.get_ref(commits_seen_inside) |> should.equal(0)
@@ -2299,5 +2297,5 @@ pub fn mount_before_commit_runs_pre_commit_and_folds_state_into_same_frame_test(
   let assert Some(el) = test_host.query_by_id(tree.root, "bc-el")
   test_host.text_content(el) |> should.equal("measured:true")
 
-  renderer.dispose(mounted)
+  play.dispose(p)
 }

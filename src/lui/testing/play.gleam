@@ -1,5 +1,6 @@
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import lui/codec
 import lui/component.{type Component}
 import lui/head.{type ResolvedHead}
@@ -7,8 +8,8 @@ import lui/html/hydrate.{type HydrateOptions}
 import lui/internal/ffi.{type Ref}
 import lui/internal/runtime
 import lui/renderer.{
-  type HydrationHost, type LogEntry, type MountOptions, type MountedRoot,
-  type PendingCommandInfo, type TreeSnapshot,
+  type Host, type HydrationHost, type LogEntry, type MountOptions,
+  type MountedRoot, type PendingCommandInfo, type TreeSnapshot,
 }
 import lui/testing/test_host.{type FireResult, type TestNode, type TestTree}
 import lui/view.{type EventPayload, EmptyPayload, InputPayload, SubmitPayload}
@@ -83,7 +84,21 @@ pub fn with_mounted_options(
   ffi.try_finally(fn() { run(p) }, fn() { dispose(p) })
 }
 
+/// Mount `comp` with `props` and custom `MountOptions` onto a caller-created
+/// `(Host(TestNode), TestTree)` pair without eagerly draining scheduled work.
+pub fn mount_on_host(
+  host: Host(TestNode),
+  tree: TestTree,
+  comp: Component(props, model, msg, event),
+  props: props,
+  opts: MountOptions,
+) -> Play(props, model, msg, event) {
+  let mounted = runtime.mount_root_logged(host, tree.root, comp, props, opts)
+  Play(mounted: mounted, tree: tree, last_fire: ffi.new_ref(None))
+}
+
 /// Hydrate `comp` onto a caller-seeded `TestTree` via a `HydrationHost(TestNode)`.
+/// Enables test-only event/lifecycle recording so `emitted(p)` and `log(p)` work on hydrated roots.
 pub fn hydrate(
   host: HydrationHost(TestNode),
   tree: TestTree,
@@ -91,7 +106,8 @@ pub fn hydrate(
   props: props,
   opts: HydrateOptions,
 ) -> Play(props, model, msg, event) {
-  let mounted = hydrate.hydrate_on_host(host, tree.root, comp, props, opts)
+  let mounted =
+    hydrate.hydrate_on_host_logged(host, tree.root, comp, props, opts)
   renderer.flush_sync(mounted)
   Play(mounted: mounted, tree: tree, last_fire: ffi.new_ref(None))
 }
@@ -336,8 +352,9 @@ pub fn is_adopted(p: Play(props, model, msg, event)) -> Bool {
 }
 
 /// Inspect the current model of the mounted root component.
-pub fn model(p: Play(props, model, msg, event)) -> model {
-  ffi.unsafe_coerce(runtime.get_root_model(p.mounted))
+/// Returns `Error` if the root component failed before its initial model was established.
+pub fn model(p: Play(props, model, msg, event)) -> Result(model, String) {
+  result.map(runtime.get_root_model(p.mounted), ffi.unsafe_coerce)
 }
 
 /// Inspect all events emitted by the mounted root component.

@@ -213,7 +213,8 @@ pub fn headless_disclosure_parts_scoped_ids_and_isolation_test() {
   // Advance parent state first to prove parent state survives headless updates
   let assert Ok(True) = play.click_by_id(p, "inc-parent")
   let assert Ok(True) = play.click_by_id(p, "inc-parent")
-  play.model(p).parent_count |> should.equal(2)
+  let assert Ok(m0) = play.model(p)
+  m0.parent_count |> should.equal(2)
 
   let parent_renders_before = ffi.get_ref(parent_renders)
   let d1_before = ffi.get_ref(d1_parts_renders)
@@ -231,7 +232,8 @@ pub fn headless_disclosure_parts_scoped_ids_and_isolation_test() {
   ffi.get_ref(d1_parts_renders) |> should.equal(d1_before + 1)
   ffi.get_ref(d2_parts_renders) |> should.equal(d2_before)
   ffi.get_ref(parent_renders) |> should.equal(parent_renders_before)
-  play.model(p).parent_count |> should.equal(2)
+  let assert Ok(m1) = play.model(p)
+  m1.parent_count |> should.equal(2)
   let assert Some(count_el) = play.query_by_id(p, "parent-count")
   test_host.text_content(count_el) |> should.equal("parent:2")
 
@@ -240,7 +242,8 @@ pub fn headless_disclosure_parts_scoped_ids_and_isolation_test() {
   test_host.get_attr(alpha_btn, "aria-expanded") |> should.equal(Some("false"))
   test_host.get_attr(alpha_panel, "hidden") |> should.equal(Some(""))
   test_host.get_attr(beta_btn, "aria-expanded") |> should.equal(Some("false"))
-  play.model(p).parent_count |> should.equal(2)
+  let assert Ok(m2) = play.model(p)
+  m2.parent_count |> should.equal(2)
 
   // Click beta trigger -> opens ONLY beta
   let assert Ok(True) = play.click_by_id(p, beta_trig_id)
@@ -250,7 +253,8 @@ pub fn headless_disclosure_parts_scoped_ids_and_isolation_test() {
   test_host.get_attr(alpha_panel, "hidden") |> should.equal(Some(""))
   ffi.get_ref(d2_parts_renders) |> should.equal(d2_before + 1)
   ffi.get_ref(parent_renders) |> should.equal(parent_renders_before)
-  play.model(p).parent_count |> should.equal(2)
+  let assert Ok(m3) = play.model(p)
+  m3.parent_count |> should.equal(2)
 
   play.dispose(p)
 }
@@ -379,7 +383,7 @@ pub fn headless_part_composition_token_merge_and_event_layering_test() {
 
   ffi.vec_to_list(order) |> should.equal(["headless", "consumer"])
   test_host.get_attr(btn, "aria-expanded") |> should.equal(Some("true"))
-  play.model(p) |> should.equal(#(1, [True]))
+  play.model(p) |> should.equal(Ok(#(1, [True])))
 
   play.dispose(p)
 }
@@ -544,7 +548,7 @@ pub fn shares_reads_step_send_selective_rerender_test() {
   let assert Ok(True) = play.click_by_id(p, "poke-touch")
   let assert Ok(True) = play.click_by_id(p, "poke-touch")
 
-  play.model(p) |> should.equal(ProviderModel(open: False, touches: 2))
+  play.model(p) |> should.equal(Ok(ProviderModel(open: False, touches: 2)))
   test_host.text_content(touches_el) |> should.equal("touches:2")
   test_host.text_content(reader_el) |> should.equal("CLOSED")
   ffi.get_ref(reader_renders) |> should.equal(1)
@@ -557,7 +561,7 @@ pub fn shares_reads_step_send_selective_rerender_test() {
   // ReaderRow & OnChangeReader MUST update; UnrelatedRow & Poker still do NOT re-render!
   let assert Ok(True) = play.click_by_id(p, "poke-open")
 
-  play.model(p) |> should.equal(ProviderModel(open: True, touches: 2))
+  play.model(p) |> should.equal(Ok(ProviderModel(open: True, touches: 2)))
   test_host.text_content(reader_el) |> should.equal("OPEN")
   test_host.text_content(onchange_el) |> should.equal("seen-open")
   ffi.get_ref(reader_renders) |> should.equal(2)
@@ -1664,7 +1668,8 @@ pub fn play_helper_end_to_end_test() {
   submit_res.handled |> should.be_true
   submit_res.default_prevented |> should.be_true
 
-  play.model(p).items |> should.equal(["milk", "eggs"])
+  let assert Ok(tm1) = play.model(p)
+  tm1.items |> should.equal(["milk", "eggs"])
   play.emitted(p) |> should.equal([TodoAdded("eggs")])
   list.length(play.query_tag(p, "li")) |> should.equal(2)
   string.contains(play.html(p), "Tasks: eggs") |> should.be_true
@@ -1672,7 +1677,8 @@ pub fn play_helper_end_to_end_test() {
 
   // Clicking child button removes item via emitted child event
   let assert Ok(True) = play.click_by_text(p, "Remove milk")
-  play.model(p).items |> should.equal(["eggs"])
+  let assert Ok(tm2) = play.model(p)
+  tm2.items |> should.equal(["eggs"])
   list.length(play.query_tag(p, "li")) |> should.equal(1)
 
   // Async batching: multiple `send_async` settle in a single commit on `play.flush`
@@ -1683,7 +1689,8 @@ pub fn play_helper_end_to_end_test() {
   play.commits(p) |> should.equal(commits_before)
   play.flush(p)
   play.commits(p) |> should.equal(commits_before + 1)
-  play.model(p).bumps |> should.equal(3)
+  let assert Ok(tm3) = play.model(p)
+  tm3.bumps |> should.equal(3)
 
   // `set_props` updates root props and propagates shared prefix to child!
   play.set_props(p, "Groceries")

@@ -1215,7 +1215,8 @@ pub fn testing_pyramid_play_scene_story_consistency_test() {
   // `mouseenter` must NOT bubble to `#outer` in either Play or Scene!
   let assert Ok(True) =
     play.fire_by_id(p, "inner-btn", "mouseenter", EmptyPayload)
-  play.model(p).1 |> should.equal(1)
+  let assert Ok(m_enter) = play.model(p)
+  m_enter.1 |> should.equal(1)
 
   let assert Ok(sc2) =
     scene.fire_by_id(sc, "inner-btn", "mouseenter", EmptyPayload)
@@ -1224,7 +1225,8 @@ pub fn testing_pyramid_play_scene_story_consistency_test() {
   // Removed TestNode must NOT dispatch stale events after unmounting!
   let assert Some(btn_ref) = play.query_by_id(p, "inner-btn")
   let assert Ok(True) = play.click_by_id(p, "inner-btn")
-  play.model(p).0 |> should.be_false
+  let assert Ok(m_click) = play.model(p)
+  m_click.0 |> should.be_false
   let stale = test_host.fire_event_detailed(btn_ref, "click", EmptyPayload)
   stale.handled |> should.be_false
 

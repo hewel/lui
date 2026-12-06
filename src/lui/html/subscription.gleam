@@ -1,7 +1,7 @@
 import gleam/int
-import gleam/option.{type Option, None, Some}
+import gleam/option.{type Option}
 import lui/internal/ffi
-import lui/subscription.{type Subscription, type Unsubscribe}
+import lui/subscription.{type SubKey, type Subscription, type Unsubscribe}
 import lui/view.{type EventPayload}
 
 @external(javascript, "../../lui_dom_ffi.mjs", "on_document_event")
@@ -28,15 +28,50 @@ pub fn get_pathname() -> String
 @external(javascript, "../../lui_dom_ffi.mjs", "get_search")
 pub fn get_search() -> String
 
+/// Low-level raw `window.history.pushState(null, "", url)` writer.
+/// Warning: writes `null` history state and bypasses `lui/router` ownership — do not mix
+/// with a live `lui/router.Router` (use `router.push` / `router.browser_push_cmd` instead).
 @external(javascript, "../../lui_dom_ffi.mjs", "push_state")
 pub fn push_state(url: String) -> Nil
 
+/// Low-level raw `window.history.replaceState(null, "", url)` writer.
+/// Warning: writes `null` history state and bypasses `lui/router` ownership — do not mix
+/// with a live `lui/router.Router` (use `router.replace` / `router.browser_replace_cmd` instead).
 @external(javascript, "../../lui_dom_ffi.mjs", "replace_state")
 pub fn replace_state(url: String) -> Nil
 
+fn document_sub_key() -> SubKey(EventPayload) {
+  ffi.html_sub_document_key_once(fn() {
+    subscription.sub_key("lui/html/subscription:document")
+  })
+}
+
+fn window_sub_key() -> SubKey(EventPayload) {
+  ffi.html_sub_window_key_once(fn() {
+    subscription.sub_key("lui/html/subscription:window")
+  })
+}
+
+fn raf_sub_key() -> SubKey(Float) {
+  ffi.html_sub_raf_key_once(fn() {
+    subscription.sub_key("lui/html/subscription:raf")
+  })
+}
+
+fn every_sub_key() -> SubKey(Int) {
+  ffi.html_sub_every_key_once(fn() {
+    subscription.sub_key("lui/html/subscription:every")
+  })
+}
+
+fn popstate_sub_key() -> SubKey(String) {
+  ffi.html_sub_popstate_key_once(fn() {
+    subscription.sub_key("lui/html/subscription:popstate")
+  })
+}
+
 /// Subscribe to a `document`-level DOM event (e.g. `"keydown"`, `"click"`, `"visibilitychange"`).
-/// Uses `subscription.direct` so `handler` updates in place across renders without
-/// detaching or reattaching the underlying DOM listener.
+/// Updates `handler` in place across renders without detaching or reattaching the DOM listener.
 pub fn on_document(
   event: String,
   handler: fn(EventPayload) -> Option(msg),
@@ -50,19 +85,14 @@ pub fn on_document_keyed(
   event: String,
   handler: fn(EventPayload) -> Option(msg),
 ) -> Subscription(msg) {
-  subscription.direct(key, event, handler, fn(get_handler, dispatch) {
-    ffi_on_document_event(event, fn(payload) {
-      case get_handler()(payload) {
-        Some(msg) -> dispatch(msg)
-        None -> Nil
-      }
-    })
+  subscription.make_keyed_as(document_sub_key(), key, event, fn(dispatch) {
+    ffi_on_document_event(event, dispatch)
   })
+  |> subscription.map_maybe(handler)
 }
 
 /// Subscribe to a `window`-level DOM event (e.g. `"resize"`, `"scroll"`, `"online"`, `"offline"`).
-/// Uses `subscription.direct` so `handler` updates in place across renders without
-/// detaching or reattaching the underlying DOM listener.
+/// Updates `handler` in place across renders without detaching or reattaching the DOM listener.
 pub fn on_window(
   event: String,
   handler: fn(EventPayload) -> Option(msg),
@@ -76,14 +106,10 @@ pub fn on_window_keyed(
   event: String,
   handler: fn(EventPayload) -> Option(msg),
 ) -> Subscription(msg) {
-  subscription.direct(key, event, handler, fn(get_handler, dispatch) {
-    ffi_on_window_event(event, fn(payload) {
-      case get_handler()(payload) {
-        Some(msg) -> dispatch(msg)
-        None -> Nil
-      }
-    })
+  subscription.make_keyed_as(window_sub_key(), key, event, fn(dispatch) {
+    ffi_on_window_event(event, dispatch)
   })
+  |> subscription.map_maybe(handler)
 }
 
 /// Subscribe to `requestAnimationFrame` ticks delivering the high-resolution timestamp (`Float` ms).
@@ -96,9 +122,10 @@ pub fn on_animation_frame_keyed(
   key: String,
   to_msg: fn(Float) -> msg,
 ) -> Subscription(msg) {
-  subscription.direct(key, "", to_msg, fn(get_to_msg, dispatch) {
-    ffi_on_animation_frame(fn(timestamp) { dispatch(get_to_msg()(timestamp)) })
+  subscription.make_keyed_as(raf_sub_key(), key, "", fn(dispatch) {
+    ffi_on_animation_frame(dispatch)
   })
+  |> subscription.map(to_msg)
 }
 
 /// Subscribe to a periodic interval timer firing every `interval_ms` milliseconds
@@ -118,21 +145,27 @@ pub fn every_keyed(
     True -> 0
     False -> interval_ms
   }
-  subscription.direct(
+  subscription.make_keyed_as(
+    every_sub_key(),
     key,
     int.to_string(delay),
-    to_msg,
-    fn(get_to_msg, dispatch) {
-      let timer_id =
-        ffi.set_interval(delay, fn() { dispatch(get_to_msg()(ffi.now_ms())) })
+    fn(dispatch) {
+      let timer_id = ffi.set_interval(delay, fn() { dispatch(ffi.now_ms()) })
       fn() { ffi.clear_interval(timer_id) }
     },
   )
+  |> subscription.map(to_msg)
 }
 
 /// Subscribe to browser history `popstate` events delivering the current `pathname <> search`.
+/// Note: When using `lui/router`, prefer `router.browser_location_subscription` instead of
+/// mixing raw `push_state` / `replace_state` / `on_popstate` with a live router.
 pub fn on_popstate(to_msg: fn(String) -> msg) -> Subscription(msg) {
-  subscription.direct("dom:popstate", "", to_msg, fn(get_to_msg, dispatch) {
-    ffi_on_popstate(fn(url) { dispatch(get_to_msg()(url)) })
-  })
+  subscription.make_keyed_as(
+    popstate_sub_key(),
+    "dom:popstate",
+    "",
+    fn(dispatch) { ffi_on_popstate(dispatch) },
+  )
+  |> subscription.map(to_msg)
 }

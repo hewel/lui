@@ -31,6 +31,7 @@ import lui/testing/play
 import lui/testing/scene
 import lui/testing/story
 import lui/testing/test_host
+import lui/validation
 import lui/view
 
 @external(javascript, "./dom_shim_ffi.mjs", "install_fresh_document")
@@ -77,6 +78,21 @@ fn throw_error(message: String) -> a
 
 @external(javascript, "./dom_shim_ffi.mjs", "throw_null_proto")
 fn throw_null_proto() -> Nil
+
+@external(javascript, "./dom_shim_ffi.mjs", "dispatch_nonfinite_pointer")
+fn dispatch_nonfinite_pointer(node: DomNode) -> Bool
+
+@external(javascript, "./dom_shim_ffi.mjs", "install_history")
+fn install_history() -> Nil
+
+@external(javascript, "./dom_shim_ffi.mjs", "history_replace_max_safe_stamp")
+fn history_replace_max_safe_stamp(url: String) -> Nil
+
+@external(javascript, "./dom_shim_ffi.mjs", "unpaired_surrogate")
+fn unpaired_surrogate() -> String
+
+@external(javascript, "./dom_shim_ffi.mjs", "query_in")
+fn query_in(node: DomNode, selector: String) -> DomNode
 
 fn by_id(id: String) -> DomNode {
   browser_host.get_element_by_id(id) |> should.be_some
@@ -640,7 +656,7 @@ pub fn query_view_reads_ssr_and_mount_then_repaints_without_query_messages_test(
   let _ = query.set_data(client, def, "b", "current")
   play.flush(p)
   play.text(p) |> should.equal("3:current:idle")
-  play.model(p) |> should.equal(3)
+  play.model(p) |> should.equal(Ok(3))
   ffi.get_ref(cleanups) |> should.equal(0)
   play.dispose(p)
   let before = ffi.get_ref(renders)
@@ -1033,7 +1049,7 @@ pub fn browser_router_helpers_use_the_provided_history_port_test() {
   router.current_url(fake.port) |> should.equal(Ok("/changed?x=2#last"))
   router.current(r).action |> should.equal(router.NavReplace)
   router.current(r).index |> should.equal(1)
-  play.model(p) |> should.equal([])
+  play.model(p) |> should.equal(Ok([]))
 
   let attempts = ffi.vec_new()
   let unblock =
@@ -1045,7 +1061,7 @@ pub fn browser_router_helpers_use_the_provided_history_port_test() {
   fake.turn() |> should.be_true
   play.flush(p)
   router.current_url(fake.port) |> should.equal(Ok("/changed?x=2#last"))
-  play.model(p) |> should.equal([])
+  play.model(p) |> should.equal(Ok([]))
   unblock()
 
   router.back(r) |> should.equal(Ok(router.Requested))
@@ -1053,7 +1069,7 @@ pub fn browser_router_helpers_use_the_provided_history_port_test() {
   play.flush(p)
   router.current(r).action |> should.equal(router.NavPop)
   router.current(r).route |> should.equal("start")
-  let events = play.model(p)
+  let assert Ok(events) = play.model(p)
   list.length(events) |> should.equal(2)
   list.contains(events, PopUrl("/start#first")) |> should.be_true
   list.contains(events, PopRoute("start")) |> should.be_true
@@ -1397,10 +1413,10 @@ pub fn shared_keys_with_the_same_name_route_reads_and_sends_by_identity_test() {
   use p <- play.with_mounted(app, Nil)
   play.text(p) |> should.equal("whiteblack")
   play.click_by_id(p, "dark") |> should.equal(Ok(True))
-  play.model(p) |> should.equal(#("white", "navy"))
+  play.model(p) |> should.equal(Ok(#("white", "navy")))
   play.text(p) |> should.equal("whitenavy")
   play.click_by_id(p, "light") |> should.equal(Ok(True))
-  play.model(p) |> should.equal(#("ivory", "navy"))
+  play.model(p) |> should.equal(Ok(#("ivory", "navy")))
   play.text(p) |> should.equal("ivorynavy")
 }
 
@@ -1725,11 +1741,12 @@ pub fn child_options_scope_slots_and_choose_which_child_events_reach_the_parent_
   let assert [apply_total, skip_total, slot, apply_filtered, skip_filtered] =
     play.query_tag(p, "button")
   play.click_node(p, skip_filtered) |> should.be_true
-  play.model(p) |> should.equal([])
+  play.model(p) |> should.equal(Ok([]))
   list.each([apply_total, skip_total, slot, apply_filtered], fn(node) {
     play.click_node(p, node) |> should.be_true
   })
-  play.model(p) |> should.equal(["applied", "parent slot", "total", "total"])
+  play.model(p)
+  |> should.equal(Ok(["applied", "parent slot", "total", "total"]))
 }
 
 pub fn lazy_child_options_replace_loading_with_fallback_and_notify_once_test() {
@@ -1761,15 +1778,15 @@ pub fn lazy_child_options_replace_loading_with_fallback_and_notify_once_test() {
     )
   use p <- play.with_mounted(app, Nil)
   play.text(p) |> should.equal("loading widget | sibling")
-  play.model(p) |> should.equal([])
+  play.model(p) |> should.equal(Ok([]))
   let fail = ffi.get_ref(reject) |> should.be_some
   fail("unavailable")
   play.flush(p)
   play.text(p) |> should.equal("fallback: unavailable | sibling")
-  play.model(p) |> should.equal(["unavailable"])
+  play.model(p) |> should.equal(Ok(["unavailable"]))
   fail("late failure")
   play.flush(p)
-  play.model(p) |> should.equal(["unavailable"])
+  play.model(p) |> should.equal(Ok(["unavailable"]))
 }
 
 pub fn head_markup_separates_escaped_head_html_and_shell_attributes_test() {
@@ -1854,12 +1871,12 @@ pub fn patch_search_command_reports_navigated_stale_and_blocked_test() {
       ffi.vec_push(attempts, attempt)
     })
   play.send(p, PatchTo(#("one", "after")))
-  play.model(p) |> should.equal([Ok(router.PatchNavigated)])
+  play.model(p) |> should.equal(Ok([Ok(router.PatchNavigated)]))
   router.current_url(history) |> should.equal(Ok("/items/one?q=after#details"))
   let location = router.current(r)
   play.send(p, PatchTo(#("two", "not here")))
   play.model(p)
-  |> should.equal([Ok(router.PatchStale), Ok(router.PatchNavigated)])
+  |> should.equal(Ok([Ok(router.PatchStale), Ok(router.PatchNavigated)]))
   router.current(r) |> should.equal(location)
   router.current_url(history) |> should.equal(Ok("/items/one?q=after#details"))
   ffi.vec_to_list(attempts) |> should.equal([])
@@ -1867,11 +1884,13 @@ pub fn patch_search_command_reports_navigated_stale_and_blocked_test() {
   router.dispose(r)
   play.send(p, PatchTo(#("one", "disposed")))
   play.model(p)
-  |> should.equal([
-    Ok(router.PatchBlocked),
-    Ok(router.PatchStale),
-    Ok(router.PatchNavigated),
-  ])
+  |> should.equal(
+    Ok([
+      Ok(router.PatchBlocked),
+      Ok(router.PatchStale),
+      Ok(router.PatchNavigated),
+    ]),
+  )
   router.current_url(history) |> should.equal(Ok("/items/one?q=after#details"))
 }
 
@@ -1929,4 +1948,482 @@ pub fn with_mounted_options_keeps_options_and_cleans_up_when_callback_throws_tes
   test_host.is_disposed(tree) |> should.be_true
   list.sort(ffi.vec_to_list(log), string.compare)
   |> should.equal(["mount", "subscribe", "unmount", "unsubscribe"])
+}
+
+// =============================================================================
+// 9. Sign-Off P1 Soundness & Isolation Regressions
+// =============================================================================
+
+pub fn query_definitions_with_same_name_do_not_alias_live_values_or_codecs_test() {
+  let client = query.new_client_with_options(client_options())
+  let int_fetches = ffi.new_ref(0)
+  let str_fetches = ffi.new_ref(0)
+  let int_def: query.QueryDef(String, Int, String) =
+    query.define(name: "shared", key_fn: fn(id) { id }, fetch: fn(_, resolve) {
+      increment(int_fetches)
+      resolve(Ok(99))
+      fn() { Nil }
+    })
+  let str_def: query.QueryDef(String, String, String) =
+    query.define(name: "shared", key_fn: fn(id) { id }, fetch: fn(_, resolve) {
+      increment(str_fetches)
+      resolve(Ok("fresh"))
+      fn() { Nil }
+    })
+  let _ = query.set_data(client, int_def, "k", 42)
+  query.peek(client, int_def, "k")
+  |> should.equal(query.Success(42, False, 100))
+  query.peek(client, str_def, "k") |> should.equal(query.Initial)
+
+  let _ = query.set_data(client, str_def, "k", "hello")
+  query.peek(client, int_def, "k")
+  |> should.equal(query.Success(42, False, 100))
+  query.peek(client, str_def, "k")
+  |> should.equal(query.Success("hello", False, 100))
+
+  // Textual wire-key invalidation still invalidates both live entries.
+  query.invalidate_key(client, query.cache_key(int_def, "k"))
+  let _ = query.fetch(client, int_def, "k", fn(_) { Nil })
+  let _ = query.fetch(client, str_def, "k", fn(_) { Nil })
+  ffi.get_ref(int_fetches) |> should.equal(1)
+  ffi.get_ref(str_fetches) |> should.equal(1)
+  query.peek(client, int_def, "k")
+  |> should.equal(query.Success(99, False, 100))
+  query.peek(client, str_def, "k")
+  |> should.equal(query.Success("fresh", False, 100))
+
+  // Registering codecs on both definitions sharing a name marks the name ambiguous
+  // and refuses to serialize/cast through the wrong codec.
+  query.register_codec(client, int_def, codec.int())
+  query.register_codec(client, str_def, codec.string())
+  let snap = query.dehydrate(client)
+  string.contains(snap, "shared") |> should.be_false
+}
+
+pub fn query_dehydrate_excludes_row_redacted_by_later_callback_test() {
+  let client = query.new_client_with_options(client_options())
+  let alpha_def = manual_query("alpha")
+  let beta_def = manual_query("beta")
+  let _ = query.set_data(client, alpha_def, "1", "secret-alpha")
+  let _ = query.set_data(client, beta_def, "1", "public-beta")
+
+  let alpha_encodes = ffi.new_ref(0)
+  query.register_codec(
+    client,
+    alpha_def,
+    codec.json(
+      encode: fn(v) {
+        increment(alpha_encodes)
+        json.string(v)
+      },
+      decode: decode.string,
+    ),
+  )
+  query.register_codec(
+    client,
+    beta_def,
+    codec.json(
+      encode: fn(v) {
+        // Later row marks the earlier, already-staged row redacted!
+        query.register_codec(
+          client,
+          alpha_def |> query.with_redacted(True),
+          codec.string(),
+        )
+        json.string(v)
+      },
+      decode: decode.string,
+    ),
+  )
+
+  let snap = query.dehydrate(client)
+  string.contains(snap, "secret-alpha") |> should.be_false
+  string.contains(snap, "alpha:1") |> should.be_false
+  string.contains(snap, "public-beta") |> should.be_true
+  ffi.get_ref(alpha_encodes) |> should.equal(1)
+
+  let script_snap = query.dehydrate_for_script(client)
+  string.contains(script_snap, "secret-alpha") |> should.be_false
+  string.contains(script_snap, "public-beta") |> should.be_true
+}
+
+pub fn child_and_keep_alive_reconciliation_remounts_different_definitions_with_same_name_and_key_test() {
+  let int_row =
+    component.logic(
+      name: "Row",
+      init: fn(_: Nil) { step.stay(0) },
+      update: fn(_, n, delta: Int) { step.stay(n + delta) },
+    )
+    |> component.with_view(fn(_, n, _) {
+      html.button([html.text("int:" <> int.to_string(n))])
+      |> html.id("row-int")
+      |> html.on_click(1)
+    })
+
+  let str_row =
+    component.logic(
+      name: "Row",
+      init: fn(_: Nil) { step.stay("ok") },
+      update: fn(_, s, suffix: String) { step.stay(s <> suffix) },
+    )
+    |> component.with_view(fn(_, s, _) {
+      html.button([html.text("str:" <> s)])
+      |> html.id("row-str")
+      |> html.on_click("!")
+    })
+
+  let hl_int =
+    component.logic(
+      name: "HL",
+      init: fn(_: Nil) { step.stay(10) },
+      update: fn(_, n, _: Nil) { step.stay(n + 1) },
+    )
+    |> component.with_parts(fn(ctx, n, _) {
+      #(n, part.new() |> part.id("hl-int") |> part.bind(ctx))
+    })
+
+  let hl_str =
+    component.logic(
+      name: "HL",
+      init: fn(_: Nil) { step.stay("abc") },
+      update: fn(_, s, _: Nil) { step.stay(s) },
+    )
+    |> component.with_parts(fn(ctx, s, _) {
+      #(s, part.new() |> part.id("hl-str") |> part.bind(ctx))
+    })
+
+  let str_pred_seen = ffi.vec_new()
+  // mode: 0 = int_row + hl_int, 1 = str_row + hl_str, 2 = hidden
+  let app =
+    static_view("SameNameParent", fn(mode: Int) {
+      case mode {
+        0 ->
+          html.div([
+            component.keep_alive_child_plain(int_row, "same-key", Nil, fn(n, _) {
+              n >= 0
+            }),
+            component.headless_child_plain(hl_int, "hl-key", Nil, fn(p) {
+              html.span([html.text(int.to_string(p.0))]) |> html.with_part(p.1)
+            }),
+          ])
+        1 ->
+          html.div([
+            component.keep_alive_child_plain(str_row, "same-key", Nil, fn(s, _) {
+              ffi.vec_push(str_pred_seen, string.length(s))
+              string.length(s) > 0
+            }),
+            component.headless_child_plain(hl_str, "hl-key", Nil, fn(p) {
+              html.span([html.text(p.0)]) |> html.with_part(p.1)
+            }),
+          ])
+        _ -> html.div([])
+      }
+    })
+
+  use p <- play.with_mounted(app, 0)
+  play.click_by_id(p, "row-int") |> should.equal(Ok(True))
+  play.text(p) |> should.equal("int:110")
+
+  // Switch to different Component & HeadlessComponent sharing the same name/key/props!
+  play.set_props(p, 1)
+  play.text(p) |> should.equal("str:okabc")
+  play.click_by_id(p, "row-str") |> should.equal(Ok(True))
+  play.text(p) |> should.equal("str:ok!abc")
+
+  // Hide to invoke the String keep-alive predicate: must see "ok!" (len 3), never Int!
+  play.set_props(p, 2)
+  let seen_lengths = ffi.vec_to_list(str_pred_seen)
+  { seen_lengths != [] } |> should.be_true
+  list.all(seen_lengths, fn(n) { n == 3 }) |> should.be_true
+
+  // Restore parked String row -> preserved!
+  play.set_props(p, 1)
+  play.text(p) |> should.equal("str:ok!abc")
+}
+
+pub fn subscriptions_and_mounts_restart_on_incompatible_resource_families_test() {
+  let sub_log = ffi.vec_new()
+  let trigger_int = ffi.new_ref(fn() { Nil })
+  let trigger_str = ffi.new_ref(fn() { Nil })
+  let int_key: subscription.DirectKey(Int, String) =
+    subscription.direct_key("direct")
+  let str_key: subscription.DirectKey(String, String) =
+    subscription.direct_key("direct")
+
+  let sub_app =
+    component.logic(
+      name: "SubFamilyApp",
+      init: fn(_: Bool) { step.stay([]) },
+      update: fn(_, acc, msg: String) { step.stay([msg, ..acc]) },
+    )
+    |> component.with_subscriptions(fn(_, use_str: Bool) {
+      case use_str {
+        False ->
+          subscription.direct(int_key, "k", 7, fn(get_int, emit) {
+            ffi.vec_push(sub_log, "start:int")
+            ffi.set_ref(trigger_int, fn() {
+              emit("i:" <> int.to_string(get_int() + 1))
+            })
+            fn() { ffi.vec_push(sub_log, "stop:int") }
+          })
+        True ->
+          subscription.direct(str_key, "k", "hi", fn(get_str, emit) {
+            ffi.vec_push(sub_log, "start:str")
+            ffi.set_ref(trigger_str, fn() {
+              emit("s:" <> string.uppercase(get_str()))
+            })
+            fn() { ffi.vec_push(sub_log, "stop:str") }
+          })
+      }
+    })
+    |> component.with_view(fn(_, _, _) { html.empty() })
+
+  play.with_mounted(sub_app, False, fn(p) {
+    ffi.get_ref(trigger_int)()
+    play.flush(p)
+    play.model(p) |> should.equal(Ok(["i:8"]))
+    play.set_props(p, True)
+    ffi.vec_to_list(sub_log)
+    |> should.equal(["start:int", "stop:int", "start:str"])
+    ffi.get_ref(trigger_str)()
+    play.flush(p)
+    play.model(p) |> should.equal(Ok(["s:HI", "i:8"]))
+  })
+
+  // Mount: incompatible mapped sources with same name & args must restart cleanly.
+  let mount_log = ffi.vec_new()
+  let emit_int = ffi.new_ref(fn(_: Int) { Nil })
+  let emit_str = ffi.new_ref(fn(_: String) { Nil })
+  let int_mk: mount.MountKey(Int) = mount.mount_key("hook")
+  let str_mk: mount.MountKey(String) = mount.mount_key("hook")
+
+  let mount_app =
+    component.logic(
+      name: "MountFamilyApp",
+      init: fn(_: Bool) { step.stay([]) },
+      update: fn(_, acc, msg: String) { step.stay([msg, ..acc]) },
+    )
+    |> component.with_view(fn(_, _, use_str: Bool) {
+      let hook = case use_str {
+        False ->
+          mount.make_keyed(int_mk, "same", fn(_, dispatch) {
+            ffi.vec_push(mount_log, "start:int")
+            ffi.set_ref(emit_int, dispatch)
+            fn() { ffi.vec_push(mount_log, "stop:int") }
+          })
+          |> mount.map(fn(n) { "int:" <> int.to_string(n + 1) })
+        True ->
+          mount.make_keyed(str_mk, "same", fn(_, dispatch) {
+            ffi.vec_push(mount_log, "start:str")
+            ffi.set_ref(emit_str, dispatch)
+            fn() { ffi.vec_push(mount_log, "stop:str") }
+          })
+          |> mount.map(fn(s) { "str:" <> string.uppercase(s) })
+      }
+      html.div([]) |> html.on_mount(hook)
+    })
+
+  use p <- play.with_mounted(mount_app, False)
+  ffi.get_ref(emit_int)(5)
+  play.flush(p)
+  play.model(p) |> should.equal(Ok(["int:6"]))
+  play.set_props(p, True)
+  ffi.vec_to_list(mount_log)
+  |> should.equal(["start:int", "stop:int", "start:str"])
+  ffi.get_ref(emit_str)("ok")
+  play.flush(p)
+  play.model(p) |> should.equal(Ok(["str:OK", "int:6"]))
+}
+
+pub fn host_downcasts_and_uninitialized_play_model_return_errors_safely_test() {
+  let dom_root = install_document("", "", "", "<div id=\"probe\"></div>")
+  let #(_host, tree) = test_host.make_test_host()
+
+  // Cross-host downcasts fail cleanly instead of casting through Erased.
+  browser_host.to_dom_node(test_host.to_host_node(tree.root)) |> should.be_error
+  test_host.to_test_node(browser_host.to_host_node(dom_root)) |> should.be_error
+
+  // Same-host downcasts succeed.
+  test_host.to_test_node(test_host.to_host_node(tree.root)) |> should.be_ok
+  browser_host.to_dom_node(browser_host.to_host_node(dom_root)) |> should.be_ok
+
+  // Unsatisfied required ReadKey fails before init: play.model MUST return Error!
+  let missing_key: step.ReadKey(String) = step.read_key("never-provided")
+  let failing_root =
+    component.logic(
+      name: "MissingReadRoot",
+      init: fn(_: Nil) { step.stay("never-set") },
+      update: fn(_, m, _: Nil) { step.stay(m) },
+    )
+    |> component.with_read(missing_key)
+    |> component.with_view(fn(_, m, _) { html.text(m) })
+
+  play.with_mounted(failing_root, Nil, fn(p) {
+    play.model(p) |> should.be_error
+  })
+
+  // Successfully initialized Nil model still returns Ok(Nil).
+  let nil_root =
+    component.logic(
+      name: "NilModelRoot",
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(_, m, _: Nil) { step.stay(m) },
+    )
+    |> component.with_view(fn(_, _, _) { html.text("ok") })
+
+  use p <- play.with_mounted(nil_root, Nil)
+  play.model(p) |> should.equal(Ok(Nil))
+}
+
+pub fn numeric_ingress_validates_safe_ints_finite_floats_dom_payloads_and_history_overflow_test() {
+  // validation.parse_int & parse_float reject unsafe integers and non-finite floats.
+  let parse_i = validation.parse_int("invalid int")
+  let parse_f = validation.parse_float("invalid float")
+  parse_i("9007199254740993") |> should.be_error
+  parse_i("9007199254740991")
+  |> should.equal(Ok(9_007_199_254_740_991))
+  parse_f("1.0e999") |> should.be_error
+  parse_f("3.5") |> should.equal(Ok(3.5))
+
+  // route.int_param and route.query_int reject unsafe integers.
+  let int_route = route.lit("n") |> route.slash_int("id")
+  route.parse_url(int_route, "/n/9007199254740993") |> should.equal(None)
+  route.parse_url(int_route, "/n/42") |> should.equal(Some(42))
+
+  let q_route = route.lit("q") |> route.with_query(route.query_int("n"))
+  route.parse_url(q_route, "/q?n=9007199254740993")
+  |> should.equal(Some(#(Nil, None)))
+  route.parse_url(q_route, "/q?n=7") |> should.equal(Some(#(Nil, Some(7))))
+
+  // DOM event payload numbers are sanitized to finite floats and 32-bit ints.
+  let container = install_document("", "", "", "")
+  let seen = ffi.vec_new()
+  let pointer_app =
+    component.simple(
+      name: "PointerSanitize",
+      init: fn() { step.stay(Nil) },
+      update: fn(_, payload: view.EventPayload) {
+        ffi.vec_push(seen, payload)
+        step.stay(Nil)
+      },
+      view: fn(_, _) {
+        html.button([html.text("press")])
+        |> html.id("ptr-btn")
+        |> html.on_pointerdown(Some)
+      },
+    )
+  let mounted = browser_host.mount(pointer_app, Nil, container)
+  let btn = query_in(container, "#ptr-btn")
+  let _ = dispatch_nonfinite_pointer(btn)
+  renderer.flush_sync(mounted)
+  let assert [
+    view.PointerPayload(
+      client_x:,
+      client_y:,
+      page_x:,
+      page_y:,
+      button:,
+      buttons:,
+      pointer_id:,
+      ..,
+    ),
+  ] = ffi.vec_to_list(seen)
+  client_x |> should.equal(0.0)
+  client_y |> should.equal(0.0)
+  page_x |> should.equal(0.0)
+  page_y |> should.equal(0.0)
+  button |> should.equal(0)
+  buttons |> should.equal(0)
+  pointer_id |> should.equal(0)
+  renderer.dispose(mounted)
+
+  // Browser history push from MAX_SAFE_INTEGER starts a fresh lineage at index 0.
+  install_history()
+  history_replace_max_safe_stamp("/start")
+  let port = router.browser_history()
+  let pushed = port.push("/next") |> should.be_ok
+  let entry_id = pushed.id |> should.be_some
+  entry_id.index |> should.equal(0)
+  should.not_equal(entry_id.lineage, "old-lineage")
+}
+
+pub fn public_result_apis_return_error_instead_of_throwing_on_bad_input_test() {
+  let _ = install_document("", "", "", "<div id=\"ok\"></div>")
+  let app = static_view("SafeMount", fn(_: Nil) { html.text("hi") })
+  browser_host.mount_selector(app, Nil, "[") |> should.be_error
+  hydrate.hydrate_selector(app, Nil, "[", "{}") |> should.be_error
+
+  // Route printers return Error(InvalidUriEncoding) on unpaired UTF-16 surrogates.
+  let bad = unpaired_surrogate()
+  let routes = search_routes()
+  route.print_url(routes, #(bad, "ok"))
+  |> should.equal(Error(route.InvalidUriEncoding))
+  route.print_path(routes, #(bad, "ok"))
+  |> should.equal(Error(route.InvalidUriEncoding))
+  route.print_url(routes, #("ok", bad))
+  |> should.equal(Error(route.InvalidUriEncoding))
+}
+
+pub fn play_hydrate_records_emitted_events_and_lifecycle_log_test() {
+  let app =
+    component.logic(
+      name: "HydratedEmitter",
+      init: fn(_: Nil) { step.stay(0) },
+      update: fn(_, count, _: Nil) {
+        let next = count + 1
+        step.stay(next) |> step.emit("emitted:" <> int.to_string(next))
+      },
+    )
+    |> component.with_view(fn(_, count, _) {
+      html.button([html.text(int.to_string(count))])
+      |> html.id("hyd-btn")
+      |> html.on_click(Nil)
+    })
+
+  let #(hyd_host, tree) = test_host.make_hydration_host()
+  let h = hyd_host.host
+  let btn = h.create_element("button")
+  h.set_attr(btn, "id", "hyd-btn")
+  h.append_child(btn, h.create_text("0"))
+  h.append_child(tree.root, btn)
+
+  let p = play.hydrate(hyd_host, tree, app, Nil, hydrate.default_options())
+  play.click_by_id(p, "hyd-btn") |> should.equal(Ok(True))
+  play.emitted(p) |> should.equal(["emitted:1"])
+  { play.log(p) != [] } |> should.be_true
+  play.dispose(p)
+}
+
+pub fn query_reclaims_inactive_revision_tombstones_while_preserving_declarative_resubscribe_test() {
+  let client = query.new_client_with_options(client_options())
+  let def = manual_query("ephemeral")
+  // Create and remove many keys, then ensure declarative observer still tracks remove + recreate.
+  list.each(["k1", "k2", "k3", "k4", "k5"], fn(k) {
+    let _ = query.set_data(client, def, k, "v")
+    query.remove_data(client, def, k)
+  })
+  query.size(client) |> should.equal(0)
+
+  let comp =
+    component.logic(
+      name: "EphemeralView",
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(_, m, _: Nil) { step.stay(m) },
+    )
+    |> query.with_view(
+      query.binding(client, def, fn(_, _) { "k1" }),
+      fn(_, _, _, res) { html.text(query.get_or_else(res, "missing")) },
+    )
+
+  use p <- play.with_mounted(comp, Nil)
+  play.text(p) |> should.equal("missing")
+  let _ = query.set_data(client, def, "k1", "born")
+  play.flush(p)
+  play.text(p) |> should.equal("born")
+  query.remove_data(client, def, "k1")
+  play.flush(p)
+  play.text(p) |> should.equal("missing")
+  let _ = query.set_data(client, def, "k1", "reborn")
+  play.flush(p)
+  play.text(p) |> should.equal("reborn")
 }

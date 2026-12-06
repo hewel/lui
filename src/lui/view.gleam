@@ -153,8 +153,8 @@ pub opaque type Part {
 
 /// Opaque discriminator for mounted child component kinds.
 pub opaque type ChildKind {
-  NormalChild(component: Erased)
-  LazyChild(handle: Erased)
+  NormalChild(component: Erased, def_id: Int)
+  LazyChild(handle: Erased, def_id: Int)
   FeatureChild(feature_id: String)
   ProvidedSyncFeature(token: Int, component: Erased)
   ProvidedLazyFeature(token: Int, handle: Erased)
@@ -179,6 +179,7 @@ pub opaque type ChildSpec(msg) {
 pub opaque type HeadlessSpec(msg) {
   HeadlessSpec(
     component: Erased,
+    def_id: Int,
     component_name: String,
     key: String,
     props: Erased,
@@ -194,6 +195,7 @@ pub opaque type KeepAlivePolicy {
   KeepAlways
   KeepWhenKey(predicate: fn(String) -> Bool)
   KeepWhenChild(
+    def_id: Int,
     component_name: String,
     child_key: String,
     predicate: fn(Erased, Erased) -> Bool,
@@ -642,8 +644,8 @@ pub fn register_keep_alive() -> Nil {
     case policy {
       KeepAlways -> keep_alive_engine.KaAlways
       KeepWhenKey(pred) -> keep_alive_engine.KaWhenKey(pred)
-      KeepWhenChild(component_name, child_key, pred) ->
-        keep_alive_engine.KaWhenChild(component_name, child_key, pred)
+      KeepWhenChild(def_id, component_name, child_key, pred) ->
+        keep_alive_engine.KaWhenChild(def_id, component_name, child_key, pred)
     }
   })
 }
@@ -977,182 +979,291 @@ pub fn is_void_tag(tag: String) -> Bool {
 }
 
 // =============================================================================
-// Package-Internal Zero-Alloc AST Projections & Constructors
+// Package-Internal Pure-Gleam AST Projections & Constructors
 // (Consumed by `lui/internal/kernel`, `lui/internal/runtime`, `lui/html/server`,
-//  `lui/component`, and `lui/testing/scene`.)
+//  `lui/component`, and `lui/testing/test_host`.)
 // =============================================================================
 
-// Integer node tags: 0..5 are streamable (`tag <= 5`); 6=Text, 7=Empty, 8=Fragment.
-// Checked in runtime frequency order (`Element`, `Text`, `Child`, `Headless`, `Lazy`, ...)
-// while letting callers dispatch via integer equality with zero `instanceof` checks.
+@internal
+pub type NodeKind {
+  ElementKind
+  TextKind
+  FragmentKind
+  LazyKind
+  ChildKindNode
+  HeadlessKind
+  SlotKind
+  KeepAliveKind
+  EmptyKind
+}
 
 @internal
-pub const node_element = 0
-
-@internal
-pub const node_child = 1
-
-@internal
-pub const node_headless = 2
-
-@internal
-pub const node_lazy = 3
-
-@internal
-pub const node_keep_alive = 4
-
-@internal
-pub const node_slot = 5
-
-@internal
-pub const node_text = 6
-
-@internal
-pub const node_empty = 7
-
-@internal
-pub const node_fragment = 8
-
-@internal
-pub fn node_tag(node: Node(msg)) -> Int {
+pub fn node_kind(node: Node(msg)) -> NodeKind {
   case node {
-    Element(..) -> node_element
-    Text(_) -> node_text
-    Child(_) -> node_child
-    Headless(_) -> node_headless
-    Lazy(..) -> node_lazy
-    Empty -> node_empty
-    Fragment(_) -> node_fragment
-    KeepAlive(..) -> node_keep_alive
-    SlotOutlet(_) -> node_slot
+    Element(..) -> ElementKind
+    Text(_) -> TextKind
+    Child(_) -> ChildKindNode
+    Headless(_) -> HeadlessKind
+    Lazy(..) -> LazyKind
+    Empty -> EmptyKind
+    Fragment(_) -> FragmentKind
+    KeepAlive(..) -> KeepAliveKind
+    SlotOutlet(_) -> SlotKind
   }
 }
 
-@external(javascript, "../lui_ffi.mjs", "v_el_tag")
 @internal
-pub fn element_tag(node: Node(msg)) -> String
-
-@external(javascript, "../lui_ffi.mjs", "v_el_key")
-@internal
-pub fn element_key(node: Node(msg)) -> Option(String)
-
-@external(javascript, "../lui_ffi.mjs", "v_el_class")
-@internal
-pub fn element_class(node: Node(msg)) -> String
-
-@external(javascript, "../lui_ffi.mjs", "v_el_attrs")
-@internal
-pub fn element_attrs(node: Node(msg)) -> List(Attr)
-
-@external(javascript, "../lui_ffi.mjs", "v_el_styles")
-@internal
-pub fn element_styles(node: Node(msg)) -> List(#(String, String))
-
-@external(javascript, "../lui_ffi.mjs", "v_el_events")
-@internal
-pub fn element_events(node: Node(msg)) -> List(EventHandler(msg))
-
-@external(javascript, "../lui_ffi.mjs", "v_el_mounts")
-@internal
-pub fn element_mounts(node: Node(msg)) -> List(MountHook(msg))
-
-@external(javascript, "../lui_ffi.mjs", "v_el_children")
-@internal
-pub fn element_children(node: Node(msg)) -> List(Node(msg))
-
-@external(javascript, "../lui_ffi.mjs", "v_txt_content")
-@internal
-pub fn text_content(node: Node(msg)) -> String
-
-@external(javascript, "../lui_ffi.mjs", "v_frag_children")
-@internal
-pub fn fragment_nodes(node: Node(msg)) -> List(Node(msg))
-
-@external(javascript, "../lui_ffi.mjs", "v_lz_render")
-@internal
-pub fn lazy_render(node: Node(msg)) -> fn() -> Node(msg)
-
-@external(javascript, "../lui_ffi.mjs", "v_lz_key")
-@internal
-pub fn lazy_key(node: Node(msg)) -> String
-
-@external(javascript, "../lui_ffi.mjs", "v_lz_arg1")
-@internal
-pub fn lazy_arg1(node: Node(msg)) -> Erased
-
-@external(javascript, "../lui_ffi.mjs", "v_lz_arg2")
-@internal
-pub fn lazy_arg2(node: Node(msg)) -> Erased
-
-@external(javascript, "../lui_ffi.mjs", "v_lz_arg3")
-@internal
-pub fn lazy_arg3(node: Node(msg)) -> Erased
-
-@external(javascript, "../lui_ffi.mjs", "v_lz_arity")
-@internal
-pub fn lazy_arity(node: Node(msg)) -> Int
-
-@external(javascript, "../lui_ffi.mjs", "v_ch_spec")
-@internal
-pub fn child_spec(node: Node(msg)) -> ChildSpec(msg)
-
-@external(javascript, "../lui_ffi.mjs", "v_hl_spec")
-@internal
-pub fn headless_spec(node: Node(msg)) -> HeadlessSpec(msg)
-
-@external(javascript, "../lui_ffi.mjs", "v_slot_name")
-@internal
-pub fn slot_name(node: Node(msg)) -> String
-
-@external(javascript, "../lui_ffi.mjs", "v_ka_child")
-@internal
-pub fn kept_child(node: Node(msg)) -> Node(msg)
-
-@external(javascript, "../lui_ffi.mjs", "v_ka_key")
-@internal
-pub fn keep_alive_key(node: Node(msg)) -> String
-
-@external(javascript, "../lui_ffi.mjs", "v_ka_policy")
-@internal
-pub fn keep_alive_policy(node: Node(msg)) -> KeepAlivePolicy
+pub fn element_tag(node: Node(msg)) -> String {
+  case node {
+    Element(tag:, ..) -> tag
+    _ -> ""
+  }
+}
 
 @internal
-pub const child_normal = 0
+pub fn element_key(node: Node(msg)) -> Option(String) {
+  case node {
+    Element(key:, ..) -> key
+    _ -> None
+  }
+}
 
 @internal
-pub const child_lazy = 1
+pub fn element_class(node: Node(msg)) -> String {
+  case node {
+    Element(class_name:, ..) -> class_name
+    _ -> ""
+  }
+}
 
 @internal
-pub const child_feature = 2
+pub fn element_attrs(node: Node(msg)) -> List(Attr) {
+  case node {
+    Element(attrs:, ..) -> attrs
+    _ -> []
+  }
+}
 
 @internal
-pub const child_provided_sync = 3
+pub fn element_styles(node: Node(msg)) -> List(#(String, String)) {
+  case node {
+    Element(styles:, ..) -> styles
+    _ -> []
+  }
+}
 
 @internal
-pub const child_provided_lazy = 4
+pub fn element_events(node: Node(msg)) -> List(EventHandler(msg)) {
+  case node {
+    Element(events:, ..) -> events
+    _ -> []
+  }
+}
 
 @internal
-pub fn child_kind_tag(spec: ChildSpec(msg)) -> Int {
+pub fn element_mounts(node: Node(msg)) -> List(MountHook(msg)) {
+  case node {
+    Element(mounts:, ..) -> mounts
+    _ -> []
+  }
+}
+
+@internal
+pub fn element_children(node: Node(msg)) -> List(Node(msg)) {
+  case node {
+    Element(children:, ..) -> children
+    _ -> []
+  }
+}
+
+@internal
+pub fn text_content(node: Node(msg)) -> String {
+  case node {
+    Text(content) -> content
+    _ -> ""
+  }
+}
+
+@internal
+pub fn fragment_nodes(node: Node(msg)) -> List(Node(msg)) {
+  case node {
+    Fragment(children) -> children
+    _ -> []
+  }
+}
+
+@internal
+pub fn lazy_render(node: Node(msg)) -> fn() -> Node(msg) {
+  case node {
+    Lazy(render:, ..) -> render
+    _ -> empty
+  }
+}
+
+@internal
+pub fn lazy_key(node: Node(msg)) -> String {
+  case node {
+    Lazy(key:, ..) -> key
+    _ -> ""
+  }
+}
+
+@internal
+pub fn lazy_arg1(node: Node(msg)) -> Erased {
+  case node {
+    Lazy(arg1:, ..) -> arg1
+    _ -> ffi.unsafe_coerce(Nil)
+  }
+}
+
+@internal
+pub fn lazy_arg2(node: Node(msg)) -> Erased {
+  case node {
+    Lazy(arg2:, ..) -> arg2
+    _ -> ffi.unsafe_coerce(Nil)
+  }
+}
+
+@internal
+pub fn lazy_arg3(node: Node(msg)) -> Erased {
+  case node {
+    Lazy(arg3:, ..) -> arg3
+    _ -> ffi.unsafe_coerce(Nil)
+  }
+}
+
+@internal
+pub fn lazy_arity(node: Node(msg)) -> Int {
+  case node {
+    Lazy(arity:, ..) -> arity
+    _ -> 0
+  }
+}
+
+fn empty_child_spec() -> ChildSpec(msg) {
+  ChildSpec(
+    kind: FeatureChild(""),
+    component_name: "",
+    key: "",
+    props: ffi.unsafe_coerce(Nil),
+    on_emit: None,
+    slots: [],
+    loading_fallback: None,
+    fallback: None,
+    on_failure: None,
+  )
+}
+
+fn empty_headless_spec() -> HeadlessSpec(msg) {
+  HeadlessSpec(
+    component: ffi.unsafe_coerce(Nil),
+    def_id: 0,
+    component_name: "",
+    key: "",
+    props: ffi.unsafe_coerce(Nil),
+    on_emit: None,
+    render: fn(_) { Empty },
+    fallback: None,
+    on_failure: None,
+  )
+}
+
+@internal
+pub fn child_spec(node: Node(msg)) -> ChildSpec(msg) {
+  case node {
+    Child(spec) -> spec
+    _ -> empty_child_spec()
+  }
+}
+
+@internal
+pub fn headless_spec(node: Node(msg)) -> HeadlessSpec(msg) {
+  case node {
+    Headless(spec) -> spec
+    _ -> empty_headless_spec()
+  }
+}
+
+@internal
+pub fn slot_name(node: Node(msg)) -> String {
+  case node {
+    SlotOutlet(name) -> name
+    _ -> ""
+  }
+}
+
+@internal
+pub fn kept_child(node: Node(msg)) -> Node(msg) {
+  case node {
+    KeepAlive(child:, ..) -> child
+    _ -> Empty
+  }
+}
+
+@internal
+pub fn keep_alive_key(node: Node(msg)) -> String {
+  case node {
+    KeepAlive(key:, ..) -> key
+    _ -> ""
+  }
+}
+
+@internal
+pub fn keep_alive_policy(node: Node(msg)) -> KeepAlivePolicy {
+  case node {
+    KeepAlive(policy:, ..) -> policy
+    _ -> KeepAlways
+  }
+}
+
+@internal
+pub type ChildNodeKind {
+  NormalChildKind
+  LazyChildKind
+  FeatureChildKind
+  ProvidedSyncKind
+  ProvidedLazyKind
+}
+
+@internal
+pub fn child_kind(spec: ChildSpec(msg)) -> ChildNodeKind {
   case spec.kind {
-    NormalChild(_) -> child_normal
-    LazyChild(_) -> child_lazy
-    FeatureChild(_) -> child_feature
-    ProvidedSyncFeature(_, _) -> child_provided_sync
-    ProvidedLazyFeature(_, _) -> child_provided_lazy
+    NormalChild(_, _) -> NormalChildKind
+    LazyChild(_, _) -> LazyChildKind
+    FeatureChild(_) -> FeatureChildKind
+    ProvidedSyncFeature(_, _) -> ProvidedSyncKind
+    ProvidedLazyFeature(_, _) -> ProvidedLazyKind
   }
 }
 
-@external(javascript, "../lui_ffi.mjs", "v_ck_payload")
 @internal
-pub fn child_kind_payload(spec: ChildSpec(msg)) -> Erased
+pub fn child_kind_payload(spec: ChildSpec(msg)) -> Erased {
+  case spec.kind {
+    NormalChild(comp, _) | ProvidedSyncFeature(_, comp) -> comp
+    LazyChild(handle, _) | ProvidedLazyFeature(_, handle) -> handle
+    FeatureChild(_) -> ffi.unsafe_coerce(Nil)
+  }
+}
 
-@external(javascript, "../lui_ffi.mjs", "v_ck_feature_id")
 @internal
-pub fn child_kind_feature_id(spec: ChildSpec(msg)) -> String
+pub fn child_kind_feature_id(spec: ChildSpec(msg)) -> String {
+  case spec.kind {
+    FeatureChild(feature_id) -> feature_id
+    NormalChild(_, _)
+    | LazyChild(_, _)
+    | ProvidedSyncFeature(_, _)
+    | ProvidedLazyFeature(_, _) -> ""
+  }
+}
 
-@external(javascript, "../lui_ffi.mjs", "v_ck_token")
 @internal
-pub fn child_kind_token(spec: ChildSpec(msg)) -> Int
+pub fn child_kind_token(spec: ChildSpec(msg)) -> Int {
+  case spec.kind {
+    NormalChild(_, def_id) | LazyChild(_, def_id) -> def_id
+    ProvidedSyncFeature(token, _) | ProvidedLazyFeature(token, _) -> token
+    FeatureChild(_) -> 0
+  }
+}
 
 @internal
 pub fn child_name(spec: ChildSpec(msg)) -> String {
@@ -1198,6 +1309,11 @@ pub fn child_on_failure(
   spec: ChildSpec(msg),
 ) -> Option(fn(String) -> Option(msg)) {
   spec.on_failure
+}
+
+@internal
+pub fn headless_def_id(spec: HeadlessSpec(msg)) -> Int {
+  spec.def_id
 }
 
 @internal
@@ -1251,6 +1367,7 @@ pub fn headless_on_failure(
 @internal
 pub fn normal_child_node(
   comp: Erased,
+  def_id: Int,
   name: String,
   key: String,
   props: Erased,
@@ -1260,7 +1377,7 @@ pub fn normal_child_node(
   on_failure: Option(fn(String) -> Option(msg)),
 ) -> Node(msg) {
   Child(ChildSpec(
-    kind: NormalChild(comp),
+    kind: NormalChild(comp, def_id),
     component_name: name,
     key: key,
     props: props,
@@ -1275,6 +1392,7 @@ pub fn normal_child_node(
 @internal
 pub fn lazy_child_node(
   handle: Erased,
+  def_id: Int,
   name: String,
   key: String,
   props: Erased,
@@ -1285,7 +1403,7 @@ pub fn lazy_child_node(
   on_failure: Option(fn(String) -> Option(msg)),
 ) -> Node(msg) {
   Child(ChildSpec(
-    kind: LazyChild(handle),
+    kind: LazyChild(handle, def_id),
     component_name: name,
     key: key,
     props: props,
@@ -1377,6 +1495,7 @@ pub fn provided_lazy_child_node(
 @internal
 pub fn headless_node(
   comp: Erased,
+  def_id: Int,
   name: String,
   key: String,
   props: Erased,
@@ -1387,6 +1506,7 @@ pub fn headless_node(
 ) -> Node(msg) {
   Headless(HeadlessSpec(
     component: comp,
+    def_id: def_id,
     component_name: name,
     key: key,
     props: props,
@@ -1400,6 +1520,7 @@ pub fn headless_node(
 @internal
 pub fn keep_alive_child_node(
   key: String,
+  def_id: Int,
   component_name: String,
   child_key: String,
   predicate: fn(Erased, Erased) -> Bool,
@@ -1408,7 +1529,7 @@ pub fn keep_alive_child_node(
   register_keep_alive()
   KeepAlive(
     key: key,
-    policy: KeepWhenChild(component_name, child_key, predicate),
+    policy: KeepWhenChild(def_id, component_name, child_key, predicate),
     child: child,
   )
 }
@@ -1416,20 +1537,18 @@ pub fn keep_alive_child_node(
 // --- Package-Internal EventHandler & MountHook Projections ---
 
 @internal
-pub const event_static = 0
+pub type EventHandlerKind {
+  StaticEventKind
+  DynamicEventKind
+  BoundEventKind
+}
 
 @internal
-pub const event_dynamic = 1
-
-@internal
-pub const event_bound = 2
-
-@internal
-pub fn event_handler_kind(handler: EventHandler(msg)) -> Int {
+pub fn event_handler_kind(handler: EventHandler(msg)) -> EventHandlerKind {
   case handler {
-    StaticHandler(..) -> event_static
-    EventHandler(..) -> event_dynamic
-    BoundEvent(..) -> event_bound
+    StaticHandler(..) -> StaticEventKind
+    EventHandler(..) -> DynamicEventKind
+    BoundEvent(..) -> BoundEventKind
   }
 }
 
@@ -1455,29 +1574,49 @@ pub fn scene_message(
   }
 }
 
-@external(javascript, "../lui_ffi.mjs", "v_ev_static_msg")
 @internal
-pub fn event_static_erased(handler: EventHandler(msg)) -> Erased
+pub fn event_static_erased(handler: EventHandler(msg)) -> Erased {
+  case handler {
+    StaticHandler(message:, ..) -> ffi.unsafe_coerce(message)
+    EventHandler(..) | BoundEvent(..) -> ffi.unsafe_coerce(Nil)
+  }
+}
 
-@external(javascript, "../lui_ffi.mjs", "v_ev_dyn_fn")
 @internal
 pub fn event_dynamic_erased(
   handler: EventHandler(msg),
-) -> fn(EventPayload) -> Option(Erased)
+) -> fn(EventPayload) -> Option(Erased) {
+  case handler {
+    EventHandler(handler: f, ..) -> ffi.unsafe_coerce(f)
+    StaticHandler(..) | BoundEvent(..) -> fn(_) { None }
+  }
+}
 
-@external(javascript, "../lui_ffi.mjs", "v_ev_bound_owner")
 @internal
-pub fn event_bound_owner_id(handler: EventHandler(msg)) -> Int
+pub fn event_bound_owner_id(handler: EventHandler(msg)) -> Int {
+  case handler {
+    BoundEvent(owner_instance_id:, ..) -> owner_instance_id
+    StaticHandler(..) | EventHandler(..) -> 0
+  }
+}
 
-@external(javascript, "../lui_ffi.mjs", "v_ev_bound_depth")
 @internal
-pub fn event_bound_depth(handler: EventHandler(msg)) -> Int
+pub fn event_bound_depth(handler: EventHandler(msg)) -> Int {
+  case handler {
+    BoundEvent(owner_depth:, ..) -> owner_depth
+    StaticHandler(..) | EventHandler(..) -> 0
+  }
+}
 
-@external(javascript, "../lui_ffi.mjs", "v_ev_bound_dispatch")
 @internal
 pub fn event_bound_dispatch(
   handler: EventHandler(msg),
-) -> fn(EventPayload) -> Option(Erased)
+) -> fn(EventPayload) -> Option(Erased) {
+  case handler {
+    BoundEvent(dispatch_erased:, ..) -> dispatch_erased
+    StaticHandler(..) | EventHandler(..) -> fn(_) { None }
+  }
+}
 
 @internal
 pub fn bind_event_handler(
@@ -1534,13 +1673,21 @@ pub fn mount_hook_is_own(hook: MountHook(msg)) -> Bool {
   }
 }
 
-@external(javascript, "../lui_ffi.mjs", "v_mh_owner")
 @internal
-pub fn mount_hook_owner_id(hook: MountHook(msg)) -> Int
+pub fn mount_hook_owner_id(hook: MountHook(msg)) -> Int {
+  case hook {
+    BoundMount(owner_instance_id:, ..) -> owner_instance_id
+    OwnMount(_) -> 0
+  }
+}
 
-@external(javascript, "../lui_ffi.mjs", "v_mh_depth")
 @internal
-pub fn mount_hook_owner_depth(hook: MountHook(msg)) -> Int
+pub fn mount_hook_owner_depth(hook: MountHook(msg)) -> Int {
+  case hook {
+    BoundMount(owner_depth:, ..) -> owner_depth
+    OwnMount(_) -> 0
+  }
+}
 
 @internal
 pub fn mount_hook_mount(hook: MountHook(msg)) -> Mount(Erased) {

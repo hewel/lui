@@ -3,13 +3,14 @@ import gleam/option.{type Option, None, Some}
 import lui/internal/ffi.{
   type Erased, type MutMap, type MutSet, type Ref, type Vec,
 }
-import lui/mount.{type Mount}
+import lui/mount.{type Mount, type MountFamily}
 
 /// Opaque runtime mount engine state for an active element mount hook.
 pub type ActiveMount(host_node) {
   ActiveMount(
     key: String,
     name: String,
+    family: MountFamily,
     owner_id: Int,
     owner_depth: Int,
     args_key: Ref(String),
@@ -277,6 +278,7 @@ fn make_active_mount(
   ActiveMount(
     key: mount_entry_key(rm.owner_id, name),
     name: name,
+    family: mount.mount_family(rm.mount),
     owner_id: rm.owner_id,
     owner_depth: rm.owner_depth,
     args_key: ffi.new_ref(mount.mount_args_key(rm.mount)),
@@ -451,12 +453,13 @@ fn reconcile_ranked_mounts(
           schedule_mount_start(env, entry)
         }
         Some(existing) -> {
-          ffi.set_ref(existing.resolve_ref, mount.mount_resolve(rm.mount))
-          ffi.set_ref(existing.mount_spec, rm.mount)
           let prev_args = ffi.get_ref(existing.args_key)
           let next_args = mount.mount_args_key(rm.mount)
           let next_is_live = is_live_mount_spec(rm.mount)
-          case existing.is_live == next_is_live {
+          let same_contract =
+            existing.is_live == next_is_live
+            && existing.family == mount.mount_family(rm.mount)
+          case same_contract {
             False -> {
               stop_active_mount(existing)
               let fresh = make_active_mount(rm, dom)
@@ -465,10 +468,22 @@ fn reconcile_ranked_mounts(
             }
             True ->
               case prev_args == next_args {
-                True -> ffi.vec_push(out, existing)
+                True -> {
+                  ffi.set_ref(
+                    existing.resolve_ref,
+                    mount.mount_resolve(rm.mount),
+                  )
+                  ffi.set_ref(existing.mount_spec, rm.mount)
+                  ffi.vec_push(out, existing)
+                }
                 False ->
                   case existing.is_live {
                     True -> {
+                      ffi.set_ref(
+                        existing.resolve_ref,
+                        mount.mount_resolve(rm.mount),
+                      )
+                      ffi.set_ref(existing.mount_spec, rm.mount)
                       ffi.set_ref(existing.args_key, next_args)
                       ffi.vec_push(out, existing)
                       let new_args = next_args

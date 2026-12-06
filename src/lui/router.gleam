@@ -144,6 +144,7 @@ type PendingPop {
 pub opaque type Router(a) {
   Router(
     id: String,
+    sub_key: subscription.SubKey(Location(a)),
     routes: Route(a),
     fallback: a,
     history: HistoryPort,
@@ -533,8 +534,10 @@ fn create_router(
 ) -> Router(a) {
   let #(url, hash) = split_url_and_hash_for(routes, initial.url)
   let parsed = option.unwrap(route.parse_url(routes, initial.url), fallback)
+  let id = "router:" <> fresh_key()
   Router(
-    id: "router:" <> fresh_key(),
+    id: id,
+    sub_key: subscription.sub_key(id),
     routes: routes,
     fallback: fallback,
     history: history,
@@ -861,9 +864,12 @@ pub fn subscription(
   router: Router(a),
   to_msg: fn(Location(a)) -> msg,
 ) -> Subscription(msg) {
-  subscription.make("lui/router", router.id, fn(dispatch) {
-    listen(router, dispatch)
-  })
+  subscription.make_keyed_as(
+    router.sub_key,
+    "lui/router",
+    router.id,
+    fn(dispatch) { listen(router, dispatch) },
+  )
   |> subscription.map(to_msg)
 }
 
@@ -889,7 +895,7 @@ fn pop_subscription(
   router: Router(a),
   name: String,
 ) -> Subscription(Location(a)) {
-  subscription.make(name, router.id, fn(dispatch) {
+  subscription.make_keyed_as(router.sub_key, name, router.id, fn(dispatch) {
     listen(router, fn(location) {
       case location.action {
         NavPop -> dispatch(location)

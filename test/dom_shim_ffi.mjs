@@ -549,6 +549,9 @@ class ShimElement extends ShimNode {
 
 function compileSelector(sel) {
   const s = sel.trim();
+  if (s === "") {
+    throw new SyntaxError("Empty selector");
+  }
   if (s.startsWith("#")) {
     const id = s.slice(1);
     return (el) => el.getAttribute("id") === id;
@@ -562,6 +565,9 @@ function compileSelector(sel) {
     const [, name, val] = attrMatch;
     if (val === undefined) return (el) => el.hasAttribute(name);
     return (el) => el.getAttribute(name) === val;
+  }
+  if (s.includes("[") || s.includes("]")) {
+    throw new SyntaxError("Invalid selector: " + sel);
   }
   const lower = s.toLowerCase();
   return (el) => el.localName.toLowerCase() === lower;
@@ -949,4 +955,39 @@ export function throw_null_proto() {
 
 export function throw_error(message) {
   throw new Error(message);
+}
+
+export function dispatch_nonfinite_pointer(el) {
+  el.getBoundingClientRect = () => ({ left: Number.POSITIVE_INFINITY, top: Number.NaN });
+  const ev = new ShimEvent("pointerdown", {
+    bubbles: true,
+    cancelable: true,
+    clientX: Number.NaN,
+    clientY: Number.POSITIVE_INFINITY,
+    button: 1e20,
+    buttons: -Number.POSITIVE_INFINITY,
+    pointerId: Number.NaN,
+    pointerType: "mouse",
+  });
+  el.dispatchEvent(ev);
+  return ev.defaultPrevented;
+}
+
+export function history_replace_max_safe_stamp(url) {
+  window.history.replaceState(
+    {
+      __lui_history: {
+        lineage: "old-lineage",
+        key: "max-entry",
+        index: Number.MAX_SAFE_INTEGER,
+      },
+    },
+    "",
+    url,
+  );
+  return undefined;
+}
+
+export function unpaired_surrogate() {
+  return JSON.parse('"\\uD800"');
 }

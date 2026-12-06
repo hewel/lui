@@ -78,6 +78,30 @@ pub fn feature_registry_key_once(make: fn() -> a) -> a
 @external(javascript, "../../lui_ffi.mjs", "query_client_key_once")
 pub fn query_client_key_once(make: fn() -> a) -> a
 
+@external(javascript, "../../lui_ffi.mjs", "feature_provider_once")
+pub fn feature_provider_once(make: fn() -> a) -> a
+
+@external(javascript, "../../lui_ffi.mjs", "html_sub_document_key_once")
+pub fn html_sub_document_key_once(make: fn() -> a) -> a
+
+@external(javascript, "../../lui_ffi.mjs", "html_sub_window_key_once")
+pub fn html_sub_window_key_once(make: fn() -> a) -> a
+
+@external(javascript, "../../lui_ffi.mjs", "html_sub_raf_key_once")
+pub fn html_sub_raf_key_once(make: fn() -> a) -> a
+
+@external(javascript, "../../lui_ffi.mjs", "html_sub_every_key_once")
+pub fn html_sub_every_key_once(make: fn() -> a) -> a
+
+@external(javascript, "../../lui_ffi.mjs", "html_sub_popstate_key_once")
+pub fn html_sub_popstate_key_once(make: fn() -> a) -> a
+
+@external(javascript, "../../lui_ffi.mjs", "register_test_node")
+pub fn register_test_node(node: a) -> a
+
+@external(javascript, "../../lui_ffi.mjs", "is_test_node")
+pub fn is_test_node(node: a) -> Bool
+
 // --- Mutable Ref ---
 
 @external(javascript, "../../lui_ffi.mjs", "new_ref")
@@ -516,8 +540,8 @@ pub fn call_ka_sweep(env: a, owner: b) -> Nil
 @external(javascript, "../../lui_ffi.mjs", "call_ka_evict")
 pub fn call_ka_evict(env: a, batch: Vec(b)) -> Nil
 
-@external(javascript, "../../lui_ffi.mjs", "encode_uri_component")
-pub fn encode_uri_component(s: String) -> String
+@external(javascript, "../../lui_ffi.mjs", "try_encode_uri_component")
+pub fn try_encode_uri_component(s: String) -> Result(String, String)
 
 @external(javascript, "../../lui_ffi.mjs", "decode_uri_component")
 pub fn decode_uri_component(s: String) -> Result(String, String)

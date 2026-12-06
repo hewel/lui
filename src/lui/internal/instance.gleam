@@ -111,6 +111,12 @@ pub fn comp_def(inst: Instance(h)) -> Erased
 @external(javascript, "../../lui_ffi.mjs", "inst_set_comp_def")
 pub fn set_comp_def(inst: Instance(h), value: Erased) -> Nil
 
+@external(javascript, "../../lui_ffi.mjs", "inst_def_id")
+pub fn def_id(inst: Instance(h)) -> Int
+
+@external(javascript, "../../lui_ffi.mjs", "inst_set_def_id")
+pub fn set_def_id(inst: Instance(h), value: Int) -> Nil
+
 @external(javascript, "../../lui_ffi.mjs", "inst_props")
 pub fn props(inst: Instance(h)) -> Erased
 
@@ -119,6 +125,9 @@ pub fn set_props(inst: Instance(h), value: Erased) -> Nil
 
 @external(javascript, "../../lui_ffi.mjs", "inst_model")
 pub fn model(inst: Instance(h)) -> Erased
+
+@external(javascript, "../../lui_ffi.mjs", "inst_model_opt")
+pub fn model_opt(inst: Instance(h)) -> Option(Erased)
 
 @external(javascript, "../../lui_ffi.mjs", "inst_set_model")
 pub fn set_model(inst: Instance(h), value: Erased) -> Nil

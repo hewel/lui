@@ -18,22 +18,54 @@ pub type Dep {
   NullDep
 }
 
+/// Typed identity key for a persistent subscription whose emitted raw value type
+/// stays fixed across renders (enabling stale-closure-free `map` without restarts).
+pub opaque type SubKey(raw) {
+  SubKey(id: Int, name: String)
+}
+
+/// Typed identity key for a `direct` host subscription whose `state` and emitted
+/// raw value types stay fixed across renders (enabling in-place `state` & `map` updates).
+pub opaque type DirectKey(state, raw) {
+  DirectKey(id: Int, name: String)
+}
+
+@internal
+pub type SubFamily {
+  UnmappedSub
+  KeyedSub(Int)
+  EphemeralSub(Int)
+}
+
+/// Allocate a fresh typed `SubKey(raw)` with a human-readable `name`.
+pub fn sub_key(name: String) -> SubKey(raw) {
+  SubKey(id: ffi.next_uid(), name: name)
+}
+
+/// Allocate a fresh typed `DirectKey(state, raw)` with a human-readable `name`.
+pub fn direct_key(name: String) -> DirectKey(state, raw) {
+  DirectKey(id: ffi.next_uid(), name: name)
+}
+
 /// Keyed live subscription managed by the component runtime.
 ///
 /// The `resolve` function is stored separately from `start`/`attach` so `map`
-/// composes without stale closures when a subscription stays alive across re-renders.
+/// composes without stale closures when a subscription stays alive across re-renders
+/// under the same typed resource family.
 pub opaque type Subscription(msg) {
   None
   Batch(List(Subscription(msg)))
   Sub(
     key: String,
     deps_key: String,
+    family: SubFamily,
     start: fn(fn(Erased) -> Nil) -> Unsubscribe,
     resolve: fn(Erased) -> Option(msg),
   )
   DirectSub(
     key: String,
     deps_key: String,
+    family: SubFamily,
     state: Erased,
     attach: fn(fn() -> Erased, fn(Erased) -> Nil) -> Unsubscribe,
     resolve: fn(Erased) -> Option(msg),
@@ -109,6 +141,9 @@ pub fn full_key(key: String, deps_key: String) -> String {
 
 /// Create a keyed live subscription. While `full_key(key, deps_key)` stays unchanged
 /// across renders, the runtime keeps the subscription running without restarting it.
+///
+/// Use `make_keyed` with a persistent `SubKey` when piping into `map` / `map_maybe`
+/// so message mapping updates in place without tearing down the subscription.
 pub fn make(
   key: String,
   deps_key: String,
@@ -117,6 +152,7 @@ pub fn make(
   Sub(
     key: key,
     deps_key: deps_key,
+    family: UnmappedSub,
     start: fn(emit_erased) {
       start(fn(m) { emit_erased(ffi.unsafe_coerce(m)) })
     },
@@ -124,19 +160,61 @@ pub fn make(
   )
 }
 
-/// Create a synchronous direct host subscription whose `state` updates in place
-/// on every render while `full_key(key, deps_key)` remains unchanged.
+/// Create a typed-key live subscription that stays alive across `map` / `map_maybe`
+/// closure changes with zero restarts.
+pub fn make_keyed(
+  key: SubKey(msg),
+  deps_key: String,
+  start: fn(fn(msg) -> Nil) -> Unsubscribe,
+) -> Subscription(msg) {
+  make_keyed_as(key, key.name, deps_key, start)
+}
+
+/// Create a typed-key live subscription under an explicit string `instance_key`,
+/// sharing the typed source-message contract of `key`.
+pub fn make_keyed_as(
+  key: SubKey(msg),
+  instance_key: String,
+  deps_key: String,
+  start: fn(fn(msg) -> Nil) -> Unsubscribe,
+) -> Subscription(msg) {
+  Sub(
+    key: instance_key,
+    deps_key: deps_key,
+    family: KeyedSub(key.id),
+    start: fn(emit_erased) {
+      start(fn(m) { emit_erased(ffi.unsafe_coerce(m)) })
+    },
+    resolve: fn(raw) { Some(ffi.unsafe_coerce(raw)) },
+  )
+}
+
+/// Create a synchronous direct host subscription whose typed `state` updates in place
+/// on every render while `key` and `deps_key` remain unchanged.
 /// The `attach` callback receives `get_state: fn() -> state` so handlers always
 /// read the latest render's state without detaching/reattaching DOM listeners.
 pub fn direct(
-  key: String,
+  key: DirectKey(state, msg),
+  deps_key: String,
+  state: state,
+  attach: fn(fn() -> state, fn(msg) -> Nil) -> Unsubscribe,
+) -> Subscription(msg) {
+  direct_as(key, key.name, deps_key, state, attach)
+}
+
+/// Create a typed direct host subscription under an explicit string `instance_key`,
+/// sharing the typed `(state, msg)` contract of `key`.
+pub fn direct_as(
+  key: DirectKey(state, msg),
+  instance_key: String,
   deps_key: String,
   state: state,
   attach: fn(fn() -> state, fn(msg) -> Nil) -> Unsubscribe,
 ) -> Subscription(msg) {
   DirectSub(
-    key: key,
+    key: instance_key,
     deps_key: deps_key,
+    family: KeyedSub(key.id),
     state: ffi.unsafe_coerce(state),
     attach: fn(get_state_erased, emit_erased) {
       attach(fn() { ffi.unsafe_coerce(get_state_erased()) }, fn(m) {
@@ -147,22 +225,65 @@ pub fn direct(
   )
 }
 
-/// Transform messages emitted by a subscription without restarting it on re-render.
+fn mapped_family(family: SubFamily) -> SubFamily {
+  case family {
+    UnmappedSub -> EphemeralSub(ffi.next_uid())
+    KeyedSub(id) -> KeyedSub(id)
+    EphemeralSub(id) -> EphemeralSub(id)
+  }
+}
+
+/// Transform messages emitted by a subscription.
+/// Subscriptions created via `make_keyed` / `direct` update their mapper in place
+/// without restarting; unkeyed `make` subscriptions restart safely on re-render.
 pub fn map(sub: Subscription(a), f: fn(a) -> b) -> Subscription(b) {
   case sub {
     None -> None
     Batch(items) -> Batch(list.map(items, fn(s) { map(s, f) }))
-    Sub(key, deps_key, start, resolve) ->
-      Sub(key: key, deps_key: deps_key, start: start, resolve: fn(raw) {
-        option.map(resolve(raw), f)
-      })
-    DirectSub(key, deps_key, state, attach, resolve) ->
+    Sub(key, deps_key, family, start, resolve) ->
+      Sub(
+        key: key,
+        deps_key: deps_key,
+        family: mapped_family(family),
+        start: start,
+        resolve: fn(raw) { option.map(resolve(raw), f) },
+      )
+    DirectSub(key, deps_key, family, state, attach, resolve) ->
       DirectSub(
         key: key,
         deps_key: deps_key,
+        family: mapped_family(family),
         state: state,
         attach: attach,
         resolve: fn(raw) { option.map(resolve(raw), f) },
+      )
+  }
+}
+
+/// Filter-map messages emitted by a subscription (`None` ignores an emission).
+pub fn map_maybe(
+  sub: Subscription(a),
+  f: fn(a) -> Option(b),
+) -> Subscription(b) {
+  case sub {
+    None -> None
+    Batch(items) -> Batch(list.map(items, fn(s) { map_maybe(s, f) }))
+    Sub(key, deps_key, family, start, resolve) ->
+      Sub(
+        key: key,
+        deps_key: deps_key,
+        family: mapped_family(family),
+        start: start,
+        resolve: fn(raw) { option.then(resolve(raw), f) },
+      )
+    DirectSub(key, deps_key, family, state, attach, resolve) ->
+      DirectSub(
+        key: key,
+        deps_key: deps_key,
+        family: mapped_family(family),
+        state: state,
+        attach: attach,
+        resolve: fn(raw) { option.then(resolve(raw), f) },
       )
   }
 }
@@ -172,12 +293,19 @@ pub fn as_noop(sub: Subscription(a)) -> Subscription(b) {
   case sub {
     None -> None
     Batch(items) -> Batch(list.map(items, as_noop))
-    Sub(key, deps_key, start, _resolve) ->
-      Sub(key: key, deps_key: deps_key, start: start, resolve: fn(_) { OptNone })
-    DirectSub(key, deps_key, state, attach, _resolve) ->
+    Sub(key, deps_key, family, start, _resolve) ->
+      Sub(
+        key: key,
+        deps_key: deps_key,
+        family: mapped_family(family),
+        start: start,
+        resolve: fn(_) { OptNone },
+      )
+    DirectSub(key, deps_key, family, state, attach, _resolve) ->
       DirectSub(
         key: key,
         deps_key: deps_key,
+        family: mapped_family(family),
         state: state,
         attach: attach,
         resolve: fn(_) { OptNone },
@@ -188,17 +316,26 @@ pub fn as_noop(sub: Subscription(a)) -> Subscription(b) {
 @internal
 pub fn entry_full_key(s: Subscription(msg)) -> Option(String) {
   case s {
-    Sub(key, deps_key, _, _) -> Some(full_key(key, deps_key))
-    DirectSub(key, deps_key, _, _, _) -> Some(full_key(key, deps_key))
-    _ -> OptNone
+    Sub(key, deps_key, _, _, _) -> Some(full_key(key, deps_key))
+    DirectSub(key, deps_key, _, _, _, _) -> Some(full_key(key, deps_key))
+    None | Batch(_) -> OptNone
+  }
+}
+
+@internal
+pub fn entry_family(s: Subscription(msg)) -> SubFamily {
+  case s {
+    Sub(_, _, family, _, _) -> family
+    DirectSub(_, _, family, _, _, _) -> family
+    None | Batch(_) -> EphemeralSub(0)
   }
 }
 
 @internal
 pub fn is_direct(s: Subscription(msg)) -> Bool {
   case s {
-    DirectSub(_, _, _, _, _) -> True
-    _ -> False
+    DirectSub(_, _, _, _, _, _) -> True
+    None | Batch(_) | Sub(_, _, _, _, _) -> False
   }
 }
 
@@ -209,9 +346,9 @@ pub fn dispatch_update(
   on_direct: fn(Erased, fn(Erased) -> Option(msg)) -> Nil,
 ) -> Nil {
   case spec {
-    Sub(_, _, _, resolve) -> on_sub(resolve)
-    DirectSub(_, _, next_state, _, resolve) -> on_direct(next_state, resolve)
-    _ -> Nil
+    Sub(_, _, _, _, resolve) -> on_sub(resolve)
+    DirectSub(_, _, _, next_state, _, resolve) -> on_direct(next_state, resolve)
+    None | Batch(_) -> Nil
   }
 }
 
@@ -227,9 +364,9 @@ pub fn dispatch_start(
   ) -> Nil,
 ) -> Nil {
   case spec {
-    Sub(_, _, start, resolve) -> on_sub(start, resolve)
-    DirectSub(_, _, initial_state, attach, resolve) ->
+    Sub(_, _, _, start, resolve) -> on_sub(start, resolve)
+    DirectSub(_, _, _, initial_state, attach, resolve) ->
       on_direct(initial_state, attach, resolve)
-    _ -> Nil
+    None | Batch(_) -> Nil
   }
 }

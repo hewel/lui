@@ -34,9 +34,10 @@
     "./testing/test_host": "./dist/test_host.js"
   },
   "scripts": {
-    "build:gleam": "gleam build --target javascript --warnings-as-errors",
+    "build:gleam": "gleam build --target javascript --warnings-as-errors && gleam export package-interface --out build/dev/javascript/lui/package-interface.json",
     "build:bundle": "rolldown -c rolldown.config.mjs",
-    "build": "pnpm run build:gleam && pnpm run build:bundle",
+    "verify:dist": "node scripts/verify_dist.mjs",
+    "build": "pnpm run build:gleam && pnpm run build:bundle && pnpm run verify:dist",
     "test": "gleam test",
     "format:check": "gleam format --check src dev test",
     "bench:rows": "node benchmark/compare_rows.mjs --rounds 5 --out benchmark/out/rows.json",

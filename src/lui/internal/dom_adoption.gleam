@@ -15,10 +15,10 @@ import lui/renderer.{
 }
 import lui/view.{type Attr}
 
-@external(javascript, "../../lui_dom_ffi.mjs", "set_host_hydrating")
+@external(javascript, "../../lui_hydrate_ffi.mjs", "set_host_hydrating")
 fn ffi_set_host_hydrating(state: HostState) -> Nil
 
-@external(javascript, "../../lui_dom_ffi.mjs", "host_try_apply_adopted")
+@external(javascript, "../../lui_hydrate_ffi.mjs", "host_try_apply_adopted")
 fn ffi_try_apply_adopted(
   node: DomNode,
   ns: Namespace,
@@ -27,7 +27,7 @@ fn ffi_try_apply_adopted(
   styles: List(#(String, String)),
 ) -> Bool
 
-@external(javascript, "../../lui_dom_ffi.mjs", "host_reconcile_adopted_attrs")
+@external(javascript, "../../lui_hydrate_ffi.mjs", "host_reconcile_adopted_attrs")
 fn ffi_reconcile_adopted_attrs(
   node: DomNode,
   ns: Namespace,
@@ -36,23 +36,23 @@ fn ffi_reconcile_adopted_attrs(
   styles: List(#(String, String)),
 ) -> Nil
 
-@external(javascript, "../../lui_dom_ffi.mjs", "host_capture_dirty_control")
+@external(javascript, "../../lui_hydrate_ffi.mjs", "host_capture_dirty_control")
 fn ffi_capture_dirty_control(
   state: HostState,
   node: DomNode,
   tag: String,
 ) -> Nil
 
-@external(javascript, "../../lui_dom_ffi.mjs", "first_child_or_end")
+@external(javascript, "../../lui_hydrate_ffi.mjs", "first_child_or_end")
 fn ffi_first_child_or_end(node: DomNode, end: DomNode) -> DomNode
 
-@external(javascript, "../../lui_dom_ffi.mjs", "next_sibling_or_end")
+@external(javascript, "../../lui_hydrate_ffi.mjs", "next_sibling_or_end")
 fn ffi_next_sibling_or_end(node: DomNode, end: DomNode) -> DomNode
 
-@external(javascript, "../../lui_dom_ffi.mjs", "host_is_svg_element")
+@external(javascript, "../../lui_hydrate_ffi.mjs", "host_is_svg_element")
 fn ffi_is_svg_element(node: DomNode) -> Bool
 
-@external(javascript, "../../lui_dom_ffi.mjs", "host_matches_element")
+@external(javascript, "../../lui_hydrate_ffi.mjs", "host_matches_element")
 fn ffi_matches_element(
   existing: DomNode,
   el_ns: Namespace,

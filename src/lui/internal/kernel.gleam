@@ -19,17 +19,18 @@ import lui/internal/path_ns
 import lui/internal/policy
 import lui/renderer.{
   type EventDispatchResult, type Host, type HostEventRecord, type LogEntry,
-  type LogKind, type MountOptions, type SnapshotNode, CommentNode, ElementNode,
-  EventDispatchResult, HostEventRecord, LogKept, OtherNode, SnapElement,
-  SnapEmpty, SnapFragment, SnapInstance, SnapText, TextNode,
+  type LogKind, type MountOptions, type SnapshotNode, EventDispatchResult,
+  HostEventRecord, LogKept, SnapElement, SnapEmpty, SnapFragment, SnapInstance,
+  SnapText,
 }
 import lui/view.{
   type Attr, type ChildSpec, type EventHandler, type EventOptions,
   type EventPayload, type HeadlessSpec, type KeepAlivePolicy, type MountHook,
-  type Node, type PropValue, Attribute, EventOptions, NeverPrevent,
-  PreventAlways, PreventOnHandled, Property, RefKey, StringProp, event_bound,
-  event_dynamic, event_static, node_child, node_element, node_empty,
-  node_fragment, node_headless, node_keep_alive, node_lazy, node_slot, node_text,
+  type Node, type NodeKind, type PropValue, Attribute, BoundEventKind,
+  ChildKindNode, DynamicEventKind, ElementKind, EmptyKind, EventOptions,
+  FragmentKind, HeadlessKind, KeepAliveKind, LazyKind, NeverPrevent,
+  PreventAlways, PreventOnHandled, Property, RefKey, SlotKind, StaticEventKind,
+  StringProp, TextKind,
 }
 
 // --- Type Aliases for Erased Component Definitions ---
@@ -401,7 +402,12 @@ pub type MountedNode(host_node) {
     impl_token: Int,
     instance: Instance(host_node),
   )
-  MountedHeadless(key: String, comp_name: String, instance: Instance(host_node))
+  MountedHeadless(
+    key: String,
+    comp_name: String,
+    def_id: Int,
+    instance: Instance(host_node),
+  )
   MountedSlotOutlet(outlet: SlotOutletState(host_node))
   MountedKeepAlive(
     key: String,
@@ -438,98 +444,99 @@ fn is_unkeyed_mounted(node: MountedNode(host_node)) -> Bool {
     MountedElement(key: Keyed(_), ..)
     | MountedLazy(_, _, _, _, _, _, _)
     | MountedChild(_, _, _, _)
-    | MountedHeadless(_, _, _)
+    | MountedHeadless(_, _, _, _)
     | MountedSlotOutlet(_)
     | MountedKeepAlive(_, _, _, _) -> False
   }
 }
 
-fn is_unkeyed_vnode_tagged(node: Node(Erased), tag: Int) -> Bool {
-  case tag {
-    t if t == node_element -> option.is_none(view.element_key(node))
-    t if t >= node_text -> True
-    t if t == node_lazy -> view.lazy_key(node) == ""
-    _ -> False
+fn is_unkeyed_vnode_kind(node: Node(Erased), kind: NodeKind) -> Bool {
+  case kind {
+    ElementKind -> option.is_none(view.element_key(node))
+    TextKind | EmptyKind | FragmentKind -> True
+    LazyKind -> view.lazy_key(node) == ""
+    ChildKindNode | HeadlessKind | KeepAliveKind | SlotKind -> False
   }
 }
 
 /// Zero-allocation structural key equivalence between a mounted node and a VNode.
 /// Returns `True` when both are unkeyed OR both have identical key kind, key string,
-/// and (for provided features) local implementation token.
+/// and component definition / local implementation token.
 fn same_key_kind(old: MountedNode(host_node), new: Node(Erased)) -> Bool {
-  same_key_kind_tagged(old, new, view.node_tag(new))
+  same_key_kind_tagged(old, new, view.node_kind(new))
 }
 
 fn same_key_kind_tagged(
   old: MountedNode(host_node),
   new: Node(Erased),
-  tag: Int,
+  kind: NodeKind,
 ) -> Bool {
-  case old, tag {
-    MountedChild(ok, on, ot, _), t if t == node_child -> {
+  case old, kind {
+    MountedChild(ok, on, ot, _), ChildKindNode -> {
       let spec = view.child_spec(new)
       ok == view.child_key(spec)
       && on == view.child_name(spec)
       && ot == view.child_kind_token(spec)
     }
-    MountedHeadless(ok, on, _), t if t == node_headless -> {
+    MountedHeadless(ok, on, od, _), HeadlessKind -> {
       let spec = view.headless_spec(new)
-      ok == view.headless_key(spec) && on == view.headless_name(spec)
+      ok == view.headless_key(spec)
+      && on == view.headless_name(spec)
+      && od == view.headless_def_id(spec)
     }
-    MountedElement(key: Keyed(ok), ..), t if t == node_element ->
+    MountedElement(key: Keyed(ok), ..), ElementKind ->
       case view.element_key(new) {
         Some(nk) -> ok == nk
         None -> False
       }
-    MountedElement(key: NoKey, ..), t if t == node_element ->
+    MountedElement(key: NoKey, ..), ElementKind ->
       option.is_none(view.element_key(new))
-    MountedLazy(ok, _, _, _, _, _, _), t if t == node_lazy ->
-      ok == view.lazy_key(new)
-    MountedKeepAlive(ok, _, _, _), t if t == node_keep_alive ->
+    MountedLazy(ok, _, _, _, _, _, _), LazyKind -> ok == view.lazy_key(new)
+    MountedKeepAlive(ok, _, _, _), KeepAliveKind ->
       ok == view.keep_alive_key(new)
-    MountedSlotOutlet(outlet), t if t == node_slot ->
-      outlet.name == view.slot_name(new)
-    _, _ -> is_unkeyed_mounted(old) && is_unkeyed_vnode_tagged(new, tag)
+    MountedSlotOutlet(outlet), SlotKind -> outlet.name == view.slot_name(new)
+    _, _ -> is_unkeyed_mounted(old) && is_unkeyed_vnode_kind(new, kind)
   }
 }
 
 /// Zero-allocation keyed-only match for cross-end 4-pointer swaps/reversals.
 fn same_keyed_match(old: MountedNode(host_node), new: Node(Erased)) -> Bool {
-  case old, view.node_tag(new) {
-    MountedChild(ok, on, ot, _), t if t == node_child -> {
+  case old, view.node_kind(new) {
+    MountedChild(ok, on, ot, _), ChildKindNode -> {
       let spec = view.child_spec(new)
       ok == view.child_key(spec)
       && on == view.child_name(spec)
       && ot == view.child_kind_token(spec)
     }
-    MountedHeadless(ok, on, _), t if t == node_headless -> {
+    MountedHeadless(ok, on, od, _), HeadlessKind -> {
       let spec = view.headless_spec(new)
-      ok == view.headless_key(spec) && on == view.headless_name(spec)
+      ok == view.headless_key(spec)
+      && on == view.headless_name(spec)
+      && od == view.headless_def_id(spec)
     }
-    MountedElement(key: Keyed(ok), ..), t if t == node_element ->
+    MountedElement(key: Keyed(ok), ..), ElementKind ->
       case view.element_key(new) {
         Some(nk) -> ok == nk
         None -> False
       }
-    MountedLazy(ok, _, _, _, _, _, _), t if t == node_lazy ->
+    MountedLazy(ok, _, _, _, _, _, _), LazyKind ->
       ok != "" && ok == view.lazy_key(new)
-    MountedKeepAlive(ok, _, _, _), t if t == node_keep_alive ->
+    MountedKeepAlive(ok, _, _, _), KeepAliveKind ->
       ok == view.keep_alive_key(new)
-    MountedSlotOutlet(outlet), t if t == node_slot ->
-      outlet.name == view.slot_name(new)
+    MountedSlotOutlet(outlet), SlotKind -> outlet.name == view.slot_name(new)
     _, _ -> False
   }
 }
 
 pub fn vnode_key(node: Node(Erased)) -> Option(String) {
-  case view.node_tag(node) {
-    t if t == node_element ->
+  case view.node_kind(node) {
+    ElementKind ->
       case view.element_key(node) {
         Some(k) -> Some("e:" <> k)
         None -> None
       }
-    t if t >= node_text -> None
-    t if t == node_child -> {
+    TextKind | EmptyKind | FragmentKind -> None
+    ChildKindNode -> {
       let spec = view.child_spec(node)
       let name = view.child_name(spec)
       let key = view.child_key(spec)
@@ -546,22 +553,24 @@ pub fn vnode_key(node: Node(Erased)) -> Option(String) {
           )
       }
     }
-    t if t == node_headless -> {
+    HeadlessKind -> {
       let spec = view.headless_spec(node)
       Some(
         "h:"
         <> view.headless_name(spec)
         <> "\u{0000}"
-        <> view.headless_key(spec),
+        <> view.headless_key(spec)
+        <> "\u{0000}"
+        <> int.to_string(view.headless_def_id(spec)),
       )
     }
-    t if t == node_lazy ->
+    LazyKind ->
       case view.lazy_key(node) {
         "" -> None
         k -> Some("l:" <> k)
       }
-    t if t == node_keep_alive -> Some("k:" <> view.keep_alive_key(node))
-    _ -> Some("s:" <> view.slot_name(node))
+    KeepAliveKind -> Some("k:" <> view.keep_alive_key(node))
+    SlotKind -> Some("s:" <> view.slot_name(node))
   }
 }
 
@@ -585,8 +594,15 @@ pub fn mounted_key(node: MountedNode(host_node)) -> Option(String) {
             <> int.to_string(tok),
           )
       }
-    MountedHeadless(key, comp_name, _) ->
-      Some("h:" <> comp_name <> "\u{0000}" <> key)
+    MountedHeadless(key, comp_name, def_id, _) ->
+      Some(
+        "h:"
+        <> comp_name
+        <> "\u{0000}"
+        <> key
+        <> "\u{0000}"
+        <> int.to_string(def_id),
+      )
     MountedLazy(key, _, _, _, _, _, _) ->
       case key {
         "" -> None
@@ -605,26 +621,32 @@ pub fn mounted_live(node: MountedNode(host_node)) -> Int {
     MountedFragment(_, live) -> live
     MountedLazy(_, _, _, _, _, _, live) -> live
     MountedChild(_, _, _, _) -> 1
-    MountedHeadless(_, _, _) -> 1
+    MountedHeadless(_, _, _, _) -> 1
     MountedSlotOutlet(_) -> 1
     MountedKeepAlive(_, _, _, _) -> 1
   }
 }
 
 pub fn normalize_single(node: Node(Erased)) -> Node(Erased) {
-  case view.node_tag(node) {
-    t if t == node_fragment ->
+  case view.node_kind(node) {
+    FragmentKind ->
       case view.normalize_children(view.fragment_nodes(node)) {
         [] -> view.empty()
         [single] -> single
         many -> view.fragment(many)
       }
-    t if t == node_text ->
+    TextKind ->
       case view.text_content(node) {
         "" -> view.empty()
         _ -> node
       }
-    _ -> node
+    ElementKind
+    | LazyKind
+    | ChildKindNode
+    | HeadlessKind
+    | SlotKind
+    | KeepAliveKind
+    | EmptyKind -> node
   }
 }
 
@@ -639,7 +661,7 @@ pub fn first_dom(node: MountedNode(host_node)) -> Option(host_node) {
       first_dom_in_vec(children, 0, ffi.vec_length(children))
     MountedLazy(_, _, _, _, _, inner, _) -> first_dom(inner)
     MountedChild(_, _, _, inst) -> first_dom(instance.mounted(inst))
-    MountedHeadless(_, _, inst) -> first_dom(instance.mounted(inst))
+    MountedHeadless(_, _, _, inst) -> first_dom(instance.mounted(inst))
     MountedSlotOutlet(outlet) -> first_dom(ffi.get_ref(outlet.inner))
     MountedKeepAlive(_, _, _, inner) -> first_dom(ffi.get_ref(inner))
   }
@@ -669,7 +691,7 @@ pub fn last_dom(node: MountedNode(host_node)) -> Option(host_node) {
       last_dom_in_vec(children, ffi.vec_length(children) - 1)
     MountedLazy(_, _, _, _, _, inner, _) -> last_dom(inner)
     MountedChild(_, _, _, inst) -> last_dom(instance.mounted(inst))
-    MountedHeadless(_, _, inst) -> last_dom(instance.mounted(inst))
+    MountedHeadless(_, _, _, inst) -> last_dom(instance.mounted(inst))
     MountedSlotOutlet(outlet) -> last_dom(ffi.get_ref(outlet.inner))
     MountedKeepAlive(_, _, _, inner) -> last_dom(ffi.get_ref(inner))
   }
@@ -689,7 +711,7 @@ fn last_dom_in_vec(
   }
 }
 
-fn insert_dom(
+pub fn insert_dom(
   host: Host(host_node),
   parent_dom: host_node,
   dom: host_node,
@@ -717,7 +739,7 @@ pub fn move_mounted(
       move_mounted(host, inner, target_dom, anchor)
     MountedChild(_, _, _, inst) ->
       move_mounted(host, instance.mounted(inst), target_dom, anchor)
-    MountedHeadless(_, _, inst) ->
+    MountedHeadless(_, _, _, inst) ->
       move_mounted(host, instance.mounted(inst), target_dom, anchor)
     MountedSlotOutlet(outlet) ->
       move_mounted(host, ffi.get_ref(outlet.inner), target_dom, anchor)
@@ -758,7 +780,7 @@ pub fn remove_mounted_dom(
       remove_mounted_dom(host, inner, parent_dom)
     MountedChild(_, _, _, inst) ->
       remove_mounted_dom(host, instance.mounted(inst), parent_dom)
-    MountedHeadless(_, _, inst) ->
+    MountedHeadless(_, _, _, inst) ->
       remove_mounted_dom(host, instance.mounted(inst), parent_dom)
     MountedSlotOutlet(outlet) ->
       remove_mounted_dom(host, ffi.get_ref(outlet.inner), parent_dom)
@@ -870,7 +892,7 @@ fn find_instance_index(
 fn contains_instance(node: MountedNode(host_node), target_id: Int) -> Bool {
   case node {
     MountedChild(_, _, _, inst) -> instance.id(inst) == target_id
-    MountedHeadless(_, _, inst) -> instance.id(inst) == target_id
+    MountedHeadless(_, _, _, inst) -> instance.id(inst) == target_id
     MountedLazy(_, _, _, _, _, inner, _) -> contains_instance(inner, target_id)
     MountedKeepAlive(_, _, _, inner) ->
       contains_instance(ffi.get_ref(inner), target_id)
@@ -941,7 +963,7 @@ pub fn rebind_parent_vec(
         None -> instance.set_parent_vec(inst, vec)
         Some(_) -> instance.bind_vec(inst, Some(vec), up)
       }
-    MountedHeadless(_, _, inst) ->
+    MountedHeadless(_, _, _, inst) ->
       case up {
         None -> instance.set_parent_vec(inst, vec)
         Some(_) -> instance.bind_vec(inst, Some(vec), up)
@@ -1013,7 +1035,7 @@ fn rebind_vec_children(
 
 // --- Attributes, Properties, Styles & Refs ---
 
-fn apply_initial_attrs(
+pub fn apply_initial_attrs(
   tree: Tree(host_node),
   dom: host_node,
   el_ns: Namespace,
@@ -1404,7 +1426,7 @@ fn set_changed_attrs(
   }
 }
 
-fn find_attr_value(attrs: List(Attr), name: String) -> Option(String) {
+pub fn find_attr_value(attrs: List(Attr), name: String) -> Option(String) {
   case attrs {
     [] -> None
     [Attribute(n, v), ..] if n == name -> Some(v)
@@ -1562,7 +1584,7 @@ fn remove_all_refs(
   })
 }
 
-fn apply_initial_styles(
+pub fn apply_initial_styles(
   tree: Tree(host_node),
   dom: host_node,
   styles: List(#(String, String)),
@@ -1764,14 +1786,15 @@ fn push_ranked_handlers(
     [] -> Nil
     [h, ..rest] -> {
       let ranked = case view.event_handler_kind(h) {
-        k if k == event_bound ->
+        BoundEventKind ->
           RankedHandler(
             is_consumer: 0,
             neg_depth: 0 - view.event_bound_depth(h),
             order: idx,
             handler: h,
           )
-        _ -> RankedHandler(is_consumer: 1, neg_depth: 0, order: idx, handler: h)
+        StaticEventKind | DynamicEventKind ->
+          RankedHandler(is_consumer: 1, neg_depth: 0, order: idx, handler: h)
       }
       ffi.vec_push(vec, ranked)
       push_ranked_handlers(rest, idx + 1, vec)
@@ -1835,7 +1858,7 @@ fn invoke_event_handler(
   payload: EventPayload,
 ) -> Bool {
   case view.event_handler_kind(h) {
-    k if k == event_static -> {
+    StaticEventKind -> {
       tree.hooks.dispatch_to_instance(
         tree,
         dispatch_scope,
@@ -1843,7 +1866,7 @@ fn invoke_event_handler(
       )
       True
     }
-    k if k == event_dynamic ->
+    DynamicEventKind ->
       case ffi.try_call1(view.event_dynamic_erased(h), payload) {
         Ok(Some(msg)) -> {
           tree.hooks.dispatch_to_instance(tree, dispatch_scope, msg)
@@ -1855,7 +1878,7 @@ fn invoke_event_handler(
           False
         }
       }
-    _ -> {
+    BoundEventKind -> {
       let owner_id = view.event_bound_owner_id(h)
       let dispatch_erased = view.event_bound_dispatch(h)
       case ffi.is_static_bound_dispatch(dispatch_erased) {
@@ -2388,7 +2411,7 @@ fn classify_for_ka(
       ..,
     ) -> KaElement(active_mounts: active_mounts, children: children, live: live)
     MountedFragment(children, _) -> KaFragment(children: children)
-    MountedChild(_, _, _, inst) | MountedHeadless(_, _, inst) ->
+    MountedChild(_, _, _, inst) | MountedHeadless(_, _, _, inst) ->
       KaInst(inst: inst, mounted: instance.mounted(inst))
     MountedLazy(_, _, _, _, _, inner, _) -> KaInner(inner: inner)
     MountedKeepAlive(_, _, _, inner) -> KaInner(inner: ffi.get_ref(inner))
@@ -2425,71 +2448,6 @@ pub fn make_ka_env(
 }
 
 // --- Unified Unboxed Hydration Cursor Helpers ---
-
-pub fn advance_past_comments(
-  host: Host(host_node),
-  cursor: HydrationCursor(host_node),
-) -> Nil {
-  let _ =
-    advance_to_non_comment(
-      host,
-      cursor.adapter,
-      cursor.parent_dom,
-      cursor.current,
-      cursor.preserve_foreign,
-    )
-  Nil
-}
-
-fn advance_to_non_comment(
-  host: Host(host_node),
-  adapter: AdoptionAdapter(host_node),
-  parent_dom: host_node,
-  current: Ref(host_node),
-  preserve_foreign: Bool,
-) -> host_node {
-  advance_comments_loop(
-    host,
-    adapter,
-    parent_dom,
-    current,
-    ffi.get_ref(current),
-    preserve_foreign,
-  )
-}
-
-fn advance_comments_loop(
-  host: Host(host_node),
-  adapter: AdoptionAdapter(host_node),
-  parent_dom: host_node,
-  current: Ref(host_node),
-  node: host_node,
-  preserve_foreign: Bool,
-) -> host_node {
-  case ffi.identical(node, parent_dom) {
-    True -> node
-    False ->
-      case host.node_type(node) {
-        CommentNode -> {
-          let next = adapter.next_or_end(node, parent_dom)
-          ffi.set_ref(current, next)
-          case preserve_foreign {
-            True -> Nil
-            False -> host.remove_node(parent_dom, node)
-          }
-          advance_comments_loop(
-            host,
-            adapter,
-            parent_dom,
-            current,
-            next,
-            preserve_foreign,
-          )
-        }
-        ElementNode | TextNode | OtherNode -> node
-      }
-  }
-}
 
 pub fn drain_remaining_cursor(
   host: Host(host_node),
@@ -2532,34 +2490,6 @@ fn drain_siblings_ref(
   }
 }
 
-fn drain_dom_children(
-  host: Host(host_node),
-  adapter: AdoptionAdapter(host_node),
-  parent_dom: host_node,
-) -> Nil {
-  let first = adapter.first_or_end(parent_dom, parent_dom)
-  case ffi.identical(first, parent_dom) {
-    True -> Nil
-    False -> drain_siblings(host, adapter, parent_dom, first)
-  }
-}
-
-fn drain_siblings(
-  host: Host(host_node),
-  adapter: AdoptionAdapter(host_node),
-  parent_dom: host_node,
-  node: host_node,
-) -> Nil {
-  case ffi.identical(node, parent_dom) {
-    True -> Nil
-    False -> {
-      let next = adapter.next_or_end(node, parent_dom)
-      host.remove_node(parent_dom, node)
-      drain_siblings(host, adapter, parent_dom, next)
-    }
-  }
-}
-
 // --- Core VDOM Mounting (Pure Client Fast Path — Zero Hydration Overhead) ---
 
 pub fn mount_node(
@@ -2568,27 +2498,27 @@ pub fn mount_node(
   parent_dom: host_node,
   anchor: Option(host_node),
 ) -> MountedNode(host_node) {
-  let tag = view.node_tag(raw_node)
-  case tag {
-    t if t == node_fragment -> {
+  let kind = view.node_kind(raw_node)
+  case kind {
+    FragmentKind -> {
       let node = normalize_single(raw_node)
-      mount_node_tagged(scope, node, view.node_tag(node), parent_dom, anchor)
+      mount_node_tagged(scope, node, view.node_kind(node), parent_dom, anchor)
     }
-    _ -> mount_node_tagged(scope, raw_node, tag, parent_dom, anchor)
+    _ -> mount_node_tagged(scope, raw_node, kind, parent_dom, anchor)
   }
 }
 
 fn mount_node_tagged(
   scope: RenderScope(host_node),
   node: Node(Erased),
-  tag: Int,
+  kind: NodeKind,
   parent_dom: host_node,
   anchor: Option(host_node),
 ) -> MountedNode(host_node) {
   let tree = scope.tree
   let host = tree.host
-  case tag {
-    t if t == node_element ->
+  case kind {
+    ElementKind ->
       mount_element(
         scope,
         view.element_tag(node),
@@ -2603,7 +2533,7 @@ fn mount_node_tagged(
         anchor,
       )
 
-    t if t == node_text -> {
+    TextKind -> {
       let content = view.text_content(node)
       case content == "" {
         True -> MountedEmpty
@@ -2615,7 +2545,7 @@ fn mount_node_tagged(
       }
     }
 
-    t if t == node_child ->
+    ChildKindNode ->
       tree.hooks.mount_child(
         scope,
         view.child_spec(node),
@@ -2624,7 +2554,7 @@ fn mount_node_tagged(
         None,
       )
 
-    t if t == node_headless ->
+    HeadlessKind ->
       tree.hooks.mount_headless(
         scope,
         view.headless_spec(node),
@@ -2633,7 +2563,7 @@ fn mount_node_tagged(
         None,
       )
 
-    t if t == node_lazy ->
+    LazyKind ->
       case ffi.try_call(view.lazy_render(node)) {
         Ok(inner_vnode) -> {
           let inner = mount_node(scope, inner_vnode, parent_dom, anchor)
@@ -2653,9 +2583,9 @@ fn mount_node_tagged(
         }
       }
 
-    t if t == node_empty -> MountedEmpty
+    EmptyKind -> MountedEmpty
 
-    t if t == node_fragment -> {
+    FragmentKind -> {
       let normalized = view.normalize_children(view.fragment_nodes(node))
       let out = ffi.vec_new()
       let live_sum =
@@ -2663,7 +2593,7 @@ fn mount_node_tagged(
       MountedFragment(children: out, live: live_sum)
     }
 
-    t if t == node_keep_alive ->
+    KeepAliveKind ->
       mount_keep_alive(
         scope,
         view.keep_alive_key(node),
@@ -2673,11 +2603,12 @@ fn mount_node_tagged(
         anchor,
       )
 
-    _ -> mount_slot_outlet(scope, view.slot_name(node), parent_dom, anchor)
+    SlotKind ->
+      mount_slot_outlet(scope, view.slot_name(node), parent_dom, anchor)
   }
 }
 
-fn finish_mount_element(
+pub fn finish_mount_element(
   scope: RenderScope(host_node),
   dom: host_node,
   tag: String,
@@ -2804,9 +2735,9 @@ fn mount_element(
       let #(children_vec, child_live) = case children {
         [] -> #(ffi.empty_vec(), 0)
         [single] -> {
-          let ctag = view.node_tag(single)
-          case ctag {
-            t if t == node_text -> {
+          let ckind = view.node_kind(single)
+          case ckind {
+            TextKind -> {
               let content = view.text_content(single)
               case content == "" {
                 True -> #(ffi.empty_vec(), 0)
@@ -2817,11 +2748,16 @@ fn mount_element(
                 }
               }
             }
-            t if t == node_empty -> #(ffi.empty_vec(), 0)
-            t if t == node_fragment ->
+            EmptyKind -> #(ffi.empty_vec(), 0)
+            FragmentKind ->
               mount_normalized_children(child_scope, dom, children)
-            _ -> {
-              let m = mount_node_tagged(child_scope, single, ctag, dom, None)
+            ElementKind
+            | ChildKindNode
+            | HeadlessKind
+            | LazyKind
+            | KeepAliveKind
+            | SlotKind -> {
+              let m = mount_node_tagged(child_scope, single, ckind, dom, None)
               #(ffi.vec_of1(m), mounted_live(m))
             }
           }
@@ -2868,572 +2804,20 @@ fn mount_normalized_children(
   }
 }
 
-fn is_fast_single_child(node: Node(Erased)) -> Bool {
-  let tag = view.node_tag(node)
-  case tag <= node_slot {
-    True -> True
-    False -> tag == node_text && view.text_content(node) != ""
+pub fn is_fast_single_child(node: Node(Erased)) -> Bool {
+  case view.node_kind(node) {
+    ElementKind
+    | ChildKindNode
+    | HeadlessKind
+    | LazyKind
+    | KeepAliveKind
+    | SlotKind -> True
+    TextKind -> view.text_content(node) != ""
+    EmptyKind | FragmentKind -> False
   }
 }
 
-// --- Tree-Shakeable Hydration Adoption Path (referenced ONLY by `runtime.hydrate_root`) ---
-
-pub fn hydrate_node(
-  scope: RenderScope(host_node),
-  raw_node: Node(Erased),
-  parent_dom: host_node,
-  anchor: Option(host_node),
-  cursor: HydrationCursor(host_node),
-) -> MountedNode(host_node) {
-  let tag = view.node_tag(raw_node)
-  case tag {
-    t if t == node_fragment -> {
-      let node = normalize_single(raw_node)
-      hydrate_node_tagged(
-        scope,
-        node,
-        view.node_tag(node),
-        parent_dom,
-        anchor,
-        cursor,
-      )
-    }
-    _ -> hydrate_node_tagged(scope, raw_node, tag, parent_dom, anchor, cursor)
-  }
-}
-
-fn hydrate_node_tagged(
-  scope: RenderScope(host_node),
-  node: Node(Erased),
-  tag: Int,
-  parent_dom: host_node,
-  anchor: Option(host_node),
-  cursor: HydrationCursor(host_node),
-) -> MountedNode(host_node) {
-  let tree = scope.tree
-  let host = tree.host
-  case tag {
-    t if t == node_element ->
-      hydrate_element(
-        scope,
-        view.element_tag(node),
-        view.element_key(node),
-        view.element_class(node),
-        view.element_attrs(node),
-        view.element_styles(node),
-        view.element_events(node),
-        view.element_mounts(node),
-        view.element_children(node),
-        parent_dom,
-        anchor,
-        cursor,
-      )
-
-    t if t == node_text -> {
-      let content = view.text_content(node)
-      case content == "" {
-        True -> MountedEmpty
-        False -> {
-          let cursor_parent = cursor.parent_dom
-          let current = cursor.current
-          let preserve_foreign = cursor.preserve_foreign
-          let adapter = cursor.adapter
-          let cur =
-            advance_to_non_comment(
-              host,
-              adapter,
-              cursor_parent,
-              current,
-              preserve_foreign,
-            )
-          case preserve_foreign {
-            True -> {
-              let matched =
-                find_matching_text_sibling(host, adapter, cursor_parent, cur)
-              case ffi.identical(matched, cursor_parent) {
-                False -> {
-                  ffi.set_ref(
-                    current,
-                    adapter.next_or_end(matched, cursor_parent),
-                  )
-                  host.set_text(matched, content)
-                  MountedText(dom: matched, content: content)
-                }
-                True -> {
-                  let dom = host.create_text(content)
-                  let ref_node = case ffi.identical(cur, cursor_parent) {
-                    True -> anchor
-                    False -> Some(cur)
-                  }
-                  insert_dom(host, parent_dom, dom, ref_node)
-                  MountedText(dom: dom, content: content)
-                }
-              }
-            }
-            False ->
-              case ffi.identical(cur, cursor_parent) {
-                True -> {
-                  let dom = host.create_text(content)
-                  insert_dom(host, parent_dom, dom, anchor)
-                  MountedText(dom: dom, content: content)
-                }
-                False ->
-                  case host.node_type(cur) {
-                    TextNode -> {
-                      ffi.set_ref(
-                        current,
-                        adapter.next_or_end(cur, cursor_parent),
-                      )
-                      host.set_text(cur, content)
-                      MountedText(dom: cur, content: content)
-                    }
-                    ElementNode | CommentNode | OtherNode -> {
-                      let dom = host.create_text(content)
-                      insert_dom(host, parent_dom, dom, Some(cur))
-                      MountedText(dom: dom, content: content)
-                    }
-                  }
-              }
-          }
-        }
-      }
-    }
-
-    t if t == node_child ->
-      tree.hooks.mount_child(
-        scope,
-        view.child_spec(node),
-        parent_dom,
-        anchor,
-        Some(cursor),
-      )
-
-    t if t == node_headless ->
-      tree.hooks.mount_headless(
-        scope,
-        view.headless_spec(node),
-        parent_dom,
-        anchor,
-        Some(cursor),
-      )
-
-    t if t == node_lazy ->
-      case ffi.try_call(view.lazy_render(node)) {
-        Ok(inner_vnode) -> {
-          let inner =
-            hydrate_node(scope, inner_vnode, parent_dom, anchor, cursor)
-          MountedLazy(
-            key: view.lazy_key(node),
-            arg1: view.lazy_arg1(node),
-            arg2: view.lazy_arg2(node),
-            arg3: view.lazy_arg3(node),
-            arity: view.lazy_arity(node),
-            inner: inner,
-            live: mounted_live(inner),
-          )
-        }
-        Error(err) -> {
-          tree.hooks.fail_instance(tree, scope.dispatch_scope, "lazy", err)
-          MountedEmpty
-        }
-      }
-
-    t if t == node_empty -> MountedEmpty
-
-    t if t == node_fragment -> {
-      let normalized = view.normalize_children(view.fragment_nodes(node))
-      let out = ffi.vec_new()
-      let live_sum =
-        hydrate_children_list(
-          scope,
-          normalized,
-          parent_dom,
-          anchor,
-          cursor,
-          out,
-          0,
-        )
-      MountedFragment(children: out, live: live_sum)
-    }
-
-    t if t == node_keep_alive ->
-      hydrate_keep_alive(
-        scope,
-        view.keep_alive_key(node),
-        view.keep_alive_policy(node),
-        view.kept_child(node),
-        parent_dom,
-        anchor,
-        cursor,
-      )
-
-    _ ->
-      hydrate_slot_outlet(
-        scope,
-        view.slot_name(node),
-        parent_dom,
-        anchor,
-        cursor,
-      )
-  }
-}
-
-fn hydrate_element(
-  scope: RenderScope(host_node),
-  tag: String,
-  key: Option(String),
-  class_name: String,
-  attrs: List(Attr),
-  styles: List(#(String, String)),
-  events: List(EventHandler(Erased)),
-  mounts: List(MountHook(Erased)),
-  children: List(Node(Erased)),
-  parent_dom: host_node,
-  anchor: Option(host_node),
-  cursor: HydrationCursor(host_node),
-) -> MountedNode(host_node) {
-  let el_ns = path_ns.resolve_element_namespace(scope.namespace, tag)
-  case attribute.valid_tag_name(el_ns, tag) {
-    False -> {
-      scope.tree.hooks.fail_instance(
-        scope.tree,
-        scope.dispatch_scope,
-        "view",
-        "Invalid tag name: " <> tag,
-      )
-      MountedEmpty
-    }
-    True -> {
-      let tree = scope.tree
-      let host = tree.host
-      let adapter = cursor.adapter
-      let is_custom_el = path_ns.is_html_custom_element(el_ns, tag)
-      let cursor_parent = cursor.parent_dom
-      let current = cursor.current
-      let preserve_foreign = cursor.preserve_foreign
-
-      let cur =
-        advance_to_non_comment(
-          host,
-          adapter,
-          cursor_parent,
-          current,
-          preserve_foreign,
-        )
-      let #(dom, adopted) = case preserve_foreign {
-        True -> {
-          let expected_id = find_attr_value(attrs, "id")
-          let matched =
-            find_matching_element_sibling(
-              adapter,
-              cursor_parent,
-              cur,
-              el_ns,
-              tag,
-              expected_id,
-            )
-          case ffi.identical(matched, cursor_parent) {
-            False -> {
-              ffi.set_ref(current, adapter.next_or_end(matched, cursor_parent))
-              #(matched, True)
-            }
-            True -> {
-              let created = create_host_element(host, el_ns, tag)
-              let ref_node = case ffi.identical(cur, cursor_parent) {
-                True -> anchor
-                False -> Some(cur)
-              }
-              insert_dom(host, parent_dom, created, ref_node)
-              #(created, False)
-            }
-          }
-        }
-        False ->
-          case ffi.identical(cur, cursor_parent) {
-            True -> {
-              let created = create_host_element(host, el_ns, tag)
-              insert_dom(host, parent_dom, created, anchor)
-              #(created, False)
-            }
-            False ->
-              case adapter.matches_element(cur, el_ns, tag, None) {
-                True -> {
-                  ffi.set_ref(current, adapter.next_or_end(cur, cursor_parent))
-                  #(cur, True)
-                }
-                False -> {
-                  let next = adapter.next_or_end(cur, cursor_parent)
-                  ffi.set_ref(current, next)
-                  host.remove_node(cursor_parent, cur)
-                  let created = create_host_element(host, el_ns, tag)
-                  let insert_anchor = case ffi.identical(next, cursor_parent) {
-                    True -> None
-                    False -> Some(next)
-                  }
-                  insert_dom(host, parent_dom, created, insert_anchor)
-                  #(created, False)
-                }
-              }
-          }
-      }
-
-      // Capture pre-hydration dirty form edits FIRST, then attempt single-pass
-      // all-or-decline adoption before falling back to canonical reconcile + apply.
-      let #(refs, has_prop) = case adopted {
-        True -> {
-          adapter.capture_dirty_control(dom, tag)
-          case adapter.try_apply(dom, el_ns, class_name, attrs, styles) {
-            True -> #([], False)
-            False -> {
-              adapter.reconcile_adopted_attrs(
-                dom,
-                el_ns,
-                class_name,
-                attrs,
-                styles,
-              )
-              case class_name, is_custom_el {
-                "", True -> Nil
-                _, _ -> host.set_class(dom, class_name)
-              }
-              let res = case attrs {
-                [] -> #([], False)
-                _ ->
-                  apply_initial_attrs(
-                    tree,
-                    dom,
-                    el_ns,
-                    attrs,
-                    scope.dispatch_scope,
-                    [],
-                    False,
-                  )
-              }
-              case styles {
-                [] -> Nil
-                _ -> apply_initial_styles(tree, dom, styles)
-              }
-              res
-            }
-          }
-        }
-        False -> {
-          case class_name {
-            "" -> Nil
-            _ -> host.set_class(dom, class_name)
-          }
-          let res = case attrs {
-            [] -> #([], False)
-            _ ->
-              apply_initial_attrs(
-                tree,
-                dom,
-                el_ns,
-                attrs,
-                scope.dispatch_scope,
-                [],
-                False,
-              )
-          }
-          case styles {
-            [] -> Nil
-            _ -> apply_initial_styles(tree, dom, styles)
-          }
-          res
-        }
-      }
-
-      let child_ns = path_ns.child_namespace_for(el_ns, tag)
-      let child_scope = case path_ns.same_namespace(child_ns, scope.namespace) {
-        True -> scope
-        False -> RenderScope(..scope, namespace: child_ns)
-      }
-
-      let #(children_vec, child_live) = case children {
-        [] -> {
-          // Preserve extra widget-owned light-DOM children on HTML custom elements.
-          case adopted && !is_custom_el {
-            True -> drain_dom_children(host, adapter, dom)
-            False -> Nil
-          }
-          #(ffi.empty_vec(), 0)
-        }
-        [single] ->
-          case is_fast_single_child(single) {
-            True ->
-              case adopted {
-                True -> {
-                  let cc = make_hydration_cursor(adapter, dom, is_custom_el)
-                  let m = hydrate_node(child_scope, single, dom, None, cc)
-                  case is_custom_el {
-                    False -> drain_remaining_cursor(host, cc)
-                    True -> Nil
-                  }
-                  #(ffi.vec_of1(m), mounted_live(m))
-                }
-                False -> {
-                  let m = mount_node(child_scope, single, dom, None)
-                  #(ffi.vec_of1(m), mounted_live(m))
-                }
-              }
-            False ->
-              hydrate_normalized_children(
-                child_scope,
-                adapter,
-                dom,
-                children,
-                adopted,
-                is_custom_el,
-              )
-          }
-        _ ->
-          hydrate_normalized_children(
-            child_scope,
-            adapter,
-            dom,
-            children,
-            adopted,
-            is_custom_el,
-          )
-      }
-
-      finish_mount_element(
-        scope,
-        dom,
-        tag,
-        el_ns,
-        key,
-        class_name,
-        attrs,
-        styles,
-        events,
-        mounts,
-        refs,
-        has_prop,
-        children_vec,
-        child_live,
-        False,
-        parent_dom,
-        anchor,
-      )
-    }
-  }
-}
-
-fn hydrate_normalized_children(
-  scope: RenderScope(host_node),
-  adapter: AdoptionAdapter(host_node),
-  dom: host_node,
-  children: List(Node(Erased)),
-  adopted: Bool,
-  is_custom_el: Bool,
-) -> #(Vec(MountedNode(host_node)), Int) {
-  let host = scope.tree.host
-  let normalized = view.normalize_children(children)
-  case normalized {
-    [] -> {
-      case adopted && !is_custom_el {
-        True -> drain_dom_children(host, adapter, dom)
-        False -> Nil
-      }
-      #(ffi.empty_vec(), 0)
-    }
-    _ -> {
-      let out = ffi.vec_new()
-      let live = case adopted {
-        True -> {
-          let cc = make_hydration_cursor(adapter, dom, is_custom_el)
-          let l =
-            hydrate_children_list(scope, normalized, dom, None, cc, out, 0)
-          case is_custom_el {
-            False -> drain_remaining_cursor(host, cc)
-            True -> Nil
-          }
-          l
-        }
-        False -> mount_children_list(scope, normalized, dom, None, out, 0)
-      }
-      #(out, live)
-    }
-  }
-}
-
-fn find_matching_element_sibling(
-  adapter: AdoptionAdapter(host_node),
-  parent_dom: host_node,
-  node: host_node,
-  el_ns: Namespace,
-  tag: String,
-  expected_id: Option(String),
-) -> host_node {
-  case ffi.identical(node, parent_dom) {
-    True -> node
-    False ->
-      case adapter.matches_element(node, el_ns, tag, expected_id) {
-        True -> node
-        False ->
-          find_matching_element_sibling(
-            adapter,
-            parent_dom,
-            adapter.next_or_end(node, parent_dom),
-            el_ns,
-            tag,
-            expected_id,
-          )
-      }
-  }
-}
-
-fn find_matching_text_sibling(
-  host: Host(host_node),
-  adapter: AdoptionAdapter(host_node),
-  parent_dom: host_node,
-  node: host_node,
-) -> host_node {
-  case ffi.identical(node, parent_dom) {
-    True -> node
-    False ->
-      case host.node_type(node) {
-        TextNode -> node
-        ElementNode | CommentNode | OtherNode ->
-          find_matching_text_sibling(
-            host,
-            adapter,
-            parent_dom,
-            adapter.next_or_end(node, parent_dom),
-          )
-      }
-  }
-}
-
-fn hydrate_children_list(
-  scope: RenderScope(host_node),
-  nodes: List(Node(Erased)),
-  parent_dom: host_node,
-  anchor: Option(host_node),
-  cursor: HydrationCursor(host_node),
-  out: Vec(MountedNode(host_node)),
-  live_acc: Int,
-) -> Int {
-  case nodes {
-    [] -> live_acc
-    [n, ..rest] -> {
-      let m = hydrate_node(scope, n, parent_dom, anchor, cursor)
-      ffi.vec_push(out, m)
-      hydrate_children_list(
-        scope,
-        rest,
-        parent_dom,
-        anchor,
-        cursor,
-        out,
-        live_acc + mounted_live(m),
-      )
-    }
-  }
-}
-
-fn create_host_element(
+pub fn create_host_element(
   host: Host(host_node),
   el_ns: Namespace,
   tag: String,
@@ -3500,7 +2884,7 @@ fn element_own_live(
   }
 }
 
-fn mount_children_list(
+pub fn mount_children_list(
   scope: RenderScope(host_node),
   nodes: List(Node(Erased)),
   parent_dom: host_node,
@@ -3525,7 +2909,7 @@ fn mount_children_list(
   }
 }
 
-fn finish_slot_outlet(
+pub fn finish_slot_outlet(
   scope: RenderScope(host_node),
   name: String,
   owner: Instance(host_node),
@@ -3587,46 +2971,13 @@ fn mount_slot_outlet(
   )
 }
 
-fn hydrate_slot_outlet(
-  scope: RenderScope(host_node),
-  name: String,
-  parent_dom: host_node,
-  anchor: Option(host_node),
-  cursor: HydrationCursor(host_node),
-) -> MountedNode(host_node) {
-  let owner = scope.dispatch_scope
-  let slot_vnode = instance.get_slot(owner, name, view.empty())
-  let slot_dispatch = option.unwrap(instance.declarer(owner), owner)
-  let slot_tree_parent = scope.tree_parent
-  let slot_prefix = path_ns.slot_path_prefix(scope_path_prefix(scope), name)
-  let slot_scope =
-    RenderScope(
-      tree: scope.tree,
-      dispatch_scope: slot_dispatch,
-      tree_parent: slot_tree_parent,
-      path_prefix: Some(slot_prefix),
-      namespace: scope.namespace,
-    )
-  let inner = hydrate_node(slot_scope, slot_vnode, parent_dom, anchor, cursor)
-  finish_slot_outlet(
-    scope,
-    name,
-    owner,
-    slot_tree_parent,
-    slot_prefix,
-    slot_vnode,
-    inner,
-    parent_dom,
-  )
-}
-
 fn needs_wrapper_anchor(node: MountedNode(host_node)) -> Bool {
   case node {
     MountedEmpty | MountedText(_, _) | MountedElement(..) -> False
     MountedFragment(_, live) -> live > 0
     MountedLazy(_, _, _, _, _, _, live) -> live > 0
     MountedChild(_, _, _, _)
-    | MountedHeadless(_, _, _)
+    | MountedHeadless(_, _, _, _)
     | MountedSlotOutlet(_)
     | MountedKeepAlive(_, _, _, _) -> True
   }
@@ -3667,7 +3018,7 @@ pub fn bind_direct_wrapper_anchor(
 ) -> Nil {
   case node {
     MountedChild(_, _, _, inst) -> instance.bind_vec(inst, None, Some(up))
-    MountedHeadless(_, _, inst) -> instance.bind_vec(inst, None, Some(up))
+    MountedHeadless(_, _, _, inst) -> instance.bind_vec(inst, None, Some(up))
     MountedSlotOutlet(outlet) -> {
       ffi.set_ref(outlet.parent_children, None)
       ffi.set_ref(outlet.parent_anchor_up, Some(up))
@@ -3722,7 +3073,7 @@ pub fn refresh_slot_outlet(
   }
 }
 
-fn restore_or_mount_keep_alive(
+pub fn restore_or_mount_keep_alive(
   scope: RenderScope(host_node),
   key: String,
   policy: KeepAlivePolicy,
@@ -3769,26 +3120,6 @@ fn mount_keep_alive(
   )
 }
 
-fn hydrate_keep_alive(
-  scope: RenderScope(host_node),
-  key: String,
-  policy: KeepAlivePolicy,
-  inner_vnode: Node(Erased),
-  parent_dom: host_node,
-  anchor: Option(host_node),
-  cursor: HydrationCursor(host_node),
-) -> MountedNode(host_node) {
-  restore_or_mount_keep_alive(
-    scope,
-    key,
-    policy,
-    inner_vnode,
-    parent_dom,
-    anchor,
-    fn() { hydrate_node(scope, inner_vnode, parent_dom, anchor, cursor) },
-  )
-}
-
 // --- Core VDOM Patching ---
 
 fn replace_mounted_node(
@@ -3814,26 +3145,34 @@ pub fn patch_node(
   parent_dom: host_node,
   anchor: Option(host_node),
 ) -> MountedNode(host_node) {
-  let tag = view.node_tag(raw_new)
-  case tag {
-    t if t == node_fragment -> {
+  let kind = view.node_kind(raw_new)
+  case kind {
+    FragmentKind -> {
       let new = normalize_single(raw_new)
-      patch_node_tagged(scope, old, new, view.node_tag(new), parent_dom, anchor)
+      patch_node_tagged(
+        scope,
+        old,
+        new,
+        view.node_kind(new),
+        parent_dom,
+        anchor,
+      )
     }
-    t if t == node_text ->
+    TextKind ->
       case view.text_content(raw_new) == "" {
         True ->
           patch_node_tagged(
             scope,
             old,
             view.empty(),
-            node_empty,
+            EmptyKind,
             parent_dom,
             anchor,
           )
-        False -> patch_node_tagged(scope, old, raw_new, tag, parent_dom, anchor)
+        False ->
+          patch_node_tagged(scope, old, raw_new, kind, parent_dom, anchor)
       }
-    _ -> patch_node_tagged(scope, old, raw_new, tag, parent_dom, anchor)
+    _ -> patch_node_tagged(scope, old, raw_new, kind, parent_dom, anchor)
   }
 }
 
@@ -3841,13 +3180,13 @@ fn patch_node_tagged(
   scope: RenderScope(host_node),
   old: MountedNode(host_node),
   new: Node(Erased),
-  tag: Int,
+  kind: NodeKind,
   parent_dom: host_node,
   anchor: Option(host_node),
 ) -> MountedNode(host_node) {
   let tree = scope.tree
   let host = tree.host
-  case old, tag {
+  case old, kind {
     MountedElement(
       dom,
       old_tag,
@@ -3863,8 +3202,7 @@ fn patch_node_tagged(
       old_children,
       _,
     ),
-      t
-      if t == node_element
+      ElementKind
     -> {
       let new_tag = view.element_tag(new)
       case old_tag == new_tag {
@@ -3979,7 +3317,7 @@ fn patch_node_tagged(
       }
     }
 
-    MountedText(dom, old_text), t if t == node_text -> {
+    MountedText(dom, old_text), TextKind -> {
       let new_text = view.text_content(new)
       case old_text == new_text {
         True -> old
@@ -3990,7 +3328,7 @@ fn patch_node_tagged(
       }
     }
 
-    MountedChild(old_key, old_name, old_tok, inst), t if t == node_child -> {
+    MountedChild(old_key, old_name, old_tok, inst), ChildKindNode -> {
       let spec = view.child_spec(new)
       case
         old_key == view.child_key(spec)
@@ -4003,11 +3341,12 @@ fn patch_node_tagged(
       }
     }
 
-    MountedHeadless(old_key, old_name, inst), t if t == node_headless -> {
+    MountedHeadless(old_key, old_name, old_def_id, inst), HeadlessKind -> {
       let spec = view.headless_spec(new)
       case
         old_key == view.headless_key(spec)
         && old_name == view.headless_name(spec)
+        && old_def_id == view.headless_def_id(spec)
       {
         True ->
           tree.hooks.patch_headless(scope, old, inst, spec, parent_dom, anchor)
@@ -4015,7 +3354,7 @@ fn patch_node_tagged(
       }
     }
 
-    MountedLazy(ok, oa1, oa2, oa3, oarity, old_inner, _), t if t == node_lazy -> {
+    MountedLazy(ok, oa1, oa2, oa3, oarity, old_inner, _), LazyKind -> {
       let nk = view.lazy_key(new)
       let narity = view.lazy_arity(new)
       case ok == nk && oarity == narity {
@@ -4056,9 +3395,9 @@ fn patch_node_tagged(
       }
     }
 
-    MountedEmpty, t if t == node_empty -> MountedEmpty
+    MountedEmpty, EmptyKind -> MountedEmpty
 
-    MountedFragment(old_children, _), t if t == node_fragment -> {
+    MountedFragment(old_children, _), FragmentKind -> {
       let #(next_children, child_live) =
         patch_list(
           scope,
@@ -4072,7 +3411,7 @@ fn patch_node_tagged(
       MountedFragment(children: next_children, live: child_live)
     }
 
-    MountedSlotOutlet(outlet), t if t == node_slot -> {
+    MountedSlotOutlet(outlet), SlotKind -> {
       let name = view.slot_name(new)
       case outlet.name == name {
         True -> {
@@ -4084,7 +3423,7 @@ fn patch_node_tagged(
       }
     }
 
-    MountedKeepAlive(old_key, _, owner, inner_ref), t if t == node_keep_alive -> {
+    MountedKeepAlive(old_key, _, owner, inner_ref), KeepAliveKind -> {
       let new_key = view.keep_alive_key(new)
       case old_key == new_key {
         True -> {
@@ -4207,7 +3546,7 @@ pub fn release_node(
           False
         }
 
-        MountedHeadless(_, _, inst) -> {
+        MountedHeadless(_, _, _, inst) -> {
           tree.hooks.dispose_instance(tree, inst)
           False
         }
@@ -4316,7 +3655,7 @@ fn needs_rebind_after_patch(
   case patched {
     MountedElement(..) | MountedText(_, _) | MountedEmpty -> False
     MountedChild(_, _, _, _)
-    | MountedHeadless(_, _, _)
+    | MountedHeadless(_, _, _, _)
     | MountedSlotOutlet(_) -> !ffi.identical(old_item, patched)
     MountedFragment(_, _)
     | MountedLazy(_, _, _, _, _, _, _)
@@ -4332,27 +3671,32 @@ fn patch_ignores_anchor(
   case old_item {
     MountedElement(..) | MountedText(_, _) -> True
     MountedChild(ok, on, ot, inst) ->
-      case view.node_tag(new_item) == node_child {
-        True -> {
+      case view.node_kind(new_item) {
+        ChildKindNode -> {
           let spec = view.child_spec(new_item)
-          ok == view.child_key(spec)
+          ot != 0
+          && ok == view.child_key(spec)
           && on == view.child_name(spec)
           && ot == view.child_kind_token(spec)
           && !instance.is_deferred(inst)
         }
-        False -> False
+        _ -> False
       }
-    MountedHeadless(ok, on, _) ->
-      case view.node_tag(new_item) == node_headless {
-        True -> {
+    MountedHeadless(ok, on, od, _) ->
+      case view.node_kind(new_item) {
+        HeadlessKind -> {
           let spec = view.headless_spec(new_item)
-          ok == view.headless_key(spec) && on == view.headless_name(spec)
+          ok == view.headless_key(spec)
+          && on == view.headless_name(spec)
+          && od == view.headless_def_id(spec)
         }
-        False -> False
+        _ -> False
       }
     MountedSlotOutlet(outlet) ->
-      view.node_tag(new_item) == node_slot
-      && outlet.name == view.slot_name(new_item)
+      case view.node_kind(new_item) {
+        SlotKind -> outlet.name == view.slot_name(new_item)
+        _ -> False
+      }
     MountedLazy(_, _, _, _, _, inner, _) ->
       case inner {
         MountedElement(..) | MountedText(_, _) -> True
@@ -4395,11 +3739,10 @@ fn push_normalized_to_vec(
   case nodes {
     [] -> Nil
     [node, ..rest] -> {
-      case view.node_tag(node) {
-        t if t == node_empty -> Nil
-        t if t == node_fragment ->
-          push_normalized_to_vec(view.fragment_nodes(node), out)
-        t if t == node_text -> {
+      case view.node_kind(node) {
+        EmptyKind -> Nil
+        FragmentKind -> push_normalized_to_vec(view.fragment_nodes(node), out)
+        TextKind -> {
           let t = view.text_content(node)
           case t == "" {
             True -> Nil
@@ -4408,14 +3751,14 @@ fn push_normalized_to_vec(
               case n > 0 {
                 True -> {
                   let prev_node = ffi.vec_get(out, n - 1)
-                  case view.node_tag(prev_node) == node_text {
-                    True ->
+                  case view.node_kind(prev_node) {
+                    TextKind ->
                       ffi.vec_set(
                         out,
                         n - 1,
                         view.text(view.text_content(prev_node) <> t),
                       )
-                    False -> ffi.vec_push(out, node)
+                    _ -> ffi.vec_push(out, node)
                   }
                 }
                 False -> ffi.vec_push(out, node)
@@ -4423,7 +3766,12 @@ fn push_normalized_to_vec(
             }
           }
         }
-        _ -> ffi.vec_push(out, node)
+        ElementKind
+        | LazyKind
+        | ChildKindNode
+        | HeadlessKind
+        | SlotKind
+        | KeepAliveKind -> ffi.vec_push(out, node)
       }
       push_normalized_to_vec(rest, out)
     }
@@ -4488,8 +3836,8 @@ pub fn patch_list(
     // Fast Path 3: 1 -> 1 normalized single child (skip normalize_children, zero Vec allocs!)
     [new0] if old_len == 1 -> {
       let old0 = ffi.vec_get(olds, 0)
-      case old0, view.node_tag(new0) {
-        MountedText(tdom, old_text), t if t == node_text -> {
+      case old0, view.node_kind(new0) {
+        MountedText(tdom, old_text), TextKind -> {
           let new_text = view.text_content(new0)
           case new_text == "" {
             True ->
@@ -4692,9 +4040,9 @@ fn stream_prefix_in_place(
     }
 
     [new_item, ..rest] -> {
-      let tag = view.node_tag(new_item)
-      case tag <= node_slot {
-        False ->
+      let kind = view.node_kind(new_item)
+      case kind {
+        TextKind | EmptyKind | FragmentKind ->
           patch_list_after_prefix(
             scope,
             parent_dom,
@@ -4707,11 +4055,16 @@ fn stream_prefix_in_place(
             end_anchor,
             up_anchor,
           )
-        True -> {
+        ElementKind
+        | ChildKindNode
+        | HeadlessKind
+        | LazyKind
+        | KeepAliveKind
+        | SlotKind -> {
           let old_item = ffi.vec_get(olds, i)
           // Single-pass match + direct self-tail-recursive dispatch (zero Option boxing, `while (true)` TCO).
-          case old_item, tag {
-            MountedElement(key: Keyed(ok), ..), t if t == node_element ->
+          case old_item, kind {
+            MountedElement(key: Keyed(ok), ..), ElementKind ->
               case view.element_key(new_item) {
                 Some(nk) if ok == nk -> {
                   let patched =
@@ -4719,7 +4072,7 @@ fn stream_prefix_in_place(
                       scope,
                       old_item,
                       new_item,
-                      tag,
+                      kind,
                       parent_dom,
                       None,
                     )
@@ -4752,7 +4105,7 @@ fn stream_prefix_in_place(
                     up_anchor,
                   )
               }
-            MountedElement(key: NoKey, ..), t if t == node_element ->
+            MountedElement(key: NoKey, ..), ElementKind ->
               case view.element_key(new_item) {
                 None -> {
                   let patched =
@@ -4760,7 +4113,7 @@ fn stream_prefix_in_place(
                       scope,
                       old_item,
                       new_item,
-                      tag,
+                      kind,
                       parent_dom,
                       None,
                     )
@@ -4793,7 +4146,7 @@ fn stream_prefix_in_place(
                     up_anchor,
                   )
               }
-            MountedChild(ok, on, ot, inst), t if t == node_child -> {
+            MountedChild(ok, on, ot, inst), ChildKindNode -> {
               let spec = view.child_spec(new_item)
               case
                 ok == view.child_key(spec)
@@ -4814,7 +4167,7 @@ fn stream_prefix_in_place(
                     up_anchor,
                   )
                 True -> {
-                  let anchor = case instance.is_deferred(inst) {
+                  let anchor = case ot == 0 || instance.is_deferred(inst) {
                     False -> None
                     True ->
                       case i + 1 < old_len {
@@ -4852,10 +4205,12 @@ fn stream_prefix_in_place(
                 }
               }
             }
-            MountedHeadless(ok, on, inst), t if t == node_headless -> {
+            MountedHeadless(ok, on, od, inst), HeadlessKind -> {
               let spec = view.headless_spec(new_item)
               case
-                ok == view.headless_key(spec) && on == view.headless_name(spec)
+                ok == view.headless_key(spec)
+                && on == view.headless_name(spec)
+                && od == view.headless_def_id(spec)
               {
                 False ->
                   patch_list_after_prefix(
@@ -4897,7 +4252,7 @@ fn stream_prefix_in_place(
                 }
               }
             }
-            MountedLazy(ok, _, _, _, _, _, _), t if t == node_lazy ->
+            MountedLazy(ok, _, _, _, _, _, _), LazyKind ->
               case ok == view.lazy_key(new_item) {
                 False ->
                   patch_list_after_prefix(
@@ -4941,7 +4296,7 @@ fn stream_prefix_in_place(
                 }
               }
             _, _ ->
-              case same_key_kind_tagged(old_item, new_item, tag) {
+              case same_key_kind_tagged(old_item, new_item, kind) {
                 False ->
                   patch_list_after_prefix(
                     scope,
@@ -6108,7 +5463,7 @@ pub fn snapshot_mounted(
       snapshot_mounted(inner, encode, states_out, deferred_out, kept_out)
     MountedChild(_, _, _, inst) ->
       snapshot_instance(inst, encode, states_out, deferred_out, kept_out)
-    MountedHeadless(_, _, inst) ->
+    MountedHeadless(_, _, _, inst) ->
       snapshot_instance(inst, encode, states_out, deferred_out, kept_out)
     MountedSlotOutlet(outlet) ->
       snapshot_mounted(

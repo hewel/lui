@@ -9,6 +9,7 @@ import lui/html/browser_host.{type DomNode}
 import lui/internal/dom_adoption
 import lui/internal/ffi.{type Erased, type MutMap, type MutSet}
 import lui/internal/kernel.{type AdoptionAdapter, type RestoreSaved}
+import lui/internal/kernel_hydrate
 import lui/internal/runtime
 import lui/renderer.{type HydrationHost, type MountedRoot}
 
@@ -170,6 +171,7 @@ pub fn hydrate_with(
     comp,
     props,
     opts,
+    False,
   )
 }
 
@@ -181,7 +183,33 @@ pub fn hydrate_on_host(
   props: props,
   opts: HydrateOptions,
 ) -> MountedRoot(msg) {
-  hydrate_with_adapter(dom_adoption.on_host(host), container, comp, props, opts)
+  hydrate_with_adapter(
+    dom_adoption.on_host(host),
+    container,
+    comp,
+    props,
+    opts,
+    False,
+  )
+}
+
+/// Package-internal logged hydration entrypoint used exclusively by `lui/testing/play.hydrate`.
+@internal
+pub fn hydrate_on_host_logged(
+  host: HydrationHost(h),
+  container: h,
+  comp: Component(props, model, msg, event),
+  props: props,
+  opts: HydrateOptions,
+) -> MountedRoot(msg) {
+  hydrate_with_adapter(
+    dom_adoption.on_host(host),
+    container,
+    comp,
+    props,
+    opts,
+    True,
+  )
 }
 
 /// Look up a container by `element_id` and hydrate server-rendered DOM in-place.
@@ -204,9 +232,10 @@ pub fn hydrate_selector(
   selector: String,
   state_json: String,
 ) -> Result(MountedRoot(msg), String) {
-  case browser_host.query_selector(selector) {
-    Some(container) -> Ok(hydrate(comp, props, container, state_json))
-    None -> Error("Element not found for selector: " <> selector)
+  case browser_host.try_query_selector(selector) {
+    Ok(Some(container)) -> Ok(hydrate(comp, props, container, state_json))
+    Ok(None) -> Error("Element not found for selector: " <> selector)
+    Error(err) -> Error(err)
   }
 }
 
@@ -218,6 +247,7 @@ fn hydrate_with_adapter(
   comp: Component(props, model, msg, event),
   props: props,
   opts: HydrateOptions,
+  log_enabled: Bool,
 ) -> MountedRoot(msg) {
   let #(resolved_root_key, restore_saved, deferred_paths) = case
     opts.state_json
@@ -253,14 +283,28 @@ fn hydrate_with_adapter(
     |> apply_features(opts.features)
     |> renderer.with_deferred_paths(deferred_paths)
 
-  runtime.hydrate_root(
-    adapter,
-    container,
-    comp,
-    props,
-    mount_opts,
-    restore_saved,
-  )
+  case log_enabled {
+    True ->
+      runtime.hydrate_root_logged(
+        adapter,
+        container,
+        comp,
+        props,
+        mount_opts,
+        restore_saved,
+        kernel_hydrate.hydrate_node,
+      )
+    False ->
+      runtime.hydrate_root(
+        adapter,
+        container,
+        comp,
+        props,
+        mount_opts,
+        restore_saved,
+        kernel_hydrate.hydrate_node,
+      )
+  }
 }
 
 fn apply_on_error(

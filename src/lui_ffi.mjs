@@ -41,6 +41,67 @@ export function query_client_key_once(make) {
   return queryClientKeySingleton;
 }
 
+let featureProviderSingleton = ABSENT;
+export function feature_provider_once(make) {
+  if (featureProviderSingleton === ABSENT) {
+    featureProviderSingleton = make();
+  }
+  return featureProviderSingleton;
+}
+
+let htmlSubDocKeySingleton = ABSENT;
+export function html_sub_document_key_once(make) {
+  if (htmlSubDocKeySingleton === ABSENT) {
+    htmlSubDocKeySingleton = make();
+  }
+  return htmlSubDocKeySingleton;
+}
+
+let htmlSubWinKeySingleton = ABSENT;
+export function html_sub_window_key_once(make) {
+  if (htmlSubWinKeySingleton === ABSENT) {
+    htmlSubWinKeySingleton = make();
+  }
+  return htmlSubWinKeySingleton;
+}
+
+let htmlSubRafKeySingleton = ABSENT;
+export function html_sub_raf_key_once(make) {
+  if (htmlSubRafKeySingleton === ABSENT) {
+    htmlSubRafKeySingleton = make();
+  }
+  return htmlSubRafKeySingleton;
+}
+
+let htmlSubEveryKeySingleton = ABSENT;
+export function html_sub_every_key_once(make) {
+  if (htmlSubEveryKeySingleton === ABSENT) {
+    htmlSubEveryKeySingleton = make();
+  }
+  return htmlSubEveryKeySingleton;
+}
+
+let htmlSubPopstateKeySingleton = ABSENT;
+export function html_sub_popstate_key_once(make) {
+  if (htmlSubPopstateKeySingleton === ABSENT) {
+    htmlSubPopstateKeySingleton = make();
+  }
+  return htmlSubPopstateKeySingleton;
+}
+
+const TEST_NODE_BRANDS = /*#__PURE__*/ new WeakSet();
+
+export function register_test_node(node) {
+  if (node !== null && typeof node === "object") {
+    TEST_NODE_BRANDS.add(node);
+  }
+  return node;
+}
+
+export function is_test_node(node) {
+  return node !== null && typeof node === "object" && TEST_NODE_BRANDS.has(node);
+}
+
 function formatError(err) {
   try {
     if (err instanceof Error) {
@@ -888,8 +949,12 @@ export function merge_token_lists_fast(existing, added) {
   return out.join(" ");
 }
 
-export function encode_uri_component(s) {
-  return encodeURIComponent(s);
+export function try_encode_uri_component(s) {
+  try {
+    return Result$Ok(encodeURIComponent(s));
+  } catch (err) {
+    return Result$Error(formatError(err));
+  }
 }
 
 export function decode_uri_component(s) {
@@ -1365,8 +1430,9 @@ class LuiInstance {
     this.parent = parent;
     this.declarer = declarer;
     this.compDef = compDef;
+    this.defId = 0;
     this.props = props;
-    this.model = undefined;
+    this.model = ABSENT;
     this.onEmit = onEmit;
     this.mounted = mountedEmpty;
     this.parentDom = parentDom;
@@ -1638,6 +1704,13 @@ export function inst_set_comp_def(inst, v) {
   inst.compDef = v;
   return undefined;
 }
+export function inst_def_id(inst) {
+  return inst.defId;
+}
+export function inst_set_def_id(inst, id) {
+  inst.defId = id;
+  return undefined;
+}
 export function inst_props(inst) {
   return inst.props;
 }
@@ -1647,6 +1720,9 @@ export function inst_set_props(inst, v) {
 }
 export function inst_model(inst) {
   return inst.model;
+}
+export function inst_model_opt(inst) {
+  return inst.model === ABSENT ? Option$None() : Option$Some(inst.model);
 }
 export function inst_set_model(inst, v) {
   inst.model = v;
@@ -2245,37 +2321,3 @@ export function call_ka_evict(env, batch) {
   if (regKaEvict !== null) regKaEvict(env, batch);
   return undefined;
 }
-
-// --- Monomorphic Internal View AST Field Projections (Guarded by node_kind / kind tag) ---
-export function v_el_tag(n) { return n.tag; }
-export function v_el_key(n) { return n.key; }
-export function v_el_class(n) { return n.class_name; }
-export function v_el_attrs(n) { return n.attrs; }
-export function v_el_styles(n) { return n.styles; }
-export function v_el_events(n) { return n.events; }
-export function v_el_mounts(n) { return n.mounts; }
-export function v_el_children(n) { return n.children; }
-export function v_txt_content(n) { return n.content; }
-export function v_frag_children(n) { return n.children; }
-export function v_lz_render(n) { return n.render; }
-export function v_lz_key(n) { return n.key; }
-export function v_lz_arg1(n) { return n.arg1; }
-export function v_lz_arg2(n) { return n.arg2; }
-export function v_lz_arg3(n) { return n.arg3; }
-export function v_lz_arity(n) { return n.arity; }
-export function v_ch_spec(n) { return n.spec; }
-export function v_hl_spec(n) { return n.spec; }
-export function v_slot_name(n) { return n.name; }
-export function v_ka_child(n) { return n.child; }
-export function v_ka_key(n) { return n.key; }
-export function v_ka_policy(n) { return n.policy; }
-export function v_ck_token(spec) { const t = spec.kind.token; return t === undefined ? 0 : t; }
-export function v_ck_feature_id(spec) { return spec.kind.feature_id; }
-export function v_ck_payload(spec) { const k = spec.kind; return k.component !== undefined ? k.component : k.handle; }
-export function v_ev_static_msg(h) { return h.message; }
-export function v_ev_dyn_fn(h) { return h.handler; }
-export function v_ev_bound_owner(h) { return h.owner_instance_id; }
-export function v_ev_bound_depth(h) { return h.owner_depth; }
-export function v_ev_bound_dispatch(h) { return h.dispatch_erased; }
-export function v_mh_owner(h) { return h.owner_instance_id; }
-export function v_mh_depth(h) { return h.owner_depth; }

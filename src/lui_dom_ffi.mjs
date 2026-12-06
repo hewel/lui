@@ -111,12 +111,23 @@ import {
   is_direct_event,
   is_controlled_prop,
   allow_head_link_attr,
+  is_test_node,
 } from "./lui_ffi.mjs";
 
-const HTML_NS = "http://www.w3.org/1999/xhtml";
-const SVG_NS = "http://www.w3.org/2000/svg";
-const XLINK_NS = "http://www.w3.org/1999/xlink";
-const MODAL_SENTINEL = /*#__PURE__*/ Symbol("lui.modal");
+export const HTML_NS = "http://www.w3.org/1999/xhtml";
+export const SVG_NS = "http://www.w3.org/2000/svg";
+export const XLINK_NS = "http://www.w3.org/1999/xlink";
+export const MODAL_SENTINEL = /*#__PURE__*/ Symbol("lui.modal");
+
+function safeFloat(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function safeInt32(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= -2147483648 && n <= 2147483647 ? n | 0 : 0;
+}
 
 const EV_MODE_MAP = 0;
 const EV_MODE_RECORD = 1;
@@ -183,7 +194,7 @@ export function node_namespace(node) {
     : Namespace$Html();
 }
 
-function unwrapPropValue(propValue) {
+export function unwrapPropValue(propValue) {
   if (PropValue$isStringProp(propValue)) return PropValue$StringProp$0(propValue);
   if (PropValue$isBoolProp(propValue)) return PropValue$BoolProp$0(propValue);
   if (PropValue$isIntProp(propValue)) return PropValue$IntProp$0(propValue);
@@ -224,13 +235,13 @@ export function extract_event_payload(evType, ev, currentNode) {
 
   if (POINTER_EVENTS.has(evType)) {
     return EventPayload$PointerPayload(
-      Number(ev.clientX || 0),
-      Number(ev.clientY || 0),
-      Number(ev.pageX || 0),
-      Number(ev.pageY || 0),
-      ev.button | 0,
-      ev.buttons | 0,
-      ev.pointerId != null ? ev.pointerId | 0 : 0,
+      safeFloat(ev.clientX || 0),
+      safeFloat(ev.clientY || 0),
+      safeFloat(ev.pageX || 0),
+      safeFloat(ev.pageY || 0),
+      safeInt32(ev.button),
+      safeInt32(ev.buttons),
+      ev.pointerId != null ? safeInt32(ev.pointerId) : 0,
       typeof ev.pointerType === "string" ? ev.pointerType : "mouse",
       ev.isPrimary !== undefined ? Boolean(ev.isPrimary) : true,
       Boolean(ev.altKey),
@@ -300,12 +311,12 @@ export function extract_event_payload(evType, ev, currentNode) {
           ? document.documentElement
           : target || {};
     return EventPayload$ScrollPayload(
-      Number(el.scrollTop || 0),
-      Number(el.scrollLeft || 0),
-      Number(el.scrollHeight || 0),
-      Number(el.scrollWidth || 0),
-      Number(el.clientHeight || 0),
-      Number(el.clientWidth || 0),
+      safeFloat(el.scrollTop || 0),
+      safeFloat(el.scrollLeft || 0),
+      safeFloat(el.scrollHeight || 0),
+      safeFloat(el.scrollWidth || 0),
+      safeFloat(el.clientHeight || 0),
+      safeFloat(el.clientWidth || 0),
     );
   }
 
@@ -365,8 +376,10 @@ export function extract_event_payload(evType, ev, currentNode) {
       currentNode && typeof currentNode.getBoundingClientRect === "function"
         ? currentNode.getBoundingClientRect()
         : { left: 0, top: 0, width: 0, height: 0 };
-    const cx = Number(ev.clientX || 0);
-    const cy = Number(ev.clientY || 0);
+    const cx = safeFloat(ev.clientX || 0);
+    const cy = safeFloat(ev.clientY || 0);
+    const rectLeft = safeFloat(rect.left || 0);
+    const rectTop = safeFloat(rect.top || 0);
     const typesArr = dt && dt.types ? Array.from(dt.types, String) : [];
     const dataPairs = [];
     if (evType === "drop" && dt) {
@@ -388,10 +401,10 @@ export function extract_event_payload(evType, ev, currentNode) {
     return EventPayload$DragPayload(
       cx,
       cy,
-      cx - Number(rect.left || 0),
-      cy - Number(rect.top || 0),
-      Number(rect.width || 0),
-      Number(rect.height || 0),
+      safeFloat(cx - rectLeft),
+      safeFloat(cy - rectTop),
+      safeFloat(rect.width || 0),
+      safeFloat(rect.height || 0),
       arrayToList(typesArr),
       arrayToList(dataPairs),
       dropped,
@@ -778,14 +791,6 @@ export function next_sibling(node) {
   return Option$None();
 }
 
-export function first_child_or_end(node, end) {
-  return node.firstChild ?? end;
-}
-
-export function next_sibling_or_end(node, end) {
-  return node.nextSibling ?? end;
-}
-
 export function parent_node(node) {
   if (node && node.parentNode) {
     return Option$Some(node.parentNode);
@@ -820,8 +825,42 @@ export function text_content(node) {
 
 export function query_selector(selector) {
   if (typeof document === "undefined") return Option$None();
-  const el = document.querySelector(selector);
-  return el ? Option$Some(el) : Option$None();
+  try {
+    const el = document.querySelector(selector);
+    return el ? Option$Some(el) : Option$None();
+  } catch (_) {
+    return Option$None();
+  }
+}
+
+export function try_query_selector(selector) {
+  if (typeof document === "undefined") {
+    return Result$Error("Document is unavailable");
+  }
+  try {
+    const el = document.querySelector(selector);
+    return Result$Ok(el ? Option$Some(el) : Option$None());
+  } catch (err) {
+    return Result$Error("Invalid CSS selector: " + formatError(err));
+  }
+}
+
+export function try_to_dom_node(node) {
+  if (
+    node === null ||
+    typeof node !== "object" ||
+    is_test_node(node) ||
+    typeof node.nodeType !== "number" ||
+    !Number.isInteger(node.nodeType) ||
+    node.nodeType < 1 ||
+    node.nodeType > 12 ||
+    typeof node.appendChild !== "function" ||
+    typeof node.insertBefore !== "function" ||
+    typeof node.removeChild !== "function"
+  ) {
+    return Result$Error("HostNode is not a DOM node");
+  }
+  return Result$Ok(node);
 }
 
 export function get_element_by_id(id) {
@@ -835,588 +874,8 @@ export function get_document_body() {
   return Option$Some(document.body);
 }
 
-// =============================================================================
-// Browser Hydration Adoption Helpers (Stale Attr/Style Cleanup & Dirty Controls)
-// =============================================================================
-
 function clearBlockedUrlProp(node, name) {
   remove_prop(node, name);
-}
-
-function collectSelectOptions(root, out) {
-  const kids = root && root.childNodes ? root.childNodes : null;
-  if (!kids) return;
-  for (let i = 0; i < kids.length; i++) {
-    const child = kids[i];
-    if (!child || child.nodeType !== 1) continue;
-    const t = tag_name(child).toLowerCase();
-    if (t === "option") {
-      out.push(child);
-    } else if (t === "optgroup") {
-      collectSelectOptions(child, out);
-    }
-  }
-}
-
-function optionDefaultSelected(opt) {
-  return "defaultSelected" in opt
-    ? Boolean(opt.defaultSelected)
-    : typeof opt.hasAttribute === "function" && opt.hasAttribute("selected");
-}
-
-function optionValue(opt) {
-  if (opt.value !== undefined && opt.value !== "") {
-    return String(opt.value);
-  }
-  if (typeof opt.hasAttribute === "function" && opt.hasAttribute("value")) {
-    return String(opt.getAttribute("value") ?? "");
-  }
-  if (opt.value !== undefined) {
-    return String(opt.value);
-  }
-  return String(opt.textContent ?? "");
-}
-
-function isOptionDisabled(opt) {
-  const selfDisabled =
-    Boolean(opt.disabled) ||
-    (typeof opt.hasAttribute === "function" && opt.hasAttribute("disabled"));
-  if (selfDisabled) return true;
-  const parent = opt.parentNode;
-  if (
-    parent &&
-    parent.nodeType === 1 &&
-    tag_name(parent).toLowerCase() === "optgroup"
-  ) {
-    return (
-      Boolean(parent.disabled) ||
-      (typeof parent.hasAttribute === "function" &&
-        parent.hasAttribute("disabled"))
-    );
-  }
-  return false;
-}
-
-function findOwningSelect(optionNode) {
-  let parent = optionNode ? optionNode.parentNode : null;
-  if (parent && parent.nodeType === 1) {
-    const pt = tag_name(parent).toLowerCase();
-    if (pt === "select") return parent;
-    if (pt === "optgroup") {
-      const gp = parent.parentNode;
-      if (gp && gp.nodeType === 1 && tag_name(gp).toLowerCase() === "select") {
-        return gp;
-      }
-    }
-  }
-  return null;
-}
-
-function computeSelectEffectiveDefaults(selectNode) {
-  const opts = [];
-  if (selectNode.options && typeof selectNode.options.length === "number") {
-    for (let i = 0; i < selectNode.options.length; i++) {
-      opts.push(selectNode.options[i]);
-    }
-  } else {
-    collectSelectOptions(selectNode, opts);
-  }
-
-  const isMultiple =
-    Boolean(selectNode.multiple) ||
-    (typeof selectNode.hasAttribute === "function" &&
-      selectNode.hasAttribute("multiple"));
-
-  let displaySize = isMultiple ? 4 : 1;
-  if (
-    typeof selectNode.size === "number" &&
-    Number.isFinite(selectNode.size) &&
-    selectNode.size > 0
-  ) {
-    displaySize = selectNode.size;
-  } else if (
-    typeof selectNode.getAttribute === "function" &&
-    selectNode.hasAttribute("size")
-  ) {
-    const parsedSize = Number.parseInt(selectNode.getAttribute("size"), 10);
-    if (Number.isFinite(parsedSize) && parsedSize > 0) {
-      displaySize = parsedSize;
-    }
-  }
-
-  const effectiveIndices = new Set();
-  if (isMultiple) {
-    for (let i = 0; i < opts.length; i++) {
-      if (optionDefaultSelected(opts[i])) {
-        effectiveIndices.add(i);
-      }
-    }
-  } else {
-    let lastDefault = -1;
-    for (let i = 0; i < opts.length; i++) {
-      if (optionDefaultSelected(opts[i])) {
-        lastDefault = i;
-      }
-    }
-    if (lastDefault !== -1) {
-      effectiveIndices.add(lastDefault);
-    } else if (displaySize <= 1) {
-      for (let i = 0; i < opts.length; i++) {
-        if (!isOptionDisabled(opts[i])) {
-          effectiveIndices.add(i);
-          break;
-        }
-      }
-    }
-  }
-
-  let effectiveDefaultVal = "";
-  for (let i = 0; i < opts.length; i++) {
-    if (effectiveIndices.has(i)) {
-      effectiveDefaultVal = optionValue(opts[i]);
-      break;
-    }
-  }
-
-  return { opts, isMultiple, effectiveIndices, effectiveDefaultVal };
-}
-
-function recordPrehydrateDirty(node, propName, value) {
-  if (!node.__lui_prehydrate_dirty) {
-    node.__lui_prehydrate_dirty = new Map();
-  }
-  node.__lui_prehydrate_dirty.set(propName, value);
-}
-
-export function host_capture_dirty_control(_state, node, tag) {
-  if (!node || node.nodeType !== 1) return undefined;
-  const lowerTag = tag.toLowerCase();
-
-  if (lowerTag === "input") {
-    const inputType = String(
-      node.type ||
-        (typeof node.getAttribute === "function"
-          ? node.getAttribute("type")
-          : "") ||
-        "text",
-    ).toLowerCase();
-    if (inputType === "checkbox" || inputType === "radio") {
-      const defChecked =
-        "defaultChecked" in node
-          ? Boolean(node.defaultChecked)
-          : typeof node.hasAttribute === "function" &&
-            node.hasAttribute("checked");
-      const curChecked = Boolean(node.checked);
-      if (curChecked !== defChecked) {
-        recordPrehydrateDirty(node, "checked", curChecked);
-      }
-    } else {
-      const defVal =
-        "defaultValue" in node
-          ? String(node.defaultValue ?? "")
-          : String(
-              (typeof node.getAttribute === "function"
-                ? node.getAttribute("value")
-                : "") ?? "",
-            );
-      const curVal = String(node.value ?? "");
-      if (curVal !== defVal) {
-        recordPrehydrateDirty(node, "value", curVal);
-      }
-    }
-    return undefined;
-  }
-
-  if (lowerTag === "textarea") {
-    const defVal =
-      "defaultValue" in node
-        ? String(node.defaultValue ?? "")
-        : String(node.textContent ?? "");
-    const curVal = String(node.value ?? "");
-    if (curVal !== defVal) {
-      recordPrehydrateDirty(node, "value", curVal);
-    }
-    return undefined;
-  }
-
-  if (lowerTag === "option") {
-    let effDefSel = optionDefaultSelected(node);
-    const owningSelect = findOwningSelect(node);
-    if (owningSelect) {
-      const { opts, effectiveIndices } =
-        computeSelectEffectiveDefaults(owningSelect);
-      const idx = opts.indexOf(node);
-      if (idx !== -1) {
-        effDefSel = effectiveIndices.has(idx);
-      }
-    }
-    const curSel = Boolean(node.selected);
-    if (curSel !== effDefSel) {
-      recordPrehydrateDirty(node, "selected", curSel);
-    }
-    return undefined;
-  }
-
-  if (lowerTag === "select") {
-    const { opts, isMultiple, effectiveIndices, effectiveDefaultVal } =
-      computeSelectEffectiveDefaults(node);
-    let anyOptionDirty = false;
-    for (let i = 0; i < opts.length; i++) {
-      const opt = opts[i];
-      const effDefSel = effectiveIndices.has(i);
-      const curSel = Boolean(opt.selected);
-      if (curSel !== effDefSel) {
-        anyOptionDirty = true;
-        recordPrehydrateDirty(opt, "selected", curSel);
-      }
-    }
-    const curVal = String(node.value ?? "");
-    if (
-      anyOptionDirty ||
-      (!isMultiple && opts.length > 0 && curVal !== effectiveDefaultVal)
-    ) {
-      recordPrehydrateDirty(node, "value", curVal);
-    }
-  }
-
-  return undefined;
-}
-
-export function host_reconcile_adopted_attrs(
-  node,
-  ns,
-  className,
-  attrsList,
-  stylesList,
-) {
-  if (!node || node.nodeType !== 1) return undefined;
-  const isSvg = Namespace$isSvg(ns);
-  const tName = tag_name(node);
-
-  // Preserve custom-element widget-owned attributes/styles on HTML custom elements.
-  if (!isSvg && tName.indexOf("-") !== -1) {
-    return undefined;
-  }
-
-  const desiredAttrs = new Set();
-  if (className !== "") {
-    desiredAttrs.add("class");
-  }
-
-  let curAttr = attrsList;
-  while (List$isNonEmpty(curAttr)) {
-    const a = List$NonEmpty$first(curAttr);
-    if (Attr$isAttribute(a)) {
-      const name = Attr$Attribute$name(a);
-      const val = Attr$Attribute$value(a);
-      if (name === "class") {
-        if (val !== "") desiredAttrs.add("class");
-      } else if (
-        valid_attribute_name_js(isSvg, name) &&
-        !(url_attribute_js(isSvg, name) && is_blocked_url(val))
-      ) {
-        desiredAttrs.add(isSvg ? name : ascii_lower(name));
-      }
-    } else if (Attr$isProperty(a)) {
-      const propName = Attr$Property$name(a);
-      const raw = unwrapPropValue(Attr$Property$value(a));
-      if (propName === "value") {
-        desiredAttrs.add("value");
-      } else if (propName === "checked" && Boolean(raw)) {
-        desiredAttrs.add("checked");
-      } else if (propName === "selected" && Boolean(raw)) {
-        desiredAttrs.add("selected");
-      } else if (propName === "open" && raw !== MODAL_SENTINEL && Boolean(raw)) {
-        desiredAttrs.add("open");
-      }
-    }
-    curAttr = List$NonEmpty$rest(curAttr);
-  }
-
-  const desiredStyles = new Set();
-  let curStyle = stylesList;
-  while (List$isNonEmpty(curStyle)) {
-    const pair = List$NonEmpty$first(curStyle);
-    const sName = pair[0];
-    if (valid_style_name_js(sName)) {
-      desiredStyles.add(sName.startsWith("--") ? sName : sName.toLowerCase());
-    }
-    curStyle = List$NonEmpty$rest(curStyle);
-  }
-  if (desiredStyles.size > 0) {
-    desiredAttrs.add("style");
-  }
-
-  if (node.attributes) {
-    const staleAttrs = [];
-    for (let i = 0; i < node.attributes.length; i++) {
-      const rawName = node.attributes[i].name;
-      const checkName = isSvg ? rawName : ascii_lower(rawName);
-      if (!desiredAttrs.has(checkName)) {
-        staleAttrs.push(rawName);
-      }
-    }
-    for (let i = 0; i < staleAttrs.length; i++) {
-      const rawName = staleAttrs[i];
-      if (
-        rawName === "xlink:href" &&
-        typeof node.removeAttributeNS === "function"
-      ) {
-        node.removeAttributeNS(XLINK_NS, "href");
-      }
-      node.removeAttribute(rawName);
-    }
-  }
-
-  if (desiredStyles.size > 0 && node.style) {
-    if (typeof node.style.length === "number" && node.style.length > 0) {
-      const staleStyles = [];
-      for (let i = 0; i < node.style.length; i++) {
-        const prop = node.style[i];
-        const key = prop.startsWith("--") ? prop : prop.toLowerCase();
-        if (!desiredStyles.has(key)) {
-          staleStyles.push(prop);
-        }
-      }
-      for (let i = 0; i < staleStyles.length; i++) {
-        node.style.removeProperty(staleStyles[i]);
-      }
-    } else if (
-      typeof node.getAttribute === "function" &&
-      node.hasAttribute("style")
-    ) {
-      const rawStyle = node.getAttribute("style") || "";
-      const decls = rawStyle.split(";");
-      for (let i = 0; i < decls.length; i++) {
-        const colon = decls[i].indexOf(":");
-        if (colon <= 0) continue;
-        const prop = decls[i].slice(0, colon).trim();
-        if (!prop) continue;
-        const key = prop.startsWith("--") ? prop : prop.toLowerCase();
-        if (
-          !desiredStyles.has(key) &&
-          typeof node.style.removeProperty === "function"
-        ) {
-          node.style.removeProperty(prop);
-        }
-      }
-    }
-  }
-
-  return undefined;
-}
-
-const ADOPTION_SMALL_LIMIT = 8;
-const NON_ASCII = /[^\x00-\x7f]/;
-const SPECIAL_ADOPTED_ATTR = /^(?:class|style|xlink:href)$/i;
-const SIMPLE_STYLE_TOKEN = /^(?:-?[_a-zA-Z][-_a-zA-Z0-9]*|-?\d+(?:\.\d+)?(?:[a-zA-Z]+|%)?)$/;
-// Only independent longhands with a simple specified-value representation.
-const SIMPLE_LONGHAND = /^(?:color|background-color|display|visibility|opacity|font-size|line-height|(?:(?:min|max)-)?(?:width|height)|(?:margin|padding)-(?:top|right|bottom|left))$/;
-const SIMPLE_LONGHAND_VALUE = /^(?:auto|none|normal|hidden|visible|block|inline|inline-block|flex|grid|black|white|red|green|blue|-?(?:0|[1-9]\d{0,4})(?:\.\d{0,3}[1-9])?(?:px|em|rem|%))$/;
-const SIMPLE_OPACITY = /^(?:0(?:\.\d{0,3}[1-9])?|1)$/;
-
-function adoptedAttrKey(name, isSvg) {
-  // The preflight excludes HTML names where Unicode folding could differ
-  // from the browser's ASCII folding.
-  return isSvg ? name : name.toLowerCase();
-}
-
-function hasAdoptedAttr(attrs, end, key, isSvg) {
-  for (let cur = attrs; cur !== end && List$isNonEmpty(cur); cur = List$NonEmpty$rest(cur)) {
-    const name = Attr$Attribute$name(List$NonEmpty$first(cur));
-    if (adoptedAttrKey(name, isSvg) === key) return true;
-  }
-  return false;
-}
-
-function hasAdoptedStyle(styles, end, name) {
-  for (let cur = styles; cur !== end && List$isNonEmpty(cur); cur = List$NonEmpty$rest(cur)) {
-    if (List$NonEmpty$first(cur)[0] === name) return true;
-  }
-  return false;
-}
-
-function wantsAdoptedAttr(name, isSvg, className, hasStyles, attrs, attrNames) {
-  if (name === "class") return className !== "";
-  if (name === "style") return hasStyles;
-  return attrNames === null
-    ? hasAdoptedAttr(attrs, null, name, isSvg)
-    : attrNames.has(name);
-}
-
-function isSimpleAdoptedStyle(style, name, value) {
-  if (!valid_style_name_js(name) || !SIMPLE_STYLE_TOKEN.test(value)) return false;
-  if (name.startsWith("--")) return true;
-  if (!SIMPLE_LONGHAND.test(name)) return false;
-  if (style.getPropertyValue(name) === value) return true;
-  const simpleValue = name === "opacity"
-    ? SIMPLE_OPACITY.test(value)
-    : !value.startsWith("-0") && SIMPLE_LONGHAND_VALUE.test(value);
-  return simpleValue && globalThis.CSS?.supports(name, value) === true;
-}
-
-export function host_try_apply_adopted(node, ns, className, attrs, styles) {
-  const isSvg = Namespace$isSvg(ns);
-  if (
-    !node ||
-    node.nodeType !== 1 ||
-    node.namespaceURI !== (isSvg ? SVG_NS : HTML_NS) ||
-    (!isSvg && node.tagName.includes("-"))
-  ) {
-    return false;
-  }
-
-  // Preflight both requested and existing declarations. Nothing below the
-  // preflight may decline: the fallback must see the untouched SSR DOM.
-  let attrNames = null;
-  let attrCount = 0;
-  for (let cur = attrs; List$isNonEmpty(cur); cur = List$NonEmpty$rest(cur)) {
-    const attr = List$NonEmpty$first(cur);
-    if (!Attr$isAttribute(attr)) return false;
-    const name = Attr$Attribute$name(attr);
-    const key = adoptedAttrKey(name, isSvg);
-    if (
-      SPECIAL_ADOPTED_ATTR.test(name) ||
-      (key !== name && NON_ASCII.test(name)) ||
-      !valid_attribute_name_js(isSvg, name) ||
-      (url_attribute_js(isSvg, name) && is_blocked_url(Attr$Attribute$value(attr)))
-    ) {
-      return false;
-    }
-    if (attrCount === ADOPTION_SMALL_LIMIT) {
-      attrNames = new Set();
-      for (let seen = attrs; seen !== cur; seen = List$NonEmpty$rest(seen)) {
-        attrNames.add(adoptedAttrKey(Attr$Attribute$name(List$NonEmpty$first(seen)), isSvg));
-      }
-    }
-    if (attrNames === null) {
-      if (hasAdoptedAttr(attrs, cur, key, isSvg)) return false;
-    } else {
-      if (attrNames.has(key)) return false;
-      attrNames.add(key);
-    }
-    attrCount++;
-  }
-
-  const hasStyles = List$isNonEmpty(styles);
-  const domAttrs = node.attributes;
-  let firstStaleAttr = domAttrs.length;
-  let hasInlineStyle = false;
-  for (let i = 0; i < domAttrs.length; i++) {
-    const attr = domAttrs[i];
-    const name = attr.name;
-    // Leave qualified-name collisions and namespace-aware removal (xlink,
-    // xmlns, etc.) to the canonical path.
-    if (attr.namespaceURI != null || adoptedAttrKey(name, isSvg) !== name) return false;
-    if (name === "style") hasInlineStyle = true;
-    if (i < firstStaleAttr && !wantsAdoptedAttr(name, isSvg, className, hasStyles, attrs, attrNames)) {
-      firstStaleAttr = i;
-    }
-  }
-
-  let style;
-  let styleNames = null;
-  let firstStaleStyle = 0;
-  if (hasStyles || hasInlineStyle) {
-    style = node.style;
-    if (
-      !style ||
-      typeof style.length !== "number" ||
-      typeof style.getPropertyPriority !== "function" ||
-      (hasInlineStyle && style.length === 0 && node.getAttribute("style") !== "")
-    ) {
-      return false;
-    }
-    let styleCount = 0;
-    for (let cur = styles; List$isNonEmpty(cur); cur = List$NonEmpty$rest(cur)) {
-      const [name, value] = List$NonEmpty$first(cur);
-      if (!isSimpleAdoptedStyle(style, name, value)) return false;
-      if (styleCount === ADOPTION_SMALL_LIMIT) {
-        styleNames = new Set();
-        for (let seen = styles; seen !== cur; seen = List$NonEmpty$rest(seen)) {
-          styleNames.add(List$NonEmpty$first(seen)[0]);
-        }
-      }
-      if (styleNames === null) {
-        if (hasAdoptedStyle(styles, cur, name)) return false;
-      } else {
-        if (styleNames.has(name)) return false;
-        styleNames.add(name);
-      }
-      styleCount++;
-    }
-    firstStaleStyle = style.length;
-    for (let i = 0; i < style.length; i++) {
-      const name = style[i];
-      if (style.getPropertyPriority(name) !== "") return false;
-      if (
-        i < firstStaleStyle &&
-        !(styleNames === null ? hasAdoptedStyle(styles, null, name) : styleNames.has(name))
-      ) {
-        firstStaleStyle = i;
-      }
-    }
-  }
-
-  // Remove in the canonical order. NamedNodeMap is live and shifts after
-  // removal; a host returning a snapshot instead just advances the index.
-  for (let i = firstStaleAttr; i < domAttrs.length;) {
-    const name = domAttrs[i].name;
-    if (!wantsAdoptedAttr(name, isSvg, className, hasStyles, attrs, attrNames)) {
-      const before = domAttrs.length;
-      node.removeAttribute(name);
-      if (domAttrs.length < before) continue;
-    }
-    i++;
-  }
-  if (hasStyles) {
-    for (let i = firstStaleStyle; i < style.length;) {
-      const name = style[i];
-      if (!(styleNames === null ? hasAdoptedStyle(styles, null, name) : styleNames.has(name))) {
-        const before = style.length;
-        style.removeProperty(name);
-        if (style.length < before) continue;
-      }
-      i++;
-    }
-  }
-  if (className !== "" && node.getAttribute("class") !== className) {
-    set_class(node, className);
-  }
-  for (let cur = attrs; List$isNonEmpty(cur); cur = List$NonEmpty$rest(cur)) {
-    const attr = List$NonEmpty$first(cur);
-    const name = Attr$Attribute$name(attr);
-    const value = Attr$Attribute$value(attr);
-    if (node.getAttribute(name) !== value) node.setAttribute(name, value);
-  }
-  if (hasStyles) {
-    for (let cur = styles; List$isNonEmpty(cur); cur = List$NonEmpty$rest(cur)) {
-      const [name, value] = List$NonEmpty$first(cur);
-      if (style.getPropertyValue(name) !== value) style.setProperty(name, value);
-    }
-  }
-  return true;
-}
-
-export function host_is_svg_element(node) {
-  return node != null && node.namespaceURI === SVG_NS;
-}
-
-export function host_matches_element(existing, elNs, tag, expectedId) {
-  if (!existing || existing.nodeType !== 1) return false;
-  const wantSvg = Namespace$isSvg(elNs);
-  if ((existing.namespaceURI === SVG_NS) !== wantSvg) return false;
-  const domTag = existing.tagName || "";
-  if (wantSvg) {
-    if (domTag !== tag) return false;
-  } else if (domTag !== tag && ascii_lower(domTag) !== ascii_lower(tag)) {
-    return false;
-  }
-  if (Option$isSome(expectedId)) {
-    const actual = existing.getAttribute("id");
-    return actual !== null && actual === Option$Some$0(expectedId);
-  }
-  return true;
 }
 
 // =============================================================================
@@ -2229,13 +1688,6 @@ export function create_host_state(container) {
   };
 }
 
-export function set_host_hydrating(state) {
-  if (state) {
-    state.hydrating = true;
-  }
-  return undefined;
-}
-
 export function host_set_prop(state, node, name, propValue) {
   const raw = unwrapPropValue(propValue);
   if (
@@ -2814,7 +2266,8 @@ function readHistoryStamp(rawState) {
     typeof meta.key !== "string" ||
     meta.key.length === 0 ||
     typeof meta.index !== "number" ||
-    !Number.isSafeInteger(meta.index)
+    !Number.isSafeInteger(meta.index) ||
+    meta.index < 0
   ) {
     return null;
   }
@@ -2908,9 +2361,14 @@ export function history_push(url) {
     // Current native history entry is the sole authority: an unstamped/foreign
     // predecessor always starts a fresh lineage so index deltas never cross gaps.
     const existingStamp = readHistoryStamp(window.history.state);
-    const lineage =
-      existingStamp !== null ? existingStamp[0] : makeHistoryToken("lin");
-    const nextIndex = existingStamp !== null ? existingStamp[2] + 1 : 0;
+    const canContinue =
+      existingStamp !== null &&
+      existingStamp[2] < Number.MAX_SAFE_INTEGER &&
+      Number.isSafeInteger(existingStamp[2] + 1);
+    const lineage = canContinue
+      ? existingStamp[0]
+      : makeHistoryToken("lin");
+    const nextIndex = canContinue ? existingStamp[2] + 1 : 0;
     const newKey = makeHistoryToken("ent");
     const nextState = {
       [LUI_HISTORY_KEY]: {

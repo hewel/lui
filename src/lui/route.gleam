@@ -71,6 +71,7 @@ pub opaque type Route(a) {
 
 pub type PrintError {
   NoMatchingEncoder
+  InvalidUriEncoding
 }
 
 type SegmentPattern {
@@ -164,7 +165,7 @@ pub fn int_param(_name: String) -> Route(Int) {
     match_prefix: fn(segments, _search) {
       case segments {
         [segment, ..rest] ->
-          case int.parse(segment) {
+          case parse_safe_int(segment) {
             Ok(number) -> Some(#(number, rest, [], False, False))
             Error(Nil) -> None
           }
@@ -480,7 +481,7 @@ pub fn query_int(key: String) -> QueryParam(Option(Int)) {
     decode: fn(search) {
       case dict.get(search, key) {
         Ok([first, ..]) ->
-          case int.parse(first) {
+          case parse_safe_int(first) {
             Ok(number) -> Ok(#(Some(number), []))
             Error(Nil) -> Ok(#(None, [key]))
           }
@@ -503,7 +504,7 @@ pub fn query_int_or(key: String, default: Int) -> QueryParam(Int) {
     decode: fn(search) {
       case dict.get(search, key) {
         Ok([first, ..]) ->
-          case int.parse(first) {
+          case parse_safe_int(first) {
             Ok(number) -> Ok(#(number, []))
             Error(Nil) -> Ok(#(default, [key]))
           }
@@ -790,7 +791,7 @@ pub fn print_url(route: Route(a), value: a) -> Result(String, PrintError) {
   case route.encode_parts(value) {
     None -> Error(NoMatchingEncoder)
     Some(#(segments, query_pairs)) ->
-      Ok(format_with_base(route.base, segments, query_pairs))
+      format_with_base(route.base, segments, query_pairs)
   }
 }
 
@@ -798,7 +799,7 @@ pub fn print_url(route: Route(a), value: a) -> Result(String, PrintError) {
 pub fn print_path(route: Route(a), value: a) -> Result(String, PrintError) {
   case route.encode_parts(value) {
     None -> Error(NoMatchingEncoder)
-    Some(#(segments, _)) -> Ok(format_segments_path(segments))
+    Some(#(segments, _)) -> format_segments_path(segments)
   }
 }
 
@@ -876,6 +877,21 @@ pub fn parse_query_string(raw: String) -> Dict(String, List(String)) {
   }
 }
 
+/// Format `#(key, value)` pairs into a query string (`""` if empty, else `"?k=v&..."`),
+/// returning `Error(InvalidUriEncoding)` if any key or value contains an unpaired UTF-16 surrogate.
+pub fn try_print_query_string(
+  pairs: List(#(String, String)),
+) -> Result(String, PrintError) {
+  case pairs {
+    [] -> Ok("")
+    _ ->
+      case encode_query_pairs(pairs, []) {
+        Ok(encoded) -> Ok("?" <> string.join(encoded, with: "&"))
+        Error(err) -> Error(err)
+      }
+  }
+}
+
 /// Format `#(key, value)` pairs into a query string (`""` if empty, else `"?k=v&..."`).
 pub fn print_query_string(pairs: List(#(String, String))) -> String {
   case pairs {
@@ -884,9 +900,9 @@ pub fn print_query_string(pairs: List(#(String, String))) -> String {
       let encoded =
         pairs
         |> list.map(fn(pair) {
-          encode_query_component(pair.0)
+          encode_query_component_lossy(pair.0)
           <> "="
-          <> encode_query_component(pair.1)
+          <> encode_query_component_lossy(pair.1)
         })
         |> string.join(with: "&")
       "?" <> encoded
@@ -966,8 +982,57 @@ fn decode_query_component(raw: String) -> String {
   }
 }
 
-fn encode_query_component(raw: String) -> String {
-  string.replace(in: ffi.encode_uri_component(raw), each: "%20", with: "+")
+fn parse_safe_int(raw: String) -> Result(Int, Nil) {
+  case int.parse(raw) {
+    Ok(n) ->
+      case ffi.is_safe_int(n) {
+        True -> Ok(n)
+        False -> Error(Nil)
+      }
+    Error(Nil) -> Error(Nil)
+  }
+}
+
+fn encode_query_component(raw: String) -> Result(String, PrintError) {
+  case ffi.try_encode_uri_component(raw) {
+    Ok(encoded) -> Ok(string.replace(in: encoded, each: "%20", with: "+"))
+    Error(_) -> Error(InvalidUriEncoding)
+  }
+}
+
+fn encode_query_component_lossy(raw: String) -> String {
+  case encode_query_component(raw) {
+    Ok(encoded) -> encoded
+    Error(_) -> raw
+  }
+}
+
+fn encode_query_pairs(
+  pairs: List(#(String, String)),
+  acc: List(String),
+) -> Result(List(String), PrintError) {
+  case pairs {
+    [] -> Ok(list.reverse(acc))
+    [#(k, v), ..rest] ->
+      case encode_query_component(k), encode_query_component(v) {
+        Ok(ek), Ok(ev) -> encode_query_pairs(rest, [ek <> "=" <> ev, ..acc])
+        _, _ -> Error(InvalidUriEncoding)
+      }
+  }
+}
+
+fn encode_segments_strict(
+  segments: List(String),
+  acc: List(String),
+) -> Result(List(String), PrintError) {
+  case segments {
+    [] -> Ok(list.reverse(acc))
+    [segment, ..rest] ->
+      case ffi.try_encode_uri_component(segment) {
+        Ok(encoded) -> encode_segments_strict(rest, [encoded, ..acc])
+        Error(_) -> Error(InvalidUriEncoding)
+      }
+  }
 }
 
 fn split_clean_segments(raw: String) -> List(String) {
@@ -1086,15 +1151,13 @@ fn extract_for_base(
   }
 }
 
-fn format_segments_path(segments: List(String)) -> String {
+fn format_segments_path(segments: List(String)) -> Result(String, PrintError) {
   case segments {
-    [] -> "/"
+    [] -> Ok("/")
     _ ->
-      "/"
-      <> {
-        segments
-        |> list.map(ffi.encode_uri_component)
-        |> string.join(with: "/")
+      case encode_segments_strict(segments, []) {
+        Ok(encoded) -> Ok("/" <> string.join(encoded, with: "/"))
+        Error(err) -> Error(err)
       }
   }
 }
@@ -1103,17 +1166,20 @@ fn format_with_base(
   base_path: String,
   segments: List(String),
   query_pairs: List(#(String, String)),
-) -> String {
-  let path = format_segments_path(segments)
-  let query = print_query_string(query_pairs)
-  case base_path {
-    "" -> path <> query
-    "#" -> "#" <> path <> query
-    prefix ->
-      case segments {
-        [] -> prefix <> "/" <> query
-        _ -> prefix <> path <> query
+) -> Result(String, PrintError) {
+  case format_segments_path(segments), try_print_query_string(query_pairs) {
+    Ok(path), Ok(query) ->
+      case base_path {
+        "" -> Ok(path <> query)
+        "#" -> Ok("#" <> path <> query)
+        prefix ->
+          case segments {
+            [] -> Ok(prefix <> "/" <> query)
+            _ -> Ok(prefix <> path <> query)
+          }
       }
+    Error(err), _ -> Error(err)
+    _, Error(err) -> Error(err)
   }
 }
 

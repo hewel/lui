@@ -1,12 +1,13 @@
 import gleam/option.{type Option, None, Some}
 import lui/internal/ffi.{type Erased, type MutMap, type Ref, type Vec}
 import lui/internal/instance.{type Instance}
-import lui/subscription.{type Subscription}
+import lui/subscription.{type SubFamily, type Subscription}
 
 pub type ActiveSub {
   ActiveSub(
     full_key: String,
     is_direct: Bool,
+    family: SubFamily,
     active: Ref(Bool),
     resolve_ref: Ref(fn(Erased) -> Option(Erased)),
     state_ref: Ref(Erased),
@@ -152,7 +153,9 @@ fn teardown_removed_subs(
       let entry = ffi.vec_get(existing, idx)
       let keep = case ffi.map_get(desired, entry.full_key) {
         None -> False
-        Some(next_spec) -> is_direct_sub(next_spec) == entry.is_direct
+        Some(next_spec) ->
+          is_direct_sub(next_spec) == entry.is_direct
+          && subscription.entry_family(next_spec) == entry.family
       }
       case keep {
         True -> Nil
@@ -227,6 +230,7 @@ fn start_new_sub(
       }
     }
   }
+  let family = subscription.entry_family(spec)
   let finish_start = fn(
     is_direct: Bool,
     resolve_ref: Ref(fn(Erased) -> Option(Erased)),
@@ -247,6 +251,7 @@ fn start_new_sub(
               ActiveSub(
                 full_key: fk,
                 is_direct: is_direct,
+                family: family,
                 active: active,
                 resolve_ref: resolve_ref,
                 state_ref: state_ref,

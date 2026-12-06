@@ -134,6 +134,7 @@ pub opaque type Logic(props, model, msg, event) {
 /// Standard mountable Elm-architecture component.
 pub opaque type Component(props, model, msg, event) {
   Component(
+    def_id: Int,
     logic: Logic(props, model, msg, event),
     view: fn(view.ViewContext(msg), model, props) -> Node(msg),
     on_error: Option(fn(String) -> Node(msg)),
@@ -156,6 +157,7 @@ pub opaque type PartContext(msg) {
 /// opaque `Part` tokens) instead of rendering DOM directly.
 pub opaque type HeadlessComponent(props, model, msg, event, parts) {
   HeadlessComponent(
+    def_id: Int,
     logic: Logic(props, model, msg, event),
     parts: fn(PartContext(msg), model, props) -> parts,
   )
@@ -172,6 +174,7 @@ pub type LazyState(props, model, msg, event) {
 /// Async code-split component handle with deduplicated `preload`.
 pub opaque type LazyComponent(props, model, msg, event) {
   LazyComponent(
+    def_id: Int,
     name: String,
     loader: fn(
       fn(Component(props, model, msg, event)) -> Nil,
@@ -387,7 +390,7 @@ pub fn with_view(
   l: Logic(props, model, msg, event),
   view: fn(view.ViewContext(msg), model, props) -> Node(msg),
 ) -> Component(props, model, msg, event) {
-  Component(logic: l, view: view, on_error: None)
+  Component(def_id: ffi.next_uid(), logic: l, view: view, on_error: None)
 }
 
 /// Specialize host-neutral `Logic` into a `HeadlessComponent` by binding `parts`.
@@ -395,7 +398,7 @@ pub fn with_parts(
   l: Logic(props, model, msg, event),
   parts: fn(PartContext(msg), model, props) -> parts,
 ) -> HeadlessComponent(props, model, msg, event, parts) {
-  HeadlessComponent(logic: l, parts: parts)
+  HeadlessComponent(def_id: ffi.next_uid(), logic: l, parts: parts)
 }
 
 // --- Lean Component & HeadlessComponent Shortcuts ---
@@ -723,6 +726,7 @@ pub fn child(
 ) -> Node(parent_msg) {
   view.normal_child_node(
     ffi.unsafe_coerce(comp),
+    comp.def_id,
     comp.logic.data.name,
     key,
     ffi.unsafe_coerce(props),
@@ -741,6 +745,7 @@ pub fn child_plain(
 ) -> Node(parent_msg) {
   view.normal_child_node(
     ffi.unsafe_coerce(comp),
+    comp.def_id,
     comp.logic.data.name,
     key,
     ffi.unsafe_coerce(props),
@@ -763,6 +768,7 @@ pub fn child_with(
   }
   view.normal_child_node(
     ffi.unsafe_coerce(comp),
+    comp.def_id,
     comp.logic.data.name,
     opts.key,
     ffi.unsafe_coerce(props),
@@ -783,6 +789,7 @@ pub fn headless_child(
 ) -> Node(parent_msg) {
   view.headless_node(
     ffi.unsafe_coerce(comp),
+    comp.def_id,
     comp.logic.data.name,
     key,
     ffi.unsafe_coerce(props),
@@ -802,6 +809,7 @@ pub fn headless_child_plain(
 ) -> Node(parent_msg) {
   view.headless_node(
     ffi.unsafe_coerce(comp),
+    comp.def_id,
     comp.logic.data.name,
     key,
     ffi.unsafe_coerce(props),
@@ -825,6 +833,7 @@ pub fn headless_child_with(
   }
   view.headless_node(
     ffi.unsafe_coerce(comp),
+    comp.def_id,
     comp.logic.data.name,
     opts.key,
     ffi.unsafe_coerce(props),
@@ -846,6 +855,7 @@ pub fn keep_alive_child(
 ) -> Node(parent_msg) {
   view.keep_alive_child_node(
     key,
+    comp.def_id,
     comp.logic.data.name,
     key,
     ffi.unsafe_coerce(keep),
@@ -862,6 +872,7 @@ pub fn keep_alive_child_plain(
 ) -> Node(parent_msg) {
   view.keep_alive_child_node(
     key,
+    comp.def_id,
     comp.logic.data.name,
     key,
     ffi.unsafe_coerce(keep),
@@ -878,6 +889,7 @@ pub fn keep_alive_child_with(
 ) -> Node(parent_msg) {
   view.keep_alive_child_node(
     opts.key,
+    comp.def_id,
     comp.logic.data.name,
     opts.key,
     ffi.unsafe_coerce(keep),
@@ -894,6 +906,7 @@ pub fn lazy_load(
     Nil,
 ) -> LazyComponent(props, model, msg, event) {
   LazyComponent(
+    def_id: ffi.next_uid(),
     name: name,
     loader: loader,
     state: ffi.new_ref(LazyIdle),
@@ -1033,6 +1046,7 @@ pub fn lazy_child(
 ) -> Node(parent_msg) {
   view.lazy_child_node(
     ffi.unsafe_coerce(lazy_comp),
+    lazy_comp.def_id,
     lazy_comp.name,
     key,
     ffi.unsafe_coerce(props),
@@ -1054,6 +1068,7 @@ pub fn lazy_child_plain(
 ) -> Node(parent_msg) {
   view.lazy_child_node(
     ffi.unsafe_coerce(lazy_comp),
+    lazy_comp.def_id,
     lazy_comp.name,
     key,
     ffi.unsafe_coerce(props),
@@ -1077,6 +1092,7 @@ pub fn lazy_child_with(
   }
   view.lazy_child_node(
     ffi.unsafe_coerce(lazy_comp),
+    lazy_comp.def_id,
     lazy_comp.name,
     opts.key,
     ffi.unsafe_coerce(props),
@@ -1176,6 +1192,16 @@ pub fn loading_or_empty(
     Some(render_loading) -> render_loading()
     None -> view.empty()
   }
+}
+
+@internal
+pub fn component_def_id(comp: Component(p, m, msg, e)) -> Int {
+  comp.def_id
+}
+
+@internal
+pub fn headless_def_id(comp: HeadlessComponent(p, m, msg, e, parts)) -> Int {
+  comp.def_id
 }
 
 @internal

@@ -19,10 +19,10 @@ import lui/internal/ffi.{type Erased, type MutMap, type Ref, type Vec}
 import lui/internal/path_ns
 import lui/internal/policy
 import lui/view.{
-  type Attr, type Node, Attribute, BoolProp, FloatProp, IntProp, ModalProp,
-  Property, RefKey, StringProp, child_feature, child_normal, child_provided_sync,
-  node_child, node_element, node_empty, node_fragment, node_headless,
-  node_keep_alive, node_lazy, node_text,
+  type Attr, type Node, Attribute, BoolProp, ChildKindNode, ElementKind,
+  EmptyKind, FeatureChildKind, FloatProp, FragmentKind, HeadlessKind, IntProp,
+  KeepAliveKind, LazyChildKind, LazyKind, ModalProp, NormalChildKind, Property,
+  ProvidedLazyKind, ProvidedSyncKind, RefKey, SlotKind, StringProp, TextKind,
 }
 
 const render_ok: Result(Nil, String) = Ok(Nil)
@@ -783,8 +783,8 @@ fn render_node(
   shared_env: Dict(String, Erased),
   slots: Dict(String, SlotBinding),
 ) -> Result(Nil, String) {
-  case view.node_tag(node) {
-    t if t == node_element -> {
+  case view.node_kind(node) {
+    ElementKind -> {
       let tag = view.element_tag(node)
       let el_ns = path_ns.resolve_element_namespace(ns, tag)
       case attribute.valid_tag_name(el_ns, tag) {
@@ -859,7 +859,7 @@ fn render_node(
       }
     }
 
-    t if t == node_text -> {
+    TextKind -> {
       let content = view.text_content(node)
       case content {
         "" -> Nil
@@ -868,7 +868,7 @@ fn render_node(
       render_ok
     }
 
-    t if t == node_child -> {
+    ChildKindNode -> {
       let spec = view.child_spec(node)
       let child_path =
         owner_path
@@ -888,8 +888,8 @@ fn render_node(
       let child_props = view.child_props(spec)
       let child_fallback = view.child_fallback(spec)
       let child_loading = view.child_loading_fallback(spec)
-      case view.child_kind_tag(spec) {
-        ck if ck == child_normal || ck == child_provided_sync -> {
+      case view.child_kind(spec) {
+        NormalChildKind | ProvidedSyncKind -> {
           let child_comp: Component(Erased, Erased, Erased, Erased) =
             ffi.unsafe_coerce(view.child_kind_payload(spec))
           case
@@ -915,7 +915,7 @@ fn render_node(
           }
         }
 
-        ck if ck == child_feature -> {
+        FeatureChildKind -> {
           let feature_id = view.child_kind_feature_id(spec)
           case dict.get(st.features, feature_id) {
             Ok(raw_comp) -> {
@@ -962,7 +962,7 @@ fn render_node(
           }
         }
 
-        _ -> {
+        LazyChildKind | ProvidedLazyKind -> {
           let handle: LazyComponent(Erased, Erased, Erased, Erased) =
             ffi.unsafe_coerce(view.child_kind_payload(spec))
           case component.lazy_state(handle) {
@@ -1023,7 +1023,7 @@ fn render_node(
       }
     }
 
-    t if t == node_headless ->
+    HeadlessKind ->
       eval_headless(
         st,
         view.headless_spec(node),
@@ -1034,16 +1034,16 @@ fn render_node(
         slots,
       )
 
-    t if t == node_lazy ->
+    LazyKind ->
       case ffi.try_call(view.lazy_render(node)) {
         Ok(inner) ->
           render_node(st, inner, owner_path, depth, ns, shared_env, slots)
         Error(err) -> Error(err)
       }
 
-    t if t == node_empty -> render_ok
+    EmptyKind -> render_ok
 
-    t if t == node_fragment ->
+    FragmentKind ->
       render_children(
         st,
         view.normalize_children(view.fragment_nodes(node)),
@@ -1054,7 +1054,7 @@ fn render_node(
         slots,
       )
 
-    t if t == node_keep_alive ->
+    KeepAliveKind ->
       render_node(
         st,
         view.kept_child(node),
@@ -1065,7 +1065,7 @@ fn render_node(
         slots,
       )
 
-    _ -> {
+    SlotKind -> {
       let name = view.slot_name(node)
       case dict.get(slots, name) {
         Error(_) -> render_ok
