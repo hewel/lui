@@ -1163,6 +1163,7 @@ pub fn provided_lazy_child(
 @internal
 pub fn feature_child(
   feature_id: String,
+  token: Int,
   contract_name: String,
   props: props,
   opts: ChildOptions(parent_msg, event),
@@ -1173,6 +1174,7 @@ pub fn feature_child(
   }
   view.feature_child_node(
     feature_id,
+    token,
     contract_name,
     opts.key,
     ffi.unsafe_coerce(props),

@@ -119,6 +119,15 @@ export const SVG_NS = "http://www.w3.org/2000/svg";
 export const XLINK_NS = "http://www.w3.org/1999/xlink";
 export const MODAL_SENTINEL = /*#__PURE__*/ Symbol("lui.modal");
 
+const BROWSER_DOM_NODES = /*#__PURE__*/ new WeakSet();
+
+export function register_dom_node(node) {
+  if (node !== null && typeof node === "object" && !is_test_node(node)) {
+    BROWSER_DOM_NODES.add(node);
+  }
+  return node;
+}
+
 function safeFloat(value) {
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
@@ -431,9 +440,10 @@ export function extract_event_payload(evType, ev, currentNode) {
 // =============================================================================
 
 function createDomElement(isSvg, tag) {
-  return isSvg
+  const el = isSvg
     ? document.createElementNS(SVG_NS, tag)
     : document.createElement(tag);
+  return register_dom_node(el);
 }
 
 export function create_element(tag) {
@@ -457,15 +467,15 @@ export function host_create_checked(ns, tag) {
 }
 
 export function create_text(text) {
-  return document.createTextNode(text);
+  return register_dom_node(document.createTextNode(text));
 }
 
 export function create_comment(text) {
-  return document.createComment(text);
+  return register_dom_node(document.createComment(text));
 }
 
 export function create_container() {
-  return document.createDocumentFragment();
+  return register_dom_node(document.createDocumentFragment());
 }
 
 export function set_text(node, text) {
@@ -779,21 +789,21 @@ export function clear_children(parent) {
 
 export function first_child(node) {
   if (node && node.firstChild) {
-    return Option$Some(node.firstChild);
+    return Option$Some(register_dom_node(node.firstChild));
   }
   return Option$None();
 }
 
 export function next_sibling(node) {
   if (node && node.nextSibling) {
-    return Option$Some(node.nextSibling);
+    return Option$Some(register_dom_node(node.nextSibling));
   }
   return Option$None();
 }
 
 export function parent_node(node) {
   if (node && node.parentNode) {
-    return Option$Some(node.parentNode);
+    return Option$Some(register_dom_node(node.parentNode));
   }
   return Option$None();
 }
@@ -827,7 +837,7 @@ export function query_selector(selector) {
   if (typeof document === "undefined") return Option$None();
   try {
     const el = document.querySelector(selector);
-    return el ? Option$Some(el) : Option$None();
+    return el ? Option$Some(register_dom_node(el)) : Option$None();
   } catch (_) {
     return Option$None();
   }
@@ -839,26 +849,23 @@ export function try_query_selector(selector) {
   }
   try {
     const el = document.querySelector(selector);
-    return Result$Ok(el ? Option$Some(el) : Option$None());
+    return Result$Ok(el ? Option$Some(register_dom_node(el)) : Option$None());
   } catch (err) {
     return Result$Error("Invalid CSS selector: " + formatError(err));
   }
+}
+
+export function browser_to_host_node(node) {
+  return register_dom_node(node);
 }
 
 export function try_to_dom_node(node) {
   if (
     node === null ||
     typeof node !== "object" ||
-    is_test_node(node) ||
-    typeof node.nodeType !== "number" ||
-    !Number.isInteger(node.nodeType) ||
-    node.nodeType < 1 ||
-    node.nodeType > 12 ||
-    typeof node.appendChild !== "function" ||
-    typeof node.insertBefore !== "function" ||
-    typeof node.removeChild !== "function"
+    !BROWSER_DOM_NODES.has(node)
   ) {
-    return Result$Error("HostNode is not a DOM node");
+    return Result$Error("HostNode did not originate from BrowserHost");
   }
   return Result$Ok(node);
 }
@@ -866,12 +873,12 @@ export function try_to_dom_node(node) {
 export function get_element_by_id(id) {
   if (typeof document === "undefined") return Option$None();
   const el = document.getElementById(id);
-  return el ? Option$Some(el) : Option$None();
+  return el ? Option$Some(register_dom_node(el)) : Option$None();
 }
 
 export function get_document_body() {
   if (typeof document === "undefined" || !document.body) return Option$None();
-  return Option$Some(document.body);
+  return Option$Some(register_dom_node(document.body));
 }
 
 function clearBlockedUrlProp(node, name) {
@@ -1667,6 +1674,7 @@ export function apply_document_head_for_host(state, head) {
 // =============================================================================
 
 export function create_host_state(container) {
+  register_dom_node(container);
   activeHostCount += 1;
   if (headRetainHook !== undefined) headRetainHook();
   return {

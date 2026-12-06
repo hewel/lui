@@ -957,6 +957,36 @@ export function try_encode_uri_component(s) {
   }
 }
 
+function toWellFormedUtf16(s) {
+  if (typeof s.toWellFormed === "function") return s.toWellFormed();
+  let out = "";
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff) {
+      const next = i + 1 < s.length ? s.charCodeAt(i + 1) : 0;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        out += s[i] + s[i + 1];
+        i++;
+      } else {
+        out += "\uFFFD";
+      }
+    } else if (c >= 0xdc00 && c <= 0xdfff) {
+      out += "\uFFFD";
+    } else {
+      out += s[i];
+    }
+  }
+  return out;
+}
+
+export function encode_uri_component_lossy(s) {
+  try {
+    return encodeURIComponent(s);
+  } catch (_) {
+    return encodeURIComponent(toWellFormedUtf16(String(s)));
+  }
+}
+
 export function decode_uri_component(s) {
   try {
     return Result$Ok(decodeURIComponent(s));

@@ -94,6 +94,9 @@ fn unpaired_surrogate() -> String
 @external(javascript, "./dom_shim_ffi.mjs", "query_in")
 fn query_in(node: DomNode, selector: String) -> DomNode
 
+@external(javascript, "./dom_shim_ffi.mjs", "fake_dom_shaped_host_node")
+fn fake_dom_shaped_host_node() -> ffi.HostNode
+
 fn by_id(id: String) -> DomNode {
   browser_host.get_element_by_id(id) |> should.be_some
 }
@@ -2241,6 +2244,7 @@ pub fn host_downcasts_and_uninitialized_play_model_return_errors_safely_test() {
 
   // Cross-host downcasts fail cleanly instead of casting through Erased.
   browser_host.to_dom_node(test_host.to_host_node(tree.root)) |> should.be_error
+  browser_host.to_dom_node(fake_dom_shaped_host_node()) |> should.be_error
   test_host.to_test_node(browser_host.to_host_node(dom_root)) |> should.be_error
 
   // Same-host downcasts succeed.
@@ -2341,6 +2345,10 @@ pub fn numeric_ingress_validates_safe_ints_finite_floats_dom_payloads_and_histor
   install_history()
   history_replace_max_safe_stamp("/start")
   let port = router.browser_history()
+  let before = port.current() |> should.be_ok
+  let before_id = before.id |> should.be_some
+  before_id.lineage |> should.equal("old-lineage")
+  before_id.index |> should.equal(9_007_199_254_740_991)
   let pushed = port.push("/next") |> should.be_ok
   let entry_id = pushed.id |> should.be_some
   entry_id.index |> should.equal(0)
@@ -2362,6 +2370,11 @@ pub fn public_result_apis_return_error_instead_of_throwing_on_bad_input_test() {
   |> should.equal(Error(route.InvalidUriEncoding))
   route.print_url(routes, #("ok", bad))
   |> should.equal(Error(route.InvalidUriEncoding))
+  // Lossy query convenience API still escapes structural delimiters (&, =, #).
+  let lossy = route.print_query_string([#("k", bad <> "&x=1#frag")])
+  string.contains(lossy, "%26x%3D1%23frag") |> should.be_true
+  string.contains(lossy, "&") |> should.be_false
+  string.contains(lossy, "#") |> should.be_false
 }
 
 pub fn play_hydrate_records_emitted_events_and_lifecycle_log_test() {
@@ -2426,4 +2439,126 @@ pub fn query_reclaims_inactive_revision_tombstones_while_preserving_declarative_
   let _ = query.set_data(client, def, "k1", "reborn")
   play.flush(p)
   play.text(p) |> should.equal("reborn")
+}
+
+pub fn switching_to_unregistered_mounted_feature_unmounts_old_feature_without_rewiring_callbacks_test() {
+  let feat_a: feature.FeatureKey(Nil, Int) = feature.define("Panel")
+  let feat_b: feature.FeatureKey(Nil, String) = feature.define("Panel")
+  let unmounted = ffi.new_ref(False)
+  let emit_from_a = ffi.new_ref(fn(_: Int) { Nil })
+
+  let comp_a =
+    component.logic(
+      name: "PanelA",
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(_, _, n: Int) { step.stay(Nil) |> step.emit(n) },
+    )
+    |> component.with_subscriptions(fn(_, _) {
+      subscription.make("panel-a", "k", fn(emit) {
+        ffi.set_ref(emit_from_a, emit)
+        fn() { ffi.set_ref(unmounted, True) }
+      })
+    })
+    |> component.with_view(fn(_, _, _) { html.span([html.text("panel-a")]) })
+
+  let parent =
+    component.logic(
+      name: "FeatureSwitchParent",
+      init: fn(_: Bool) { step.stay([]) },
+      update: fn(_, log, msg: String) { step.stay([msg, ..log]) },
+    )
+    |> component.with_view(fn(_, _, use_b: Bool) {
+      case use_b {
+        False ->
+          feature.render_mounted_feature(
+            feat_a,
+            "slot",
+            Nil,
+            fn(n) { Some("int:" <> int.to_string(n + 1)) },
+            fn() { html.text("loading-a") },
+            fn(err) { html.text("err-a:" <> err) },
+          )
+        True ->
+          feature.render_mounted_feature(
+            feat_b,
+            "slot",
+            Nil,
+            fn(s) { Some("str:" <> string.uppercase(s)) },
+            fn() { html.text("missing-b") },
+            fn(err) { html.text("err-b:" <> err) },
+          )
+      }
+    })
+
+  let opts =
+    renderer.default_mount_options()
+    |> feature.provide_in_mount_options(feat_a, comp_a)
+
+  use p <- play.with_mounted_options(parent, False, opts)
+  play.text(p) |> should.equal("panel-a")
+  ffi.get_ref(emit_from_a)(41)
+  play.flush(p)
+  play.model(p) |> should.equal(Ok(["int:42"]))
+
+  // Switch to unregistered feat_b sharing display name & child key: must unmount A cleanly!
+  play.set_props(p, True)
+  ffi.get_ref(unmounted) |> should.be_true
+  string.starts_with(play.text(p), "err-b:Missing feature:") |> should.be_true
+
+  // Stale emission from A must never reach B's String callback!
+  ffi.get_ref(emit_from_a)(99)
+  play.flush(p)
+  play.model(p) |> should.equal(Ok(["int:42"]))
+}
+
+pub fn removing_one_of_two_same_name_mounts_stops_removed_mount_and_blocks_stale_dispatch_test() {
+  let log = ffi.vec_new()
+  let emit_a = ffi.new_ref(fn(_: Int) { Nil })
+  let emit_b = ffi.new_ref(fn(_: String) { Nil })
+  let mk_a: mount.MountKey(Int) = mount.mount_key("hook")
+  let mk_b: mount.MountKey(String) = mount.mount_key("hook")
+
+  let app =
+    component.logic(
+      name: "DualMountApp",
+      init: fn(_: Bool) { step.stay([]) },
+      update: fn(_, acc, msg: String) { step.stay([msg, ..acc]) },
+    )
+    |> component.with_view(fn(_, _, keep_both: Bool) {
+      let hook_a =
+        mount.make_keyed(mk_a, "v1", fn(_, dispatch) {
+          ffi.vec_push(log, "start:a")
+          ffi.set_ref(emit_a, dispatch)
+          fn() { ffi.vec_push(log, "stop:a") }
+        })
+        |> mount.map(fn(n) { "a:" <> int.to_string(n) })
+      let hook_b =
+        mount.make_keyed(mk_b, "v1", fn(_, dispatch) {
+          ffi.vec_push(log, "start:b")
+          ffi.set_ref(emit_b, dispatch)
+          fn() { ffi.vec_push(log, "stop:b") }
+        })
+        |> mount.map(fn(s) { "b:" <> s })
+      case keep_both {
+        True -> html.div([]) |> html.on_mount(hook_a) |> html.on_mount(hook_b)
+        False -> html.div([]) |> html.on_mount(hook_b)
+      }
+    })
+
+  use p <- play.with_mounted(app, True)
+  ffi.vec_to_list(log) |> should.equal(["start:a", "start:b"])
+  ffi.get_ref(emit_a)(1)
+  ffi.get_ref(emit_b)("ok")
+  play.flush(p)
+  play.model(p) |> should.equal(Ok(["b:ok", "a:1"]))
+
+  // Drop hook_a while keeping same-name hook_b: hook_a MUST stop and hook_b MUST stay alive!
+  play.set_props(p, False)
+  ffi.vec_to_list(log) |> should.equal(["start:a", "start:b", "stop:a"])
+
+  // Retained dispatcher from stopped hook_a must be ignored; hook_b continues delivering!
+  ffi.get_ref(emit_a)(99)
+  ffi.get_ref(emit_b)("still-live")
+  play.flush(p)
+  play.model(p) |> should.equal(Ok(["b:still-live", "b:ok", "a:1"]))
 }

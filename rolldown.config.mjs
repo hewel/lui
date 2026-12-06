@@ -164,7 +164,7 @@ function isolateGleamStdlibDecodePlugin() {
   const dictRuntime = path.join(stdlibRoot, "dict.mjs");
 
   const decodeImportRe =
-    /import\s*\{[\s\S]*?\}\s*from\s*"\.\/gleam\/dynamic\/decode\.mjs";\r?\n/;
+    /import\s*\{[^}]*\}\s*from\s*"\.\/gleam\/dynamic\/decode\.mjs";\r?\n/;
   const decodeBlockRe =
     /export function lookup_field\(data, key\)[\s\S]*?export function decode_bit_array\(data\)\s*\{[\s\S]*?\r?\n\}\r?\n/;
 

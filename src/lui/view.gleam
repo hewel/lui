@@ -155,7 +155,7 @@ pub opaque type Part {
 pub opaque type ChildKind {
   NormalChild(component: Erased, def_id: Int)
   LazyChild(handle: Erased, def_id: Int)
-  FeatureChild(feature_id: String)
+  FeatureChild(feature_id: String, token: Int)
   ProvidedSyncFeature(token: Int, component: Erased)
   ProvidedLazyFeature(token: Int, handle: Erased)
 }
@@ -1142,7 +1142,7 @@ pub fn lazy_arity(node: Node(msg)) -> Int {
 
 fn empty_child_spec() -> ChildSpec(msg) {
   ChildSpec(
-    kind: FeatureChild(""),
+    kind: FeatureChild("", 0),
     component_name: "",
     key: "",
     props: ffi.unsafe_coerce(Nil),
@@ -1230,7 +1230,7 @@ pub fn child_kind(spec: ChildSpec(msg)) -> ChildNodeKind {
   case spec.kind {
     NormalChild(_, _) -> NormalChildKind
     LazyChild(_, _) -> LazyChildKind
-    FeatureChild(_) -> FeatureChildKind
+    FeatureChild(_, _) -> FeatureChildKind
     ProvidedSyncFeature(_, _) -> ProvidedSyncKind
     ProvidedLazyFeature(_, _) -> ProvidedLazyKind
   }
@@ -1241,14 +1241,14 @@ pub fn child_kind_payload(spec: ChildSpec(msg)) -> Erased {
   case spec.kind {
     NormalChild(comp, _) | ProvidedSyncFeature(_, comp) -> comp
     LazyChild(handle, _) | ProvidedLazyFeature(_, handle) -> handle
-    FeatureChild(_) -> ffi.unsafe_coerce(Nil)
+    FeatureChild(_, _) -> ffi.unsafe_coerce(Nil)
   }
 }
 
 @internal
 pub fn child_kind_feature_id(spec: ChildSpec(msg)) -> String {
   case spec.kind {
-    FeatureChild(feature_id) -> feature_id
+    FeatureChild(feature_id, _) -> feature_id
     NormalChild(_, _)
     | LazyChild(_, _)
     | ProvidedSyncFeature(_, _)
@@ -1261,7 +1261,7 @@ pub fn child_kind_token(spec: ChildSpec(msg)) -> Int {
   case spec.kind {
     NormalChild(_, def_id) | LazyChild(_, def_id) -> def_id
     ProvidedSyncFeature(token, _) | ProvidedLazyFeature(token, _) -> token
-    FeatureChild(_) -> 0
+    FeatureChild(_, token) -> token
   }
 }
 
@@ -1418,6 +1418,7 @@ pub fn lazy_child_node(
 @internal
 pub fn feature_child_node(
   feature_id: String,
+  token: Int,
   name: String,
   key: String,
   props: Erased,
@@ -1428,7 +1429,7 @@ pub fn feature_child_node(
   on_failure: Option(fn(String) -> Option(msg)),
 ) -> Node(msg) {
   Child(ChildSpec(
-    kind: FeatureChild(feature_id),
+    kind: FeatureChild(feature_id, token),
     component_name: name,
     key: key,
     props: props,

@@ -1554,13 +1554,6 @@ fn patch_child_spec(
   anchor: Option(host_node),
 ) -> MountedNode(host_node) {
   let tree = scope.tree
-  // Always keep parent callbacks fresh (zero stale parent closures!)
-  instance.update_callbacks(
-    inst,
-    view.child_on_emit(spec),
-    view.child_fallback(spec),
-    view.child_on_failure(spec),
-  )
 
   // Handle deferred LazyChild / ProvidedLazyFeature transitioning to Loaded or Failed
   case instance.is_deferred(inst) {
@@ -1572,7 +1565,15 @@ fn patch_child_spec(
           case component.lazy_state(lazy_comp) {
             LazyLoaded(_) | LazyFailed(_) ->
               replace_deferred_child(scope, inst, spec, parent_dom, anchor)
-            LazyIdle | LazyLoading(_) -> old_mounted
+            LazyIdle | LazyLoading(_) -> {
+              instance.update_callbacks(
+                inst,
+                view.child_on_emit(spec),
+                view.child_fallback(spec),
+                view.child_on_failure(spec),
+              )
+              old_mounted
+            }
           }
         }
         NormalChildKind | ProvidedSyncKind | FeatureChildKind ->
@@ -1600,7 +1601,8 @@ fn patch_child_spec(
             }
             FeatureChildKind | LazyChildKind | ProvidedLazyKind ->
               case resolve_child_component(tree, spec) {
-                None -> old_mounted
+                None ->
+                  replace_deferred_child(scope, inst, spec, parent_dom, anchor)
                 Some(comp) ->
                   patch_resolved_child(
                     scope,
@@ -1630,6 +1632,13 @@ fn patch_resolved_child(
     False -> replace_deferred_child(scope, inst, spec, parent_dom, anchor)
     True -> {
       let tree = scope.tree
+      // Confirmed same definition: refresh parent callbacks without stale closures.
+      instance.update_callbacks(
+        inst,
+        view.child_on_emit(spec),
+        view.child_fallback(spec),
+        view.child_on_failure(spec),
+      )
       let ld = comp_logic_data(comp)
       let comp_erased: Erased = ffi.unsafe_coerce(comp)
       instance.set_comp_def(inst, comp_erased)

@@ -543,6 +543,9 @@ pub fn call_ka_evict(env: a, batch: Vec(b)) -> Nil
 @external(javascript, "../../lui_ffi.mjs", "try_encode_uri_component")
 pub fn try_encode_uri_component(s: String) -> Result(String, String)
 
+@external(javascript, "../../lui_ffi.mjs", "encode_uri_component_lossy")
+pub fn encode_uri_component_lossy(s: String) -> String
+
 @external(javascript, "../../lui_ffi.mjs", "decode_uri_component")
 pub fn decode_uri_component(s: String) -> Result(String, String)
 

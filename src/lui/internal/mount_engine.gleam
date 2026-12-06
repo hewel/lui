@@ -3,7 +3,9 @@ import gleam/option.{type Option, None, Some}
 import lui/internal/ffi.{
   type Erased, type MutMap, type MutSet, type Ref, type Vec,
 }
-import lui/mount.{type Mount, type MountFamily}
+import lui/mount.{
+  type Mount, type MountFamily, EphemeralMount, KeyedMount, UnmappedMount,
+}
 
 /// Opaque runtime mount engine state for an active element mount hook.
 pub type ActiveMount(host_node) {
@@ -119,8 +121,31 @@ fn push_ranked_mounts(
   }
 }
 
-fn mount_entry_key(owner_id: Int, name: String) -> String {
-  int.to_string(owner_id) <> "\u{0000}" <> name
+fn mount_family_tag(family: MountFamily) -> String {
+  case family {
+    UnmappedMount -> "u"
+    KeyedMount(id) -> "k:" <> int.to_string(id)
+    EphemeralMount(id) -> "e:" <> int.to_string(id)
+  }
+}
+
+fn mount_entry_key(
+  owner_id: Int,
+  name: String,
+  is_live: Bool,
+  family: MountFamily,
+) -> String {
+  let live_tag = case is_live {
+    True -> "1"
+    False -> "0"
+  }
+  int.to_string(owner_id)
+  <> "\u{0000}"
+  <> name
+  <> "\u{0000}"
+  <> live_tag
+  <> "\u{0000}"
+  <> mount_family_tag(family)
 }
 
 fn is_live_mount_spec(m: Mount(Erased)) -> Bool {
@@ -275,15 +300,17 @@ fn make_active_mount(
   dom: host_node,
 ) -> ActiveMount(host_node) {
   let name = mount.mount_name(rm.mount)
+  let family = mount.mount_family(rm.mount)
+  let is_live = is_live_mount_spec(rm.mount)
   ActiveMount(
-    key: mount_entry_key(rm.owner_id, name),
+    key: mount_entry_key(rm.owner_id, name, is_live, family),
     name: name,
-    family: mount.mount_family(rm.mount),
+    family: family,
     owner_id: rm.owner_id,
     owner_depth: rm.owner_depth,
     args_key: ffi.new_ref(mount.mount_args_key(rm.mount)),
     before_commit: mount.mount_before_commit(rm.mount),
-    is_live: is_live_mount_spec(rm.mount),
+    is_live: is_live,
     mount_spec: ffi.new_ref(rm.mount),
     resolve_ref: ffi.new_ref(mount.mount_resolve(rm.mount)),
     on_update: ffi.new_ref(None),
@@ -291,6 +318,11 @@ fn make_active_mount(
     active: ffi.new_ref(True),
     dom: dom,
   )
+}
+
+type MountPlan(host_node) {
+  KeepMount(existing: ActiveMount(host_node), ranked: RankedMount)
+  StartFreshMount(ranked: RankedMount)
 }
 
 fn patch_mounts_impl(
@@ -316,21 +348,16 @@ fn patch_mounts_impl(
           None
         }
         True -> {
-          let old_map = ffi.map_new()
-          index_active_mounts(old_vec, 0, ffi.vec_length(old_vec), old_map)
-          let new_keys = ffi.set_new()
-          collect_ranked_mount_keys(ranked, 0, new_len, new_keys)
-          teardown_missing_mounts(old_vec, 0, ffi.vec_length(old_vec), new_keys)
+          let old_len = ffi.vec_length(old_vec)
+          let old_buckets = ffi.map_new()
+          index_active_mounts(old_vec, 0, old_len, old_buckets)
+          let matched = ffi.set_new()
+          let plan = ffi.vec_new()
+          plan_ranked_mounts(ranked, 0, new_len, old_buckets, matched, plan)
+          // Teardown EVERY unmatched old mount strictly before starting replacements.
+          stop_unmatched_mounts(old_vec, 0, old_len, matched)
           let next_vec = ffi.vec_new()
-          reconcile_ranked_mounts(
-            env,
-            ranked,
-            0,
-            new_len,
-            old_map,
-            dom,
-            next_vec,
-          )
+          execute_mount_plan(env, plan, 0, new_len, dom, next_vec)
           Some(next_vec)
         }
       }
@@ -382,144 +409,175 @@ fn index_active_mounts(
   vec: Vec(ActiveMount(host_node)),
   idx: Int,
   len: Int,
-  table: MutMap(String, ActiveMount(host_node)),
+  buckets: MutMap(String, Vec(ActiveMount(host_node))),
 ) -> Nil {
   case idx >= len {
     True -> Nil
     False -> {
       let entry = ffi.vec_get(vec, idx)
-      ffi.map_set(table, entry.key, entry)
-      index_active_mounts(vec, idx + 1, len, table)
+      let bucket = case ffi.map_get(buckets, entry.key) {
+        Some(existing) -> existing
+        None -> {
+          let created = ffi.vec_new()
+          ffi.map_set(buckets, entry.key, created)
+          created
+        }
+      }
+      ffi.vec_push(bucket, entry)
+      index_active_mounts(vec, idx + 1, len, buckets)
     }
   }
 }
 
-fn collect_ranked_mount_keys(
+fn claim_compatible_mount(
+  bucket: Vec(ActiveMount(host_node)),
+  idx: Int,
+  len: Int,
+  is_live: Bool,
+  next_args: String,
+  matched: MutSet(ActiveMount(host_node)),
+) -> Option(ActiveMount(host_node)) {
+  case idx >= len {
+    True -> None
+    False -> {
+      let candidate = ffi.vec_get(bucket, idx)
+      let already_used = ffi.set_has(matched, candidate)
+      let args_compatible =
+        is_live || ffi.get_ref(candidate.args_key) == next_args
+      case !already_used && args_compatible {
+        True -> {
+          ffi.set_add(matched, candidate)
+          Some(candidate)
+        }
+        False ->
+          claim_compatible_mount(
+            bucket,
+            idx + 1,
+            len,
+            is_live,
+            next_args,
+            matched,
+          )
+      }
+    }
+  }
+}
+
+fn plan_ranked_mounts(
   ranked: Vec(RankedMount),
   idx: Int,
   len: Int,
-  keys: MutSet(String),
+  old_buckets: MutMap(String, Vec(ActiveMount(host_node))),
+  matched: MutSet(ActiveMount(host_node)),
+  plan: Vec(MountPlan(host_node)),
 ) -> Nil {
   case idx >= len {
     True -> Nil
     False -> {
       let rm = ffi.vec_get(ranked, idx)
-      ffi.set_add(
-        keys,
-        mount_entry_key(rm.owner_id, mount.mount_name(rm.mount)),
-      )
-      collect_ranked_mount_keys(ranked, idx + 1, len, keys)
+      let next_is_live = is_live_mount_spec(rm.mount)
+      let next_family = mount.mount_family(rm.mount)
+      let k =
+        mount_entry_key(
+          rm.owner_id,
+          mount.mount_name(rm.mount),
+          next_is_live,
+          next_family,
+        )
+      let planned = case ffi.map_get(old_buckets, k) {
+        None -> StartFreshMount(rm)
+        Some(bucket) ->
+          case
+            claim_compatible_mount(
+              bucket,
+              0,
+              ffi.vec_length(bucket),
+              next_is_live,
+              mount.mount_args_key(rm.mount),
+              matched,
+            )
+          {
+            Some(existing) -> KeepMount(existing, rm)
+            None -> StartFreshMount(rm)
+          }
+      }
+      ffi.vec_push(plan, planned)
+      plan_ranked_mounts(ranked, idx + 1, len, old_buckets, matched, plan)
     }
   }
 }
 
-fn teardown_missing_mounts(
+fn stop_unmatched_mounts(
   old_vec: Vec(ActiveMount(host_node)),
   idx: Int,
   len: Int,
-  new_keys: MutSet(String),
+  matched: MutSet(ActiveMount(host_node)),
 ) -> Nil {
   case idx >= len {
     True -> Nil
     False -> {
       let entry = ffi.vec_get(old_vec, idx)
-      case ffi.set_has(new_keys, entry.key) {
+      case ffi.set_has(matched, entry) {
         True -> Nil
         False -> stop_active_mount(entry)
       }
-      teardown_missing_mounts(old_vec, idx + 1, len, new_keys)
+      stop_unmatched_mounts(old_vec, idx + 1, len, matched)
     }
   }
 }
 
-fn reconcile_ranked_mounts(
+fn execute_mount_plan(
   env: MountEnv(host_node),
-  ranked: Vec(RankedMount),
+  plan: Vec(MountPlan(host_node)),
   idx: Int,
   len: Int,
-  old_map: MutMap(String, ActiveMount(host_node)),
   dom: host_node,
   out: Vec(ActiveMount(host_node)),
 ) -> Nil {
   case idx >= len {
     True -> Nil
     False -> {
-      let rm = ffi.vec_get(ranked, idx)
-      let k = mount_entry_key(rm.owner_id, mount.mount_name(rm.mount))
-      case ffi.map_get(old_map, k) {
-        None -> {
-          let entry = make_active_mount(rm, dom)
-          ffi.vec_push(out, entry)
-          schedule_mount_start(env, entry)
+      case ffi.vec_get(plan, idx) {
+        StartFreshMount(rm) -> {
+          let fresh = make_active_mount(rm, dom)
+          ffi.vec_push(out, fresh)
+          schedule_mount_start(env, fresh)
         }
-        Some(existing) -> {
+        KeepMount(existing, rm) -> {
           let prev_args = ffi.get_ref(existing.args_key)
           let next_args = mount.mount_args_key(rm.mount)
-          let next_is_live = is_live_mount_spec(rm.mount)
-          let same_contract =
-            existing.is_live == next_is_live
-            && existing.family == mount.mount_family(rm.mount)
-          case same_contract {
-            False -> {
-              stop_active_mount(existing)
-              let fresh = make_active_mount(rm, dom)
-              ffi.vec_push(out, fresh)
-              schedule_mount_start(env, fresh)
-            }
-            True ->
-              case prev_args == next_args {
-                True -> {
-                  ffi.set_ref(
-                    existing.resolve_ref,
-                    mount.mount_resolve(rm.mount),
-                  )
-                  ffi.set_ref(existing.mount_spec, rm.mount)
-                  ffi.vec_push(out, existing)
+          ffi.set_ref(existing.resolve_ref, mount.mount_resolve(rm.mount))
+          ffi.set_ref(existing.mount_spec, rm.mount)
+          ffi.vec_push(out, existing)
+          case existing.is_live && prev_args != next_args {
+            False -> Nil
+            True -> {
+              ffi.set_ref(existing.args_key, next_args)
+              let new_args = next_args
+              let upd_thunk = fn() {
+                case
+                  ffi.get_ref(existing.active) && !ffi.get_ref(env.disposed)
+                {
+                  False -> Nil
+                  True ->
+                    case ffi.get_ref(existing.on_update) {
+                      Some(on_upd) -> {
+                        let _ = ffi.try_call(fn() { on_upd(new_args) })
+                        Nil
+                      }
+                      None -> Nil
+                    }
                 }
-                False ->
-                  case existing.is_live {
-                    True -> {
-                      ffi.set_ref(
-                        existing.resolve_ref,
-                        mount.mount_resolve(rm.mount),
-                      )
-                      ffi.set_ref(existing.mount_spec, rm.mount)
-                      ffi.set_ref(existing.args_key, next_args)
-                      ffi.vec_push(out, existing)
-                      let new_args = next_args
-                      let upd_thunk = fn() {
-                        case
-                          ffi.get_ref(existing.active)
-                          && !ffi.get_ref(env.disposed)
-                        {
-                          False -> Nil
-                          True ->
-                            case ffi.get_ref(existing.on_update) {
-                              Some(on_upd) -> {
-                                let _ = ffi.try_call(fn() { on_upd(new_args) })
-                                Nil
-                              }
-                              None -> Nil
-                            }
-                        }
-                      }
-                      case mount.mount_before_commit(rm.mount) {
-                        True -> ffi.vec_push(env.before_commit, upd_thunk)
-                        False -> ffi.vec_push(env.after_commit, upd_thunk)
-                      }
-                    }
-                    False -> {
-                      stop_active_mount(existing)
-                      let fresh = make_active_mount(rm, dom)
-                      ffi.vec_push(out, fresh)
-                      schedule_mount_start(env, fresh)
-                    }
-                  }
               }
+              case mount.mount_before_commit(rm.mount) {
+                True -> ffi.vec_push(env.before_commit, upd_thunk)
+                False -> ffi.vec_push(env.after_commit, upd_thunk)
+              }
+            }
           }
         }
       }
-      reconcile_ranked_mounts(env, ranked, idx + 1, len, old_map, dom, out)
+      execute_mount_plan(env, plan, idx + 1, len, dom, out)
     }
   }
 }

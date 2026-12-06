@@ -977,6 +977,7 @@ export function history_replace_max_safe_stamp(url) {
   window.history.replaceState(
     {
       __lui_history: {
+        v: 1,
         lineage: "old-lineage",
         key: "max-entry",
         index: Number.MAX_SAFE_INTEGER,
@@ -986,6 +987,15 @@ export function history_replace_max_safe_stamp(url) {
     url,
   );
   return undefined;
+}
+
+export function fake_dom_shaped_host_node() {
+  return {
+    nodeType: 1,
+    appendChild() {},
+    insertBefore() {},
+    removeChild() {},
+  };
 }
 
 export function unpaired_surrogate() {

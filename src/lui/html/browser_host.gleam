@@ -174,6 +174,9 @@ pub fn try_query_selector(selector: String) -> Result(Option(DomNode), String)
 @external(javascript, "../../lui_dom_ffi.mjs", "try_to_dom_node")
 fn ffi_try_to_dom_node(node: HostNode) -> Result(DomNode, String)
 
+@external(javascript, "../../lui_dom_ffi.mjs", "browser_to_host_node")
+fn ffi_browser_to_host_node(node: DomNode) -> HostNode
+
 @external(javascript, "../../lui_dom_ffi.mjs", "get_element_by_id")
 pub fn get_element_by_id(id: String) -> Option(DomNode)
 
@@ -357,7 +360,7 @@ pub fn to_dom_node(node: HostNode) -> Result(DomNode, String) {
   ffi_try_to_dom_node(node)
 }
 
-/// Convert a `DomNode` to an opaque `mount.HostNode`.
+/// Convert a `DomNode` to an opaque `mount.HostNode`, recording browser-host provenance.
 pub fn to_host_node(node: DomNode) -> HostNode {
-  ffi.unsafe_coerce(node)
+  ffi_browser_to_host_node(node)
 }

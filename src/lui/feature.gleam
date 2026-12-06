@@ -12,7 +12,7 @@ import lui/view.{type Node, type ViewContext}
 /// Typed token identifying a swappable feature component contract (`props`, `event`),
 /// ported from `@effect/ui`'s `Feature.ts`.
 pub opaque type FeatureKey(props, event) {
-  FeatureKey(id: String, name: String)
+  FeatureKey(token: Int, id: String, name: String)
 }
 
 type FeatureEntry {
@@ -30,8 +30,10 @@ pub opaque type FeatureRegistry {
 
 /// Define a typed `FeatureKey(props, event)` with a stable component path `name`.
 pub fn define(name: String) -> FeatureKey(props, event) {
+  let uid = ffi.next_uid()
   FeatureKey(
-    id: "feature#" <> int.to_string(ffi.next_uid()) <> "/" <> name,
+    token: uid,
+    id: "feature#" <> int.to_string(uid) <> "/" <> name,
     name: name,
   )
 }
@@ -301,5 +303,5 @@ pub fn render_mounted_feature(
     |> component.on_child_event_maybe(on_emit)
     |> component.with_loading(loading)
     |> component.with_fallback(fallback)
-  component.feature_child(key.id, key.name, props, options)
+  component.feature_child(key.id, key.token, key.name, props, options)
 }

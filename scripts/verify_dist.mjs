@@ -263,11 +263,11 @@ for (const [subpath, rel] of Object.entries(pkg.exports)) {
   }
 }
 
-// 4. Verify live runtime behavior across separated chunks (shared runtime + codec + server).
+// 4. Live runtime smoke tests across separated chunks using ONLY documented Gleam v1.13+ exports.
+//    Exercises gleam_stdlib prelude bindings (`Result$Ok`, `Result$Error`, `List$Empty`, `List$NonEmpty`)
+//    in `validation`, `route`/`router`, `codec`/`query`, and `server`!
 const codec = await import(pathToFileURL(path.join(distDir, "codec.js")).href);
-const parsed = codec.from_json_string(codec.int(), "42");
-assert(parsed && parsed[0] === 42, "dist/codec.js failed to decode int 42");
-
+const query = await import(pathToFileURL(path.join(distDir, "query.js")).href);
 const server = await import(
   pathToFileURL(path.join(distDir, "server.js")).href
 );
@@ -276,6 +276,88 @@ const component = await import(
 );
 const step = await import(pathToFileURL(path.join(distDir, "step.js")).href);
 const html = await import(pathToFileURL(path.join(distDir, "html.js")).href);
+const validation = await import(
+  pathToFileURL(path.join(distDir, "validation.js")).href
+);
+const route = await import(pathToFileURL(path.join(distDir, "route.js")).href);
+const router = await import(
+  pathToFileURL(path.join(distDir, "router.js")).href
+);
+const testing = await import(
+  pathToFileURL(path.join(distDir, "testing.js")).href
+);
+
+// 4a. Validation numeric parsing (exercises gleam_stdlib parse_int/parse_float + Result$Ok/Error)
+const validIntField = validation.validate_field(
+  "42",
+  validation.parse_int("invalid"),
+);
+const unsafeIntField = validation.validate_field(
+  "9007199254740993",
+  validation.parse_int("invalid"),
+);
+const validFloatField = validation.validate_field(
+  "3.5",
+  validation.parse_float("invalid"),
+);
+const infFloatField = validation.validate_field(
+  "1.0e999",
+  validation.parse_float("invalid"),
+);
+assert(
+  validation.FieldState$isValid(validIntField) &&
+    validation.FieldState$Valid$value(validIntField) === 42,
+  "dist/validation.js failed to parse valid int 42",
+);
+assert(
+  validation.is_invalid(unsafeIntField) === true,
+  "dist/validation.js failed to reject unsafe int 9007199254740993",
+);
+assert(
+  validation.FieldState$isValid(validFloatField) &&
+    validation.FieldState$Valid$value(validFloatField) === 3.5,
+  "dist/validation.js failed to parse valid float 3.5",
+);
+assert(
+  validation.is_invalid(infFloatField) === true,
+  "dist/validation.js failed to reject infinite float 1.0e999",
+);
+
+// 4b. Route + Router (exercises gleam_stdlib List$Empty/List$NonEmpty + route.lit + parse_url + print_url)
+const usersRoute = route.slash_int(route.lit("users"), "id");
+const memRouter = router.memory(usersRoute, "/users/42", -1);
+const initialLoc = router.current(memRouter);
+assert(
+  router.Location$Location$route(initialLoc) === 42 &&
+    router.Location$Location$url(initialLoc) === "/users/42",
+  `dist/route.js + dist/router.js initial parse mismatch: ${router.Location$Location$url(initialLoc)}`,
+);
+router.push(memRouter, 99);
+const pushedLoc = router.current(memRouter);
+assert(
+  router.Location$Location$route(pushedLoc) === 99 &&
+    router.Location$Location$url(pushedLoc) === "/users/99",
+  `dist/route.js + dist/router.js push/print mismatch: ${router.Location$Location$url(pushedLoc)}`,
+);
+router.dispose(memRouter);
+
+// 4c. Codec + Query round-trip using documented Query AsyncResult accessors
+const qClient = query.new_client();
+const qDef = query.define(
+  "smoke",
+  (k) => k,
+  (_args, _resolve) => () => undefined,
+);
+query.register_codec(qClient, qDef, codec.int());
+query.hydrate(qClient, '{"v":2,"rows":[["smoke","k",42,100]]}');
+const peeked = query.peek(qClient, qDef, "k");
+assert(
+  query.AsyncResult$isSuccess(peeked) &&
+    query.AsyncResult$Success$value(peeked) === 42,
+  "dist/codec.js + dist/query.js failed to hydrate/peek int 42",
+);
+
+// 4d. Server SSR using documented SsrResult$SsrResult$html accessor
 const app = component.simple(
   "Smoke",
   () => step.stay(undefined),
@@ -283,7 +365,19 @@ const app = component.simple(
   () => html.text("hello"),
 );
 const ssr = server.render_to_html(app, undefined);
-assert(ssr.html === "hello", `dist/server.js SSR mismatch: ${ssr.html}`);
+assert(
+  server.SsrResult$SsrResult$html(ssr) === "hello",
+  `dist/server.js SSR mismatch: ${server.SsrResult$SsrResult$html(ssr)}`,
+);
+
+// 4e. Testing barrel play.with_mounted smoke
+const renderedText = testing.play.with_mounted(app, undefined, (p) =>
+  testing.play.text(p),
+);
+assert(
+  renderedText === "hello",
+  `dist/testing.js play.with_mounted mismatch: ${renderedText}`,
+);
 
 if (errors.length > 0) {
   console.error("dist verification FAILED:");
@@ -292,5 +386,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `Verified all ${Object.keys(pkg.exports).length} package.json exports, physical native-ESM closures, public-only named exports, and dist/lui.min.js.`,
+  `Verified all ${Object.keys(pkg.exports).length} package.json exports, physical native-ESM closures, public-only named exports, runtime stdlib/codec/route/validation/server/testing execution, and dist/lui.min.js.`,
 );

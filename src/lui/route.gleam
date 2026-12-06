@@ -1001,10 +1001,8 @@ fn encode_query_component(raw: String) -> Result(String, PrintError) {
 }
 
 fn encode_query_component_lossy(raw: String) -> String {
-  case encode_query_component(raw) {
-    Ok(encoded) -> encoded
-    Error(_) -> raw
-  }
+  ffi.encode_uri_component_lossy(raw)
+  |> string.replace(each: "%20", with: "+")
 }
 
 fn encode_query_pairs(
