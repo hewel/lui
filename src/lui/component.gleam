@@ -1196,6 +1196,34 @@ pub fn logic_data(l: Logic(p, m, msg, e)) -> LogicData(p, m, msg, e) {
 }
 
 @internal
+pub fn component_logic_data(
+  comp: Component(p, m, msg, e),
+) -> LogicData(p, m, msg, e) {
+  comp.logic.data
+}
+
+@internal
+pub fn headless_logic_data(
+  comp: HeadlessComponent(p, m, msg, e, parts),
+) -> LogicData(p, m, msg, e) {
+  comp.logic.data
+}
+
+@internal
+pub fn component_view_fn(
+  comp: Component(p, m, msg, e),
+) -> fn(view.ViewContext(msg), m, p) -> Node(msg) {
+  comp.view
+}
+
+@internal
+pub fn headless_parts_fn(
+  comp: HeadlessComponent(p, m, msg, e, parts),
+) -> fn(PartContext(msg), m, p) -> parts {
+  comp.parts
+}
+
+@internal
 pub fn render_view(
   comp: Component(p, m, msg, e),
   ctx: view.ViewContext(msg),

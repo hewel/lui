@@ -17,10 +17,10 @@ import lui/renderer.{
 }
 import lui/view.{
   type Attr, type EventHandler, type EventOptions, type EventPayload, type Node,
-  type PropValue, Attribute, BoolProp, ChildKindNode, DynamicProp, ElementKind,
-  EmptyKind, FloatProp, FragmentKind, HeadlessKind, IntProp, KeepAliveKind,
-  LazyKind, ModalProp, NeverPrevent, PreventAlways, PreventOnHandled, Property,
-  RefKey, SlotKind, StringProp, TextKind,
+  type PropValue, Attribute, BoolProp, DynamicProp, FloatProp, IntProp,
+  ModalProp, NeverPrevent, PreventAlways, PreventOnHandled, Property, RefKey,
+  StringProp, node_child, node_element, node_empty, node_fragment, node_headless,
+  node_keep_alive, node_lazy, node_text,
 }
 
 /// Classification of an in-memory `TestNode`.
@@ -789,19 +789,19 @@ fn project_into(
   child_specs: Vec(#(String, String)),
   dispatched: Ref(List(msg)),
 ) -> Nil {
-  case view.node_kind(node) {
-    EmptyKind -> Nil
-    TextKind ->
+  case view.node_tag(node) {
+    t if t == node_empty -> Nil
+    t if t == node_text ->
       case view.text_content(node) {
         "" -> Nil
         content ->
           insert_single_before(parent, new_node(TestText, None, content), None)
       }
-    FragmentKind ->
+    t if t == node_fragment ->
       list.each(view.fragment_nodes(node), fn(child) {
         project_into(parent, parent_ns, child, slots, child_specs, dispatched)
       })
-    LazyKind -> {
+    t if t == node_lazy -> {
       let render_fn = view.lazy_render(node)
       project_into(
         parent,
@@ -812,7 +812,7 @@ fn project_into(
         dispatched,
       )
     }
-    KeepAliveKind ->
+    t if t == node_keep_alive ->
       project_into(
         parent,
         parent_ns,
@@ -821,31 +821,18 @@ fn project_into(
         child_specs,
         dispatched,
       )
-    SlotKind ->
-      case dict.get(slots, view.slot_name(node)) {
-        Ok(slot_node) ->
-          project_into(
-            parent,
-            parent_ns,
-            slot_node,
-            slots,
-            child_specs,
-            dispatched,
-          )
-        Error(_) -> Nil
-      }
-    ChildKindNode -> {
+    t if t == node_child -> {
       let spec = view.child_spec(node)
       ffi.vec_push(child_specs, #(view.child_name(spec), view.child_key(spec)))
     }
-    HeadlessKind -> {
+    t if t == node_headless -> {
       let spec = view.headless_spec(node)
       ffi.vec_push(child_specs, #(
         view.headless_name(spec),
         view.headless_key(spec),
       ))
     }
-    ElementKind -> {
+    t if t == node_element -> {
       let tag = view.element_tag(node)
       let el_ns = path_ns.resolve_element_namespace(parent_ns, tag)
       let is_svg = case el_ns {
@@ -878,6 +865,19 @@ fn project_into(
         project_into(element, child_ns, child, slots, child_specs, dispatched)
       })
     }
+    _ ->
+      case dict.get(slots, view.slot_name(node)) {
+        Ok(slot_node) ->
+          project_into(
+            parent,
+            parent_ns,
+            slot_node,
+            slots,
+            child_specs,
+            dispatched,
+          )
+        Error(_) -> Nil
+      }
   }
 }
 

@@ -1398,6 +1398,27 @@ export function host_try_apply_adopted(node, ns, className, attrs, styles) {
   return true;
 }
 
+export function host_is_svg_element(node) {
+  return node != null && node.namespaceURI === SVG_NS;
+}
+
+export function host_matches_element(existing, elNs, tag, expectedId) {
+  if (!existing || existing.nodeType !== 1) return false;
+  const wantSvg = Namespace$isSvg(elNs);
+  if ((existing.namespaceURI === SVG_NS) !== wantSvg) return false;
+  const domTag = existing.tagName || "";
+  if (wantSvg) {
+    if (domTag !== tag) return false;
+  } else if (domTag !== tag && ascii_lower(domTag) !== ascii_lower(tag)) {
+    return false;
+  }
+  if (Option$isSome(expectedId)) {
+    const actual = existing.getAttribute("id");
+    return actual !== null && actual === Option$Some$0(expectedId);
+  }
+  return true;
+}
+
 // =============================================================================
 // Controlled Properties, Caret Preservation, and Top-Layer Commit
 // =============================================================================

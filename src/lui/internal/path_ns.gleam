@@ -7,12 +7,7 @@ import lui/internal/ffi
 
 /// Return `True` when two element namespaces are identical (`Html`/`Html` or `Svg`/`Svg`).
 pub fn same_namespace(a: Namespace, b: Namespace) -> Bool {
-  case a, b {
-    Html, Html -> True
-    Svg, Svg -> True
-    Html, Svg -> False
-    Svg, Html -> False
-  }
+  ffi.identical(a, b)
 }
 
 /// Resolve the namespace of an element `tag` rendered inside `parent_ns`.

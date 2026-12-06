@@ -11,33 +11,6 @@ import lui/internal/ffi.{type Erased, type MutMap, type MutSet, type Vec}
 pub type Instance(h) =
   ffi.Instance(h)
 
-// Single authoritative bitflag mask table matching `src/lui_ffi.mjs`.
-const f_is_headless = 1
-
-const f_has_head = 2
-
-const f_restore = 4
-
-const f_dirty = 8
-
-const f_rendering = 16
-
-const f_disposed = 32
-
-const f_parked = 64
-
-const f_deferred = 128
-
-const f_lazy_subscribed = 256
-
-const f_in_id_map = 512
-
-const f_parked_self = 1024
-
-const f_placeholder = 2048
-
-const f_failed = 8192
-
 // --- Raw FFI Bindings (Sole @external inst_* Layer in the Codebase) ---
 
 @external(javascript, "../../lui_ffi.mjs", "inst_new")
@@ -86,12 +59,6 @@ pub fn declarer(inst: Instance(h)) -> Option(Instance(h))
 
 @external(javascript, "../../lui_ffi.mjs", "inst_path")
 pub fn path(inst: Instance(h)) -> String
-
-@external(javascript, "../../lui_ffi.mjs", "inst_flag")
-fn raw_flag(inst: Instance(h), mask: Int) -> Bool
-
-@external(javascript, "../../lui_ffi.mjs", "inst_set_flag")
-fn raw_set_flag(inst: Instance(h), mask: Int, value: Bool) -> Nil
 
 @external(javascript, "../../lui_ffi.mjs", "inst_is_svg")
 pub fn is_svg(inst: Instance(h)) -> Bool
@@ -231,99 +198,76 @@ fn raw_coll_values_vec(inst: Instance(h), field: String) -> Vec(a)
 @external(javascript, "../../lui_ffi.mjs", "inst_clear_coll")
 fn raw_clear_coll(inst: Instance(h), field: String) -> Nil
 
-// --- Typed Lifecycle Predicates & Setters ---
+// --- Typed Lifecycle Predicates & Setters (Direct Single-Hop Bitflag Bindings) ---
 
-pub fn is_headless(inst: Instance(h)) -> Bool {
-  raw_flag(inst, f_is_headless)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_is_headless")
+pub fn is_headless(inst: Instance(h)) -> Bool
 
-pub fn has_head(inst: Instance(h)) -> Bool {
-  raw_flag(inst, f_has_head)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_has_head")
+pub fn has_head(inst: Instance(h)) -> Bool
 
-pub fn restores_state(inst: Instance(h)) -> Bool {
-  raw_flag(inst, f_restore)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_restores_state")
+pub fn restores_state(inst: Instance(h)) -> Bool
 
-pub fn is_dirty(inst: Instance(h)) -> Bool {
-  raw_flag(inst, f_dirty)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_is_dirty")
+pub fn is_dirty(inst: Instance(h)) -> Bool
 
-pub fn is_rendering(inst: Instance(h)) -> Bool {
-  raw_flag(inst, f_rendering)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_is_rendering")
+pub fn is_rendering(inst: Instance(h)) -> Bool
 
-pub fn is_disposed(inst: Instance(h)) -> Bool {
-  raw_flag(inst, f_disposed)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_is_disposed")
+pub fn is_disposed(inst: Instance(h)) -> Bool
 
-pub fn is_parked(inst: Instance(h)) -> Bool {
-  raw_flag(inst, f_parked)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_is_parked")
+pub fn is_parked(inst: Instance(h)) -> Bool
 
-pub fn is_deferred(inst: Instance(h)) -> Bool {
-  raw_flag(inst, f_deferred)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_is_deferred")
+pub fn is_deferred(inst: Instance(h)) -> Bool
 
-pub fn is_lazy_subscribed(inst: Instance(h)) -> Bool {
-  raw_flag(inst, f_lazy_subscribed)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_is_lazy_subscribed")
+pub fn is_lazy_subscribed(inst: Instance(h)) -> Bool
 
-pub fn is_in_id_map(inst: Instance(h)) -> Bool {
-  raw_flag(inst, f_in_id_map)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_is_in_id_map")
+pub fn is_in_id_map(inst: Instance(h)) -> Bool
 
-pub fn is_parked_self(inst: Instance(h)) -> Bool {
-  raw_flag(inst, f_parked_self)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_is_parked_self")
+pub fn is_parked_self(inst: Instance(h)) -> Bool
 
-pub fn is_placeholder(inst: Instance(h)) -> Bool {
-  raw_flag(inst, f_placeholder)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_is_placeholder")
+pub fn is_placeholder(inst: Instance(h)) -> Bool
 
-pub fn is_disposed_or_parked(inst: Instance(h)) -> Bool {
-  raw_flag(inst, f_disposed + f_parked)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_is_disposed_or_parked")
+pub fn is_disposed_or_parked(inst: Instance(h)) -> Bool
 
-pub fn is_disposed_or_failed(inst: Instance(h)) -> Bool {
-  raw_flag(inst, f_disposed + f_failed)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_is_disposed_or_failed")
+pub fn is_disposed_or_failed(inst: Instance(h)) -> Bool
 
-pub fn set_dirty(inst: Instance(h), value: Bool) -> Nil {
-  raw_set_flag(inst, f_dirty, value)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_set_dirty")
+pub fn set_dirty(inst: Instance(h), value: Bool) -> Nil
 
-pub fn set_rendering(inst: Instance(h), value: Bool) -> Nil {
-  raw_set_flag(inst, f_rendering, value)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_set_rendering")
+pub fn set_rendering(inst: Instance(h), value: Bool) -> Nil
 
-pub fn set_disposed(inst: Instance(h), value: Bool) -> Nil {
-  raw_set_flag(inst, f_disposed, value)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_set_disposed")
+pub fn set_disposed(inst: Instance(h), value: Bool) -> Nil
 
-pub fn set_parked(inst: Instance(h), value: Bool) -> Nil {
-  raw_set_flag(inst, f_parked, value)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_set_parked")
+pub fn set_parked(inst: Instance(h), value: Bool) -> Nil
 
-pub fn set_deferred(inst: Instance(h), value: Bool) -> Nil {
-  raw_set_flag(inst, f_deferred, value)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_set_deferred")
+pub fn set_deferred(inst: Instance(h), value: Bool) -> Nil
 
-pub fn set_lazy_subscribed(inst: Instance(h), value: Bool) -> Nil {
-  raw_set_flag(inst, f_lazy_subscribed, value)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_set_lazy_subscribed")
+pub fn set_lazy_subscribed(inst: Instance(h), value: Bool) -> Nil
 
-pub fn set_in_id_map(inst: Instance(h), value: Bool) -> Nil {
-  raw_set_flag(inst, f_in_id_map, value)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_set_in_id_map")
+pub fn set_in_id_map(inst: Instance(h), value: Bool) -> Nil
 
-pub fn set_parked_self(inst: Instance(h), value: Bool) -> Nil {
-  raw_set_flag(inst, f_parked_self, value)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_set_parked_self")
+pub fn set_parked_self(inst: Instance(h), value: Bool) -> Nil
 
-pub fn set_placeholder(inst: Instance(h), value: Bool) -> Nil {
-  raw_set_flag(inst, f_placeholder, value)
-}
+@external(javascript, "../../lui_ffi.mjs", "inst_set_placeholder")
+pub fn set_placeholder(inst: Instance(h), value: Bool) -> Nil
 
 // --- Named Lazy LuiExtra Optional Slot Accessors ---
 

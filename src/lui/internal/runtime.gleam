@@ -37,8 +37,8 @@ import lui/renderer.{
 }
 import lui/step.{type OwnerSend, type Step}
 import lui/view.{
-  type ChildSpec, type HeadlessSpec, type Node, ElementKind, FeatureChildTag,
-  LazyChildTag, NormalChildTag, ProvidedLazyFeatureTag, ProvidedSyncFeatureTag,
+  type ChildSpec, type HeadlessSpec, type Node, child_feature, child_lazy,
+  child_normal, child_provided_lazy, child_provided_sync, node_element,
 }
 
 const max_start_rounds = 100
@@ -438,13 +438,13 @@ pub fn get_pending_commands(
 fn comp_logic_data(
   comp: ErasedComponent,
 ) -> LogicData(Erased, Erased, Erased, Erased) {
-  component.logic_data(component.component_logic(comp))
+  component.component_logic_data(comp)
 }
 
 fn headless_logic_data(
   comp: ErasedHeadless,
 ) -> LogicData(Erased, Erased, Erased, Erased) {
-  component.logic_data(component.headless_logic(comp))
+  component.headless_logic_data(comp)
 }
 
 fn inst_logic_data(
@@ -940,13 +940,13 @@ fn mount_instance_body(
               let outcome =
                 ffi.try_finally(
                   fn() {
-                    let obs_res = case
-                      renderer.mount_is_server(tree.opts),
-                      observers
-                    {
-                      True, _ | _, [] -> Ok([])
-                      False, fns ->
-                        evaluate_observers(fns, initial_model, props)
+                    let obs_res = case observers {
+                      [] -> Ok([])
+                      fns ->
+                        case renderer.mount_is_server(tree.opts) {
+                          True -> Ok([])
+                          False -> evaluate_observers(fns, initial_model, props)
+                        }
                     }
                     case obs_res {
                       Error(err) -> Error(#("observer", err))
@@ -957,14 +957,12 @@ fn mount_instance_body(
                               ffi.unsafe_coerce(instance.comp_def(inst))
                             let vctx = make_view_context(inst)
                             case
-                              ffi.try_call(fn() {
-                                component.render_view(
-                                  comp,
-                                  vctx,
-                                  initial_model,
-                                  props,
-                                )
-                              })
+                              ffi.try_call3(
+                                component.component_view_fn(comp),
+                                vctx,
+                                initial_model,
+                                props,
+                              )
                             {
                               Ok(vnode) -> Ok(vnode)
                               Error(err) -> Error(#("view", err))
@@ -975,14 +973,12 @@ fn mount_instance_body(
                               ffi.unsafe_coerce(instance.comp_def(inst))
                             let pctx = make_part_context(inst)
                             case
-                              ffi.try_call(fn() {
-                                component.render_parts(
-                                  comp,
-                                  pctx,
-                                  initial_model,
-                                  props,
-                                )
-                              })
+                              ffi.try_call3(
+                                component.headless_parts_fn(comp),
+                                pctx,
+                                initial_model,
+                                props,
+                              )
                             {
                               Error(err) -> Error(#("parts", err))
                               Ok(parts) -> {
@@ -1247,7 +1243,7 @@ fn mount_child_spec(
   let key = view.child_key(spec)
 
   case view.child_kind_tag(spec) {
-    NormalChildTag ->
+    t if t == child_normal ->
       mount_resolved_child(
         scope,
         spec,
@@ -1259,7 +1255,7 @@ fn mount_child_spec(
         cursor,
       )
 
-    ProvidedSyncFeatureTag -> {
+    t if t == child_provided_sync -> {
       let path =
         kernel.scope_path_prefix(scope)
         <> "/"
@@ -1276,7 +1272,7 @@ fn mount_child_spec(
       )
     }
 
-    FeatureChildTag -> {
+    t if t == child_feature -> {
       let feature_id = view.child_kind_feature_id(spec)
       let path =
         kernel.scope_path_prefix(scope)
@@ -1336,7 +1332,7 @@ fn mount_child_spec(
       }
     }
 
-    LazyChildTag | ProvidedLazyFeatureTag -> {
+    _ -> {
       let path =
         kernel.scope_path_prefix(scope)
         <> "/"
@@ -1500,7 +1496,7 @@ fn patch_child_spec(
   case instance.is_deferred(inst) {
     True ->
       case view.child_kind_tag(spec) {
-        LazyChildTag | ProvidedLazyFeatureTag -> {
+        t if t == child_lazy || t == child_provided_lazy -> {
           let lazy_comp: ErasedLazy =
             ffi.unsafe_coerce(view.child_kind_payload(spec))
           case component.lazy_state(lazy_comp) {
@@ -1509,8 +1505,7 @@ fn patch_child_spec(
             LazyIdle | LazyLoading(_) -> old_mounted
           }
         }
-        NormalChildTag | ProvidedSyncFeatureTag | FeatureChildTag ->
-          replace_deferred_child(scope, inst, spec, parent_dom, anchor)
+        _ -> replace_deferred_child(scope, inst, spec, parent_dom, anchor)
       }
 
     False ->
@@ -1519,12 +1514,12 @@ fn patch_child_spec(
         True -> old_mounted
         False ->
           case view.child_kind_tag(spec) {
-            NormalChildTag | ProvidedSyncFeatureTag -> {
+            t if t == child_normal || t == child_provided_sync -> {
               let comp: ErasedComponent =
                 ffi.unsafe_coerce(view.child_kind_payload(spec))
               patch_resolved_child(scope, old_mounted, inst, comp, spec)
             }
-            FeatureChildTag | LazyChildTag | ProvidedLazyFeatureTag ->
+            _ ->
               case resolve_child_component(tree, spec) {
                 None -> old_mounted
                 Some(comp) ->
@@ -1608,14 +1603,14 @@ fn resolve_child_component(
   spec: ChildSpec(Erased),
 ) -> Option(ErasedComponent) {
   case view.child_kind_tag(spec) {
-    NormalChildTag | ProvidedSyncFeatureTag ->
+    t if t == child_normal || t == child_provided_sync ->
       Some(ffi.unsafe_coerce(view.child_kind_payload(spec)))
-    FeatureChildTag ->
+    t if t == child_feature ->
       case ffi.map_get(tree.features, view.child_kind_feature_id(spec)) {
         Some(raw) -> Some(ffi.unsafe_coerce(raw))
         None -> None
       }
-    LazyChildTag | ProvidedLazyFeatureTag -> {
+    _ -> {
       let lc: ErasedLazy = ffi.unsafe_coerce(view.child_kind_payload(spec))
       case component.lazy_state(lc) {
         LazyLoaded(c) -> Some(c)
@@ -1823,21 +1818,25 @@ fn render_instance_now(
                 let comp: ErasedComponent =
                   ffi.unsafe_coerce(instance.comp_def(inst))
                 let ld = comp_logic_data(comp)
-                let obs_res = case
-                  renderer.mount_is_server(tree.opts),
-                  ld.observers
-                {
-                  True, _ | _, [] -> Ok([])
-                  False, fns -> evaluate_observers(fns, model, props)
+                let obs_res = case ld.observers {
+                  [] -> Ok([])
+                  fns ->
+                    case renderer.mount_is_server(tree.opts) {
+                      True -> Ok([])
+                      False -> evaluate_observers(fns, model, props)
+                    }
                 }
                 case obs_res {
                   Error(err) -> Error(#("observer", err))
                   Ok(captured_obs) -> {
                     let vctx = make_view_context(inst)
                     case
-                      ffi.try_call(fn() {
-                        component.render_view(comp, vctx, model, props)
-                      })
+                      ffi.try_call3(
+                        component.component_view_fn(comp),
+                        vctx,
+                        model,
+                        props,
+                      )
                     {
                       Error(err) -> Error(#("view", err))
                       Ok(vnode) -> {
@@ -1852,9 +1851,9 @@ fn render_instance_now(
                           )
                         let parent_dom = instance.parent_dom(inst)
                         let old_mounted = instance.mounted(inst)
-                        let anchor = case old_mounted, view.node_kind(vnode) {
-                          MountedElement(tag: ot, namespace: ons, ..),
-                            ElementKind
+                        let anchor = case old_mounted, view.node_tag(vnode) {
+                          MountedElement(tag: ot, namespace: ons, ..), t
+                            if t == node_element
                           -> {
                             let nt = view.element_tag(vnode)
                             case
@@ -1922,21 +1921,25 @@ fn render_instance_now(
                 let comp: ErasedHeadless =
                   ffi.unsafe_coerce(instance.comp_def(inst))
                 let ld = headless_logic_data(comp)
-                let obs_res = case
-                  renderer.mount_is_server(tree.opts),
-                  ld.observers
-                {
-                  True, _ | _, [] -> Ok([])
-                  False, fns -> evaluate_observers(fns, model, props)
+                let obs_res = case ld.observers {
+                  [] -> Ok([])
+                  fns ->
+                    case renderer.mount_is_server(tree.opts) {
+                      True -> Ok([])
+                      False -> evaluate_observers(fns, model, props)
+                    }
                 }
                 case obs_res {
                   Error(err) -> Error(#("observer", err))
                   Ok(captured_obs) -> {
                     let pctx = make_part_context(inst)
                     case
-                      ffi.try_call(fn() {
-                        component.render_parts(comp, pctx, model, props)
-                      })
+                      ffi.try_call3(
+                        component.headless_parts_fn(comp),
+                        pctx,
+                        model,
+                        props,
+                      )
                     {
                       Error(err) -> Error(#("parts", err))
                       Ok(parts) -> Ok(#(captured_obs, parts))
@@ -1996,8 +1999,10 @@ fn render_headless_with_parts(
               )
             let parent_dom = instance.parent_dom(inst)
             let old_mounted = instance.mounted(inst)
-            let anchor = case old_mounted, view.node_kind(vnode) {
-              MountedElement(tag: ot, namespace: ons, ..), ElementKind -> {
+            let anchor = case old_mounted, view.node_tag(vnode) {
+              MountedElement(tag: ot, namespace: ons, ..), t
+                if t == node_element
+              -> {
                 let nt = view.element_tag(vnode)
                 case
                   ot == nt

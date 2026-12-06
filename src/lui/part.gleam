@@ -98,10 +98,36 @@ pub fn bool_attr(
   case enabled {
     True -> attr(builder, name, "")
     False ->
-      PartBuilder(..builder, attributes: [], removals: [
-        AttributeRemoval(name, builder.attributes),
-        ..builder.removals
-      ])
+      case builder.removals {
+        [] ->
+          case has_attr_bounded(builder.attributes, name, 8) {
+            False -> builder
+            True ->
+              PartBuilder(..builder, attributes: [], removals: [
+                AttributeRemoval(name, builder.attributes),
+              ])
+          }
+        [_, ..] ->
+          PartBuilder(..builder, attributes: [], removals: [
+            AttributeRemoval(name, builder.attributes),
+            ..builder.removals
+          ])
+      }
+  }
+}
+
+fn has_attr_bounded(attrs: List(view.Attr), name: String, limit: Int) -> Bool {
+  case attrs {
+    [] -> False
+    [first, ..rest] ->
+      case limit <= 0 {
+        True -> True
+        False ->
+          case first {
+            view.Attribute(n, _) if n == name -> True
+            _ -> has_attr_bounded(rest, name, limit - 1)
+          }
+      }
   }
 }
 
@@ -147,70 +173,82 @@ pub fn aria_expanded(
   builder: PartBuilder(msg),
   expanded: Bool,
 ) -> PartBuilder(msg) {
-  aria_bool(builder, "expanded", expanded)
+  attr(builder, "aria-expanded", case expanded {
+    True -> "true"
+    False -> "false"
+  })
 }
 
 pub fn aria_selected(
   builder: PartBuilder(msg),
   selected: Bool,
 ) -> PartBuilder(msg) {
-  aria_bool(builder, "selected", selected)
+  attr(builder, "aria-selected", case selected {
+    True -> "true"
+    False -> "false"
+  })
 }
 
 pub fn aria_checked(
   builder: PartBuilder(msg),
   checked: Bool,
 ) -> PartBuilder(msg) {
-  aria_bool(builder, "checked", checked)
+  attr(builder, "aria-checked", case checked {
+    True -> "true"
+    False -> "false"
+  })
 }
 
 pub fn aria_pressed(
   builder: PartBuilder(msg),
   pressed: Bool,
 ) -> PartBuilder(msg) {
-  aria_bool(builder, "pressed", pressed)
+  attr(builder, "aria-pressed", case pressed {
+    True -> "true"
+    False -> "false"
+  })
 }
 
 pub fn aria_controls(
   builder: PartBuilder(msg),
   id: String,
 ) -> PartBuilder(msg) {
-  aria(builder, "controls", id)
+  attr(builder, "aria-controls", id)
 }
 
 pub fn aria_haspopup(
   builder: PartBuilder(msg),
   value: String,
 ) -> PartBuilder(msg) {
-  aria(builder, "haspopup", value)
+  attr(builder, "aria-haspopup", value)
 }
 
 pub fn aria_current(
   builder: PartBuilder(msg),
   value: String,
 ) -> PartBuilder(msg) {
-  aria(builder, "current", value)
+  attr(builder, "aria-current", value)
 }
 
 pub fn aria_label(
   builder: PartBuilder(msg),
   label: String,
 ) -> PartBuilder(msg) {
-  aria(builder, "label", label)
+  attr(builder, "aria-label", label)
 }
 
 pub fn aria_labelledby(
   builder: PartBuilder(msg),
   id: String,
 ) -> PartBuilder(msg) {
-  aria(builder, "labelledby", id)
+  attr(builder, "aria-labelledby", id)
 }
 
 pub fn aria_describedby(
   builder: PartBuilder(msg),
   id: String,
 ) -> PartBuilder(msg) {
-  aria(builder, "describedby", id)
+  attr(builder, "aria-describedby", id)
 }
 
 pub fn data(
@@ -320,22 +358,34 @@ pub fn on_mount(
   PartBuilder(..builder, mounts: [hook, ..builder.mounts])
 }
 
+fn rev_if_needed(items: List(a)) -> List(a) {
+  case items {
+    [] | [_] -> items
+    _ -> list.reverse(items)
+  }
+}
+
 pub fn bind(
   builder: PartBuilder(msg),
   context: component.PartContext(msg),
 ) -> view.Part {
-  let attributes = list.reverse(builder.attributes)
+  let attributes = rev_if_needed(builder.attributes)
   let attributes = case builder.removals {
     [] -> attributes
     [_, ..] -> restore_attributes(builder.removals, set.new(), attributes)
   }
+  let class_name = case builder.classes {
+    [] -> ""
+    [single] -> single
+    _ -> builder.classes |> list.reverse |> string.join(with: " ")
+  }
   component.enhance_full(
     context,
-    builder.classes |> list.reverse |> string.join(with: " "),
+    class_name,
     attributes,
-    list.reverse(builder.styles),
-    list.reverse(builder.events),
-    list.reverse(builder.mounts),
+    rev_if_needed(builder.styles),
+    rev_if_needed(builder.events),
+    rev_if_needed(builder.mounts),
   )
 }
 

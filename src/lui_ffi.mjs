@@ -442,12 +442,15 @@ export function is_finite_float(value) {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-function checkJsonWire(value, visiting, verified) {
+function isJsonWirePrimitive(value) {
   if (value === null) return true;
   const t = typeof value;
-  if (t === "string" || t === "boolean") return true;
-  if (t === "number") return Number.isFinite(value);
-  if (t !== "object") return false;
+  return t === "string" || t === "boolean" || (t === "number" && Number.isFinite(value));
+}
+
+function checkJsonWire(value, visiting, verified) {
+  if (isJsonWirePrimitive(value)) return true;
+  if (typeof value !== "object") return false;
   if (visiting.has(value)) return false;
   if (verified.has(value)) return true;
 
@@ -455,7 +458,6 @@ function checkJsonWire(value, visiting, verified) {
     if (Object.getPrototypeOf(value) !== Array.prototype) return false;
     if (Object.getOwnPropertySymbols(value).length > 0) return false;
     const len = value.length;
-    if (Object.keys(value).length !== len) return false;
     if (Object.getOwnPropertyNames(value).length !== len + 1) return false;
     visiting.add(value);
     for (let i = 0; i < len; i++) {
@@ -464,7 +466,8 @@ function checkJsonWire(value, visiting, verified) {
         visiting.delete(value);
         return false;
       }
-      if (!checkJsonWire(desc.value, visiting, verified)) {
+      const elem = desc.value;
+      if (!isJsonWirePrimitive(elem) && !checkJsonWire(elem, visiting, verified)) {
         visiting.delete(value);
         return false;
       }
@@ -485,7 +488,8 @@ function checkJsonWire(value, visiting, verified) {
       visiting.delete(value);
       return false;
     }
-    if (!checkJsonWire(desc.value, visiting, verified)) {
+    const v = desc.value;
+    if (!isJsonWirePrimitive(v) && !checkJsonWire(v, visiting, verified)) {
       visiting.delete(value);
       return false;
     }
@@ -496,11 +500,8 @@ function checkJsonWire(value, visiting, verified) {
 }
 
 export function is_json_wire(value) {
-  if (value === null) return true;
-  const t = typeof value;
-  if (t === "string" || t === "boolean") return true;
-  if (t === "number") return Number.isFinite(value);
-  if (t !== "object") return false;
+  if (isJsonWirePrimitive(value)) return true;
+  if (typeof value !== "object") return false;
   return checkJsonWire(value, new Set(), new Set());
 }
 
@@ -1297,9 +1298,15 @@ export function await_promise(promise, onOk, onErr) {
 const F_IS_HEADLESS = 1 << 0;
 const F_HAS_HEAD = 1 << 1;
 const F_RESTORE = 1 << 2;
-// 1 << 3 = F_DIRTY, 1 << 4 = F_RENDERING, 1 << 5 = F_DISPOSED,
-// 1 << 6 = F_PARKED, 1 << 7 = F_DEFERRED, 1 << 8 = F_LAZY_SUBSCRIBED,
-// 1 << 9 = F_IN_ID_MAP, 1 << 10 = F_PARKED_SELF, 1 << 11 = F_PLACEHOLDER
+const F_DIRTY = 1 << 3;
+const F_RENDERING = 1 << 4;
+const F_DISPOSED = 1 << 5;
+const F_PARKED = 1 << 6;
+const F_DEFERRED = 1 << 7;
+const F_LAZY_SUBSCRIBED = 1 << 8;
+const F_IN_ID_MAP = 1 << 9;
+const F_PARKED_SELF = 1 << 10;
+const F_PLACEHOLDER = 1 << 11;
 const F_NS_SVG = 1 << 12;
 const F_FAILED = 1 << 13;
 const F_HAS_LAST_PARTS = 1 << 14;
@@ -1517,6 +1524,29 @@ export function ctx_instance_path(inst) {
 }
 
 // Dedicated fast flag & LuiExtra accessors (zero `Some` boxing on hot paths)
+export function inst_is_headless(inst) { return (inst.flags & F_IS_HEADLESS) !== 0; }
+export function inst_has_head(inst) { return (inst.flags & F_HAS_HEAD) !== 0; }
+export function inst_restores_state(inst) { return (inst.flags & F_RESTORE) !== 0; }
+export function inst_is_dirty(inst) { return (inst.flags & F_DIRTY) !== 0; }
+export function inst_is_rendering(inst) { return (inst.flags & F_RENDERING) !== 0; }
+export function inst_is_disposed(inst) { return (inst.flags & F_DISPOSED) !== 0; }
+export function inst_is_parked(inst) { return (inst.flags & F_PARKED) !== 0; }
+export function inst_is_deferred(inst) { return (inst.flags & F_DEFERRED) !== 0; }
+export function inst_is_lazy_subscribed(inst) { return (inst.flags & F_LAZY_SUBSCRIBED) !== 0; }
+export function inst_is_in_id_map(inst) { return (inst.flags & F_IN_ID_MAP) !== 0; }
+export function inst_is_parked_self(inst) { return (inst.flags & F_PARKED_SELF) !== 0; }
+export function inst_is_placeholder(inst) { return (inst.flags & F_PLACEHOLDER) !== 0; }
+export function inst_is_disposed_or_parked(inst) { return (inst.flags & (F_DISPOSED | F_PARKED)) !== 0; }
+export function inst_is_disposed_or_failed(inst) { return (inst.flags & (F_DISPOSED | F_FAILED)) !== 0; }
+export function inst_set_dirty(inst, v) { if (v) inst.flags |= F_DIRTY; else inst.flags &= ~F_DIRTY; }
+export function inst_set_rendering(inst, v) { if (v) inst.flags |= F_RENDERING; else inst.flags &= ~F_RENDERING; }
+export function inst_set_disposed(inst, v) { if (v) inst.flags |= F_DISPOSED; else inst.flags &= ~F_DISPOSED; }
+export function inst_set_parked(inst, v) { if (v) inst.flags |= F_PARKED; else inst.flags &= ~F_PARKED; }
+export function inst_set_deferred(inst, v) { if (v) inst.flags |= F_DEFERRED; else inst.flags &= ~F_DEFERRED; }
+export function inst_set_lazy_subscribed(inst, v) { if (v) inst.flags |= F_LAZY_SUBSCRIBED; else inst.flags &= ~F_LAZY_SUBSCRIBED; }
+export function inst_set_in_id_map(inst, v) { if (v) inst.flags |= F_IN_ID_MAP; else inst.flags &= ~F_IN_ID_MAP; }
+export function inst_set_parked_self(inst, v) { if (v) inst.flags |= F_PARKED_SELF; else inst.flags &= ~F_PARKED_SELF; }
+export function inst_set_placeholder(inst, v) { if (v) inst.flags |= F_PLACEHOLDER; else inst.flags &= ~F_PLACEHOLDER; }
 export function inst_is_svg(inst) {
   return (inst.flags & F_NS_SVG) !== 0;
 }
@@ -2215,3 +2245,37 @@ export function call_ka_evict(env, batch) {
   if (regKaEvict !== null) regKaEvict(env, batch);
   return undefined;
 }
+
+// --- Monomorphic Internal View AST Field Projections (Guarded by node_kind / kind tag) ---
+export function v_el_tag(n) { return n.tag; }
+export function v_el_key(n) { return n.key; }
+export function v_el_class(n) { return n.class_name; }
+export function v_el_attrs(n) { return n.attrs; }
+export function v_el_styles(n) { return n.styles; }
+export function v_el_events(n) { return n.events; }
+export function v_el_mounts(n) { return n.mounts; }
+export function v_el_children(n) { return n.children; }
+export function v_txt_content(n) { return n.content; }
+export function v_frag_children(n) { return n.children; }
+export function v_lz_render(n) { return n.render; }
+export function v_lz_key(n) { return n.key; }
+export function v_lz_arg1(n) { return n.arg1; }
+export function v_lz_arg2(n) { return n.arg2; }
+export function v_lz_arg3(n) { return n.arg3; }
+export function v_lz_arity(n) { return n.arity; }
+export function v_ch_spec(n) { return n.spec; }
+export function v_hl_spec(n) { return n.spec; }
+export function v_slot_name(n) { return n.name; }
+export function v_ka_child(n) { return n.child; }
+export function v_ka_key(n) { return n.key; }
+export function v_ka_policy(n) { return n.policy; }
+export function v_ck_token(spec) { const t = spec.kind.token; return t === undefined ? 0 : t; }
+export function v_ck_feature_id(spec) { return spec.kind.feature_id; }
+export function v_ck_payload(spec) { const k = spec.kind; return k.component !== undefined ? k.component : k.handle; }
+export function v_ev_static_msg(h) { return h.message; }
+export function v_ev_dyn_fn(h) { return h.handler; }
+export function v_ev_bound_owner(h) { return h.owner_instance_id; }
+export function v_ev_bound_depth(h) { return h.owner_depth; }
+export function v_ev_bound_dispatch(h) { return h.dispatch_erased; }
+export function v_mh_owner(h) { return h.owner_instance_id; }
+export function v_mh_depth(h) { return h.owner_depth; }

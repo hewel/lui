@@ -49,8 +49,16 @@ fn ffi_first_child_or_end(node: DomNode, end: DomNode) -> DomNode
 @external(javascript, "../../lui_dom_ffi.mjs", "next_sibling_or_end")
 fn ffi_next_sibling_or_end(node: DomNode, end: DomNode) -> DomNode
 
-@external(javascript, "../../lui_dom_ffi.mjs", "get_attr")
-fn ffi_get_attr(node: DomNode, name: String) -> Option(String)
+@external(javascript, "../../lui_dom_ffi.mjs", "host_is_svg_element")
+fn ffi_is_svg_element(node: DomNode) -> Bool
+
+@external(javascript, "../../lui_dom_ffi.mjs", "host_matches_element")
+fn ffi_matches_element(
+  existing: DomNode,
+  el_ns: Namespace,
+  tag: String,
+  expected_id: Option(String),
+) -> Bool
 
 /// Build a browser DOM adoption adapter sharing a single hydrating `HostState`,
 /// unboxed sibling stepping, write-free fast-path decline, and dirty-control capture.
@@ -59,24 +67,11 @@ pub fn browser(container: DomNode) -> AdoptionAdapter(DomNode) {
   ffi_set_host_hydrating(state)
   let host = browser_host.build_host(state, None)
   let live_ops = browser_host.build_browser_ops(state)
-  let is_svg = fn(node: DomNode) -> Bool {
-    path_ns.same_namespace(browser_host.node_namespace(node), Svg)
-  }
   AdoptionAdapter(
     host: host,
     live_ops: Some(live_ops),
-    is_svg_element: is_svg,
-    matches_element: fn(existing, el_ns, tag, expected_id) {
-      element_matches(
-        host,
-        is_svg,
-        ffi_get_attr,
-        existing,
-        el_ns,
-        tag,
-        expected_id,
-      )
-    },
+    is_svg_element: ffi_is_svg_element,
+    matches_element: ffi_matches_element,
     capture_dirty_control: fn(node, tag) {
       ffi_capture_dirty_control(state, node, tag)
     },
