@@ -1550,3 +1550,355 @@ pub fn blocked_url_prop_clears_previous_and_data_eui_nonchars_and_throwing_lazy_
       should.fail()
   }
 }
+
+// 10. v3 fast-path regressions (validators, hydration adoption, ElementKey, bulk teardown)
+
+pub fn v3_validator_ascii_and_non_ascii_edge_cases_test() {
+  // Tag names: HTML PCEN Unicode vs SVG ASCII-only + supplementary noncharacters.
+  attribute.valid_tag_name(attribute.Html, "div") |> should.be_true
+  attribute.valid_tag_name(attribute.Html, "x-café") |> should.be_true
+  attribute.valid_tag_name(attribute.Html, "x-a\u{200c}b") |> should.be_true
+  attribute.valid_tag_name(attribute.Html, "x-\u{10000}") |> should.be_true
+  attribute.valid_tag_name(attribute.Html, "édiv") |> should.be_false
+  attribute.valid_tag_name(attribute.Html, "x-\u{fdd0}") |> should.be_false
+  attribute.valid_tag_name(attribute.Html, "x-\u{fffe}") |> should.be_false
+  attribute.valid_tag_name(attribute.Html, "x-\u{1ffff}") |> should.be_false
+  attribute.valid_tag_name(attribute.Svg, "linearGradient") |> should.be_true
+  attribute.valid_tag_name(attribute.Svg, "fe-blend") |> should.be_true
+  attribute.valid_tag_name(attribute.Svg, "x-café") |> should.be_false
+
+  // Attribute names: HTML multi-colon vs SVG single-colon & segment starts + non-ASCII.
+  attribute.valid_attribute_name(attribute.Html, "a:b:c") |> should.be_true
+  attribute.valid_attribute_name(attribute.Html, ":a") |> should.be_false
+  attribute.valid_attribute_name(attribute.Html, "a:") |> should.be_false
+  attribute.valid_attribute_name(attribute.Html, "a::b") |> should.be_false
+  attribute.valid_attribute_name(attribute.Html, "data-café") |> should.be_true
+  attribute.valid_attribute_name(attribute.Html, "DaTa-EuI") |> should.be_false
+  attribute.valid_attribute_name(attribute.Html, "x\u{0085}y")
+  |> should.be_false
+  attribute.valid_attribute_name(attribute.Html, "x\u{2028}y")
+  |> should.be_false
+  attribute.valid_attribute_name(attribute.Html, "x\u{2fffe}")
+  |> should.be_false
+  attribute.valid_attribute_name(attribute.Svg, "xlink:href") |> should.be_true
+  attribute.valid_attribute_name(attribute.Svg, "_a:_b") |> should.be_true
+  attribute.valid_attribute_name(attribute.Svg, "aé") |> should.be_true
+  attribute.valid_attribute_name(attribute.Svg, "éa") |> should.be_false
+  attribute.valid_attribute_name(attribute.Svg, "a:b:c") |> should.be_false
+  attribute.valid_attribute_name(attribute.Svg, "a:1b") |> should.be_false
+
+  // Data attributes: grapheme-exact length > 5 after `data-` (combining mark collapses with `-`).
+  attribute.valid_data_attribute("data-x") |> should.be_true
+  attribute.valid_data_attribute("DATA-X") |> should.be_true
+  attribute.valid_data_attribute("data-é") |> should.be_true
+  attribute.valid_data_attribute("data-😀") |> should.be_true
+  attribute.valid_data_attribute("data-") |> should.be_false
+  attribute.valid_data_attribute("data-\u{0301}") |> should.be_false
+  attribute.valid_data_attribute("DATA-EUI") |> should.be_false
+
+  // Style names: standard, vendor-prefixed, and custom `--*` grapheme boundaries.
+  attribute.valid_style_name("color") |> should.be_true
+  attribute.valid_style_name("-webkit-transform") |> should.be_true
+  attribute.valid_style_name("-") |> should.be_false
+  attribute.valid_style_name("-1a") |> should.be_false
+  attribute.valid_style_name("--") |> should.be_false
+  attribute.valid_style_name("--\u{0301}") |> should.be_false
+  attribute.valid_style_name("--é") |> should.be_true
+  attribute.valid_style_name("--bad;x") |> should.be_false
+  attribute.valid_style_name("--\u{2028}") |> should.be_false
+
+  // URL attributes: ASCII case folding only (never Unicode Kelvin folding) + SVG-only attrs.
+  attribute.url_attribute(attribute.Html, "HREF") |> should.be_true
+  attribute.url_attribute(attribute.Html, "FoRmAcTiOn") |> should.be_true
+  attribute.url_attribute(attribute.Html, "XLINK:HREF") |> should.be_true
+  attribute.url_attribute(attribute.Html, "xlin\u{212a}:href")
+  |> should.be_false
+  attribute.url_attribute(attribute.Html, "to") |> should.be_false
+  attribute.url_attribute(attribute.Html, "from") |> should.be_false
+  attribute.url_attribute(attribute.Html, "by") |> should.be_false
+  attribute.url_attribute(attribute.Html, "values") |> should.be_false
+  attribute.url_attribute(attribute.Svg, "TO") |> should.be_true
+  attribute.url_attribute(attribute.Svg, "FrOm") |> should.be_true
+  attribute.url_attribute(attribute.Svg, "bY") |> should.be_true
+  attribute.url_attribute(attribute.Svg, "VaLuEs") |> should.be_true
+}
+
+pub fn v3_hydration_fast_and_fallback_attr_style_adoption_test() {
+  // 1. Zero-stale-attr fast path preserves node identity & exact attrs/class.
+  let clean_app =
+    static_view("CleanAdopt", fn(_) {
+      html.div([html.text("ok")])
+      |> html.id("clean")
+      |> html.class("box primary")
+      |> html.attr("data-a", "1")
+      |> html.attr("data-b", "2")
+    })
+  let clean_ssr = server.render_to_html(clean_app, Nil)
+  let c1 = install_document("", "", "", clean_ssr.html)
+  let clean_before = by_id("clean")
+  let r1 = hydrate.hydrate(clean_app, Nil, c1, clean_ssr.state_json)
+  same_node(clean_before, by_id("clean")) |> should.be_true
+  attr(clean_before, "class") |> should.equal("box primary")
+  attr(clean_before, "data-a") |> should.equal("1")
+  attr(clean_before, "data-b") |> should.equal("2")
+  lui.dispose(r1)
+
+  // 2. Extra stale attrs (before/after kept attrs, >8 attrs hitting lazy Set path),
+  //    stale class removal, and changed values on the single-pass adoption fast path.
+  let many_attrs_app =
+    static_view("ManyAttrsAdopt", fn(server_side) {
+      let base =
+        html.div([html.text("many")])
+        |> html.id("many")
+        |> html.attr("data-k1", "1")
+        |> html.attr("data-k2", "2")
+        |> html.attr("data-k3", "3")
+        |> html.attr("data-k4", "4")
+        |> html.attr("data-k5", "5")
+        |> html.attr("data-k6", "6")
+        |> html.attr("data-k7", "7")
+        |> html.attr("data-k8", case server_side {
+          True -> "old"
+          False -> "new"
+        })
+        |> html.attr("data-k9", "9")
+      case server_side {
+        True ->
+          base
+          |> html.class("stale-cls")
+          |> html.attr("data-stale-first", "drop")
+          |> html.attr("data-stale-last", "drop")
+        False -> base
+      }
+    })
+  let many_ssr = server.render_to_html(many_attrs_app, True)
+  let c2 = install_document("", "", "", many_ssr.html)
+  let many_before = by_id("many")
+  has_attr(many_before, "data-stale-first") |> should.be_true
+  has_attr(many_before, "class") |> should.be_true
+  let r2 = hydrate.hydrate(many_attrs_app, False, c2, many_ssr.state_json)
+  same_node(many_before, by_id("many")) |> should.be_true
+  has_attr(many_before, "data-stale-first") |> should.be_false
+  has_attr(many_before, "data-stale-last") |> should.be_false
+  has_attr(many_before, "class") |> should.be_false
+  attr(many_before, "data-k1") |> should.equal("1")
+  attr(many_before, "data-k8") |> should.equal("new")
+  attr(many_before, "data-k9") |> should.equal("9")
+  lui.dispose(r2)
+
+  // 3. Decline-and-fallback path (Property + RefKey + blocked URL + stale inline style):
+  //    leaves SSR DOM intact for canonical reconcile + apply.
+  let fallback_app =
+    static_view("FallbackAdopt", fn(server_side) {
+      let base =
+        html.a([html.text("link")])
+        |> html.id("fb")
+        |> html.ref_("anchor-ref")
+        |> html.attr("data-kept", "yes")
+      case server_side {
+        True ->
+          base
+          |> html.attr("href", "/safe")
+          |> html.attr("data-stale", "gone")
+          |> html.style("color", "red")
+          |> html.style("margin", "1px 2px")
+        False ->
+          base
+          |> html.attr("href", "javascript:alert(1)")
+          |> html.prop("tabIndex", view.IntProp(0))
+          |> html.style("color", "blue")
+      }
+    })
+  let fb_ssr = server.render_to_html(fallback_app, True)
+  let c3 = install_document("", "", "", fb_ssr.html)
+  let fb_before = by_id("fb")
+  let r3 = hydrate.hydrate(fallback_app, False, c3, fb_ssr.state_json)
+  same_node(fb_before, by_id("fb")) |> should.be_true
+  has_attr(fb_before, "data-stale") |> should.be_false
+  has_attr(fb_before, "href") |> should.be_false
+  attr(fb_before, "data-kept") |> should.equal("yes")
+  attr(fb_before, "style") |> should.equal("color:blue")
+  lui.dispose(r3)
+
+  // 4. Labelled ElementKey: Keyed("") must never match NoKey in sibling reconciliation
+  //    (both 1->1 fast path and multi-child streaming prefix path).
+  let key_app =
+    component.simple(
+      name: "KeyDistinction",
+      init: fn() { step.stay(#(False, False)) },
+      update: fn(_, state) { step.set(state) },
+      view: fn(_, state) {
+        let #(keyed, multi) = state
+        let el = html.span([html.text("v")]) |> html.id("kspan")
+        let item = case keyed {
+          False -> el
+          True -> html.key(el, "")
+        }
+        html.div(case multi {
+          False -> [item]
+          True -> [item, html.span([html.text("sib")])]
+        })
+      },
+    )
+  let c4 = install_document("", "", "", "")
+  let r4 = lui.mount(key_app, Nil, c4)
+  let unkeyed_dom = by_id("kspan")
+  send(r4, #(True, False))
+  let empty_key_dom = by_id("kspan")
+  same_node(unkeyed_dom, empty_key_dom) |> should.be_false
+  send(r4, #(False, False))
+  same_node(empty_key_dom, by_id("kspan")) |> should.be_false
+  // Multi-child streaming prefix path (`stream_prefix_in_place` -> `element_keys_equal`).
+  send(r4, #(False, True))
+  let multi_unkeyed = by_id("kspan")
+  send(r4, #(True, True))
+  let multi_empty_key = by_id("kspan")
+  same_node(multi_unkeyed, multi_empty_key) |> should.be_false
+  send(r4, #(False, True))
+  same_node(multi_empty_key, by_id("kspan")) |> should.be_false
+  lui.dispose(r4)
+}
+
+type BulkMsg {
+  BulkClick(String)
+  BulkScroll(String)
+  UpdateHandlers
+  ClearAll
+  RestoreAll
+}
+
+pub fn v3_bulk_teardown_with_nested_components_direct_listeners_and_keep_alive_test() {
+  let disposed = ffi.vec_new()
+  let events_log = ffi.vec_new()
+
+  let row_child =
+    component.new(
+      name: "TearRowChild",
+      init: fn(label: String) {
+        step.stay(label)
+        |> step.run(
+          command.task_cancellable("row-task:" <> label, fn(_, _) {
+            fn() { ffi.vec_push(disposed, "task:" <> label) }
+          }),
+        )
+      },
+      update: fn(state, _msg: Nil, _) { step.stay(state) },
+      view: fn(_, label, _) { html.span([html.text(label)]) },
+    )
+    |> component.with_subscriptions(fn(label, _) {
+      subscription.make("row-sub:" <> label, "", fn(_) {
+        fn() { ffi.vec_push(disposed, "sub:" <> label) }
+      })
+    })
+
+  let ka_child =
+    component.new(
+      name: "TearKeepAliveChild",
+      init: fn(_: Nil) {
+        step.stay(0)
+        |> step.run(
+          command.task_cancellable("ka-task", fn(_, _) {
+            fn() { ffi.vec_push(disposed, "ka-disposed") }
+          }),
+        )
+      },
+      update: fn(count, _msg: Nil, _) { step.set(count + 1) },
+      view: fn(_, count, _) {
+        html.button([html.text("ka:" <> int.to_string(count))])
+        |> html.id("ka-btn")
+        |> html.on_click(Nil)
+      },
+    )
+
+  let app =
+    component.simple(
+      name: "BulkTeardownApp",
+      init: fn() { step.stay(#(True, "v1")) },
+      update: fn(state, msg) {
+        let #(shown, tag) = state
+        case msg {
+          BulkClick(val) -> {
+            ffi.vec_push(events_log, "click:" <> val)
+            step.stay(state)
+          }
+          BulkScroll(val) -> {
+            ffi.vec_push(events_log, "scroll:" <> val)
+            step.stay(state)
+          }
+          UpdateHandlers -> step.set(#(shown, "v2"))
+          ClearAll -> step.set(#(False, tag))
+          RestoreAll -> step.set(#(True, tag))
+        }
+      },
+      view: fn(_, state) {
+        let #(shown, tag) = state
+        html.div(case shown {
+          False -> []
+          True -> [
+            html.div([
+              component.child_plain(row_child, "r1", "row-1"),
+              html.button([html.text("act")])
+                |> html.id("row-btn")
+                |> html.on_click(BulkClick(tag))
+                |> html.on_scroll(fn(_) { Some(BulkScroll(tag)) }),
+            ])
+              |> html.key("row-1"),
+            html.div([component.child_plain(row_child, "r2", "row-2")])
+              |> html.key("row-2"),
+            view.keep_alive(
+              "ka-slot",
+              component.child_plain(ka_child, "ka", Nil),
+            ),
+          ]
+        })
+        |> html.id("list-host")
+      },
+    )
+
+  let container = install_document("", "", "", "")
+  let root = lui.mount(app, Nil, container)
+  let row_btn = by_id("row-btn")
+  let ka_btn = by_id("ka-btn")
+
+  // Live BrowserEvents: click + scroll work, then updating handler closures with
+  // identical event names (`names_changed == False`) dispatches the updated message.
+  listener_count(row_btn, "scroll") |> should.equal(1)
+  let _ = click(row_btn)
+  scroll(row_btn)
+  lui.flush_sync(root)
+  send(root, UpdateHandlers)
+  let _ = click(row_btn)
+  scroll(row_btn)
+  lui.flush_sync(root)
+  ffi.vec_to_list(events_log)
+  |> should.equal(["click:v1", "scroll:v1", "click:v2", "scroll:v2"])
+
+  // Increment KeepAlive child before bulk clear.
+  let _ = click(ka_btn)
+  lui.flush_sync(root)
+  browser_host.text_content(ka_btn) |> should.equal("ka:1")
+
+  // Bulk clear list -> []: non-keep-alive nested children dispose tasks & subs,
+  // direct scroll listener is detached, and KeepAlive child is parked (not disposed).
+  send(root, ClearAll)
+  browser_host.get_element_by_id("row-btn") |> should.be_none
+  listener_count(row_btn, "scroll") |> should.equal(0)
+  scroll(row_btn)
+  lui.flush_sync(root)
+  ffi.vec_to_list(events_log)
+  |> should.equal(["click:v1", "scroll:v1", "click:v2", "scroll:v2"])
+  ffi.vec_to_list(disposed)
+  |> list.sort(by: string.compare)
+  |> should.equal(["sub:row-1", "sub:row-2", "task:row-1", "task:row-2"])
+
+  // Restore list: KeepAlive child preserves its DOM node & state (`ka:1`).
+  send(root, RestoreAll)
+  same_node(ka_btn, by_id("ka-btn")) |> should.be_true
+  browser_host.text_content(by_id("ka-btn")) |> should.equal("ka:1")
+
+  // Final root disposal cleans up parked/active KeepAlive child too.
+  lui.dispose(root)
+  ffi.vec_to_list(disposed)
+  |> list.contains("ka-disposed")
+  |> should.be_true
+}

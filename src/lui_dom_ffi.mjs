@@ -92,17 +92,31 @@ import {
   Namespace$Html,
   Namespace$Svg,
   Namespace$isSvg,
-  valid_tag_name,
-  valid_attribute_name,
-  valid_style_name,
-  valid_data_attribute,
-  url_attribute,
 } from "./lui/internal/attribute.mjs";
-import { is_blocked_url } from "./lui_ffi.mjs";
+import {
+  ElementCreation$Created,
+  ElementCreation$InvalidTag,
+  live_event_names,
+  live_event_options,
+  dispatch_live_event,
+} from "./lui/internal/kernel.mjs";
+import {
+  valid_tag_name_js,
+  valid_attribute_name_js,
+  valid_style_name_js,
+  valid_data_attribute_js,
+  url_attribute_js,
+  is_blocked_url,
+} from "./lui_ffi.mjs";
 
+const HTML_NS = "http://www.w3.org/1999/xhtml";
 const SVG_NS = "http://www.w3.org/2000/svg";
 const XLINK_NS = "http://www.w3.org/1999/xlink";
 const MODAL_SENTINEL = /*#__PURE__*/ Symbol("lui.modal");
+
+const EV_MODE_MAP = 0;
+const EV_MODE_RECORD = 1;
+const EV_MODE_LIVE = 2;
 
 const CONTROLLED_PROPS = /*#__PURE__*/ new Set([
   "value",
@@ -417,21 +431,33 @@ export function extract_event_payload(evType, ev, currentNode) {
 }
 
 // =============================================================================
-// Direct Minimal DOM Operations (Validated via lui/internal/attribute)
+// Direct Minimal DOM Operations
 // =============================================================================
 
+function createDomElement(isSvg, tag) {
+  return isSvg
+    ? document.createElementNS(SVG_NS, tag)
+    : document.createElement(tag);
+}
+
 export function create_element(tag) {
-  if (!valid_tag_name(Namespace$Html(), tag)) {
+  if (!valid_tag_name_js(false, tag)) {
     throw new Error("Invalid HTML tag name: " + tag);
   }
-  return document.createElement(tag);
+  return createDomElement(false, tag);
 }
 
 export function create_svg_element(tag) {
-  if (!valid_tag_name(Namespace$Svg(), tag)) {
+  if (!valid_tag_name_js(true, tag)) {
     throw new Error("Invalid SVG tag name: " + tag);
   }
-  return document.createElementNS(SVG_NS, tag);
+  return createDomElement(true, tag);
+}
+
+export function host_create_checked(ns, tag) {
+  const isSvg = Namespace$isSvg(ns);
+  if (!valid_tag_name_js(isSvg, tag)) return ElementCreation$InvalidTag();
+  return ElementCreation$Created(createDomElement(isSvg, tag));
 }
 
 export function create_text(text) {
@@ -487,14 +513,15 @@ export function get_attr(node, name) {
 }
 
 export function set_attr(node, name, value) {
-  if (name === "class") {
-    return set_class(node, value);
-  }
-  const ns = node_namespace(node);
-  if (!valid_attribute_name(ns, name)) {
-    return undefined;
-  }
-  if (url_attribute(ns, name) && is_blocked_url(value)) {
+  return host_write_runtime_attr(node, name, value, true);
+}
+
+export function host_write_runtime_attr(node, name, value, hadOld) {
+  if (name === "class") return set_class(node, value);
+  const isSvg = node?.namespaceURI === SVG_NS;
+  if (!valid_attribute_name_js(isSvg, name)) return undefined;
+  if (url_attribute_js(isSvg, name) && is_blocked_url(value)) {
+    if (!hadOld) return undefined;
     if (
       name.toLowerCase() === "xlink:href" &&
       typeof node.removeAttributeNS === "function"
@@ -518,8 +545,7 @@ export function remove_attr(node, name) {
   if (name === "class") {
     return set_class(node, "");
   }
-  const ns = node_namespace(node);
-  if (!valid_attribute_name(ns, name)) {
+  if (!valid_attribute_name_js(node?.namespaceURI === SVG_NS, name)) {
     return undefined;
   }
   if (
@@ -533,7 +559,7 @@ export function remove_attr(node, name) {
 }
 
 export function set_style(node, name, value) {
-  if (!valid_style_name(name) || !node.style) {
+  if (!valid_style_name_js(name) || !node.style) {
     return undefined;
   }
   if (
@@ -550,7 +576,7 @@ export function set_style(node, name, value) {
 }
 
 export function remove_style(node, name) {
-  if (!valid_style_name(name) || !node.style) {
+  if (!valid_style_name_js(name) || !node.style) {
     return undefined;
   }
   if (
@@ -570,7 +596,7 @@ export function set_prop(node, name, propValue) {
   const raw = unwrapPropValue(propValue);
   if (
     typeof raw === "string" &&
-    url_attribute(node_namespace(node), name) &&
+    url_attribute_js(node.namespaceURI === SVG_NS, name) &&
     is_blocked_url(raw)
   ) {
     clearBlockedUrlProp(node, name);
@@ -718,9 +744,7 @@ export function remove_node(parent, node) {
       // Ignore already closed
     }
   }
-  clearDirectListenersOnNode(null, node);
-  node.__lui_ev = null;
-  node.__lui_ev_owner = null;
+  host_clear_events(null, node);
   if (parent && node.parentNode === parent) {
     parent.removeChild(node);
   } else if (node.parentNode) {
@@ -747,6 +771,14 @@ export function next_sibling(node) {
     return Option$Some(node.nextSibling);
   }
   return Option$None();
+}
+
+export function first_child_or_end(node, end) {
+  return node.firstChild ?? end;
+}
+
+export function next_sibling_or_end(node, end) {
+  return node.nextSibling ?? end;
 }
 
 export function parent_node(node) {
@@ -1084,8 +1116,8 @@ export function host_reconcile_adopted_attrs(
       if (name === "class") {
         if (val !== "") desiredAttrs.add("class");
       } else if (
-        valid_attribute_name(ns, name) &&
-        !(url_attribute(ns, name) && is_blocked_url(val))
+        valid_attribute_name_js(isSvg, name) &&
+        !(url_attribute_js(isSvg, name) && is_blocked_url(val))
       ) {
         desiredAttrs.add(isSvg ? name : name.toLowerCase());
       }
@@ -1110,7 +1142,7 @@ export function host_reconcile_adopted_attrs(
   while (List$isNonEmpty(curStyle)) {
     const pair = List$NonEmpty$first(curStyle);
     const sName = pair[0];
-    if (valid_style_name(sName)) {
+    if (valid_style_name_js(sName)) {
       desiredStyles.add(sName.startsWith("--") ? sName : sName.toLowerCase());
     }
     curStyle = List$NonEmpty$rest(curStyle);
@@ -1176,6 +1208,198 @@ export function host_reconcile_adopted_attrs(
   }
 
   return undefined;
+}
+
+const ADOPTION_SMALL_LIMIT = 8;
+const NON_ASCII = /[^\x00-\x7f]/;
+const SPECIAL_ADOPTED_ATTR = /^(?:class|style|xlink:href)$/i;
+const SIMPLE_STYLE_TOKEN = /^(?:-?[_a-zA-Z][-_a-zA-Z0-9]*|-?\d+(?:\.\d+)?(?:[a-zA-Z]+|%)?)$/;
+// Only independent longhands with a simple specified-value representation.
+const SIMPLE_LONGHAND = /^(?:color|background-color|display|visibility|opacity|font-size|line-height|(?:(?:min|max)-)?(?:width|height)|(?:margin|padding)-(?:top|right|bottom|left))$/;
+const SIMPLE_LONGHAND_VALUE = /^(?:auto|none|normal|hidden|visible|block|inline|inline-block|flex|grid|black|white|red|green|blue|-?(?:0|[1-9]\d{0,4})(?:\.\d{0,3}[1-9])?(?:px|em|rem|%))$/;
+const SIMPLE_OPACITY = /^(?:0(?:\.\d{0,3}[1-9])?|1)$/;
+
+function adoptedAttrKey(name, isSvg) {
+  // The preflight excludes HTML names where Unicode folding could differ
+  // from the browser's ASCII folding.
+  return isSvg ? name : name.toLowerCase();
+}
+
+function hasAdoptedAttr(attrs, end, key, isSvg) {
+  for (let cur = attrs; cur !== end && List$isNonEmpty(cur); cur = List$NonEmpty$rest(cur)) {
+    const name = Attr$Attribute$name(List$NonEmpty$first(cur));
+    if (adoptedAttrKey(name, isSvg) === key) return true;
+  }
+  return false;
+}
+
+function hasAdoptedStyle(styles, end, name) {
+  for (let cur = styles; cur !== end && List$isNonEmpty(cur); cur = List$NonEmpty$rest(cur)) {
+    if (List$NonEmpty$first(cur)[0] === name) return true;
+  }
+  return false;
+}
+
+function wantsAdoptedAttr(name, isSvg, className, hasStyles, attrs, attrNames) {
+  if (name === "class") return className !== "";
+  if (name === "style") return hasStyles;
+  return attrNames === null
+    ? hasAdoptedAttr(attrs, null, name, isSvg)
+    : attrNames.has(name);
+}
+
+function isSimpleAdoptedStyle(style, name, value) {
+  if (!valid_style_name_js(name) || !SIMPLE_STYLE_TOKEN.test(value)) return false;
+  if (name.startsWith("--")) return true;
+  if (!SIMPLE_LONGHAND.test(name)) return false;
+  if (style.getPropertyValue(name) === value) return true;
+  const simpleValue = name === "opacity"
+    ? SIMPLE_OPACITY.test(value)
+    : !value.startsWith("-0") && SIMPLE_LONGHAND_VALUE.test(value);
+  return simpleValue && globalThis.CSS?.supports(name, value) === true;
+}
+
+export function host_try_apply_adopted(node, ns, className, attrs, styles) {
+  const isSvg = Namespace$isSvg(ns);
+  if (
+    !node ||
+    node.nodeType !== 1 ||
+    node.namespaceURI !== (isSvg ? SVG_NS : HTML_NS) ||
+    (!isSvg && node.tagName.includes("-"))
+  ) {
+    return false;
+  }
+
+  // Preflight both requested and existing declarations. Nothing below the
+  // preflight may decline: the fallback must see the untouched SSR DOM.
+  let attrNames = null;
+  let attrCount = 0;
+  for (let cur = attrs; List$isNonEmpty(cur); cur = List$NonEmpty$rest(cur)) {
+    const attr = List$NonEmpty$first(cur);
+    if (!Attr$isAttribute(attr)) return false;
+    const name = Attr$Attribute$name(attr);
+    const key = adoptedAttrKey(name, isSvg);
+    if (
+      SPECIAL_ADOPTED_ATTR.test(name) ||
+      (key !== name && NON_ASCII.test(name)) ||
+      !valid_attribute_name_js(isSvg, name) ||
+      (url_attribute_js(isSvg, name) && is_blocked_url(Attr$Attribute$value(attr)))
+    ) {
+      return false;
+    }
+    if (attrCount === ADOPTION_SMALL_LIMIT) {
+      attrNames = new Set();
+      for (let seen = attrs; seen !== cur; seen = List$NonEmpty$rest(seen)) {
+        attrNames.add(adoptedAttrKey(Attr$Attribute$name(List$NonEmpty$first(seen)), isSvg));
+      }
+    }
+    if (attrNames === null) {
+      if (hasAdoptedAttr(attrs, cur, key, isSvg)) return false;
+    } else {
+      if (attrNames.has(key)) return false;
+      attrNames.add(key);
+    }
+    attrCount++;
+  }
+
+  const hasStyles = List$isNonEmpty(styles);
+  const domAttrs = node.attributes;
+  let firstStaleAttr = domAttrs.length;
+  let hasInlineStyle = false;
+  for (let i = 0; i < domAttrs.length; i++) {
+    const attr = domAttrs[i];
+    const name = attr.name;
+    // Leave qualified-name collisions and namespace-aware removal (xlink,
+    // xmlns, etc.) to the canonical path.
+    if (attr.namespaceURI != null || adoptedAttrKey(name, isSvg) !== name) return false;
+    if (name === "style") hasInlineStyle = true;
+    if (i < firstStaleAttr && !wantsAdoptedAttr(name, isSvg, className, hasStyles, attrs, attrNames)) {
+      firstStaleAttr = i;
+    }
+  }
+
+  let style;
+  let styleNames = null;
+  let firstStaleStyle = 0;
+  if (hasStyles || hasInlineStyle) {
+    style = node.style;
+    if (
+      !style ||
+      typeof style.length !== "number" ||
+      typeof style.getPropertyPriority !== "function" ||
+      (hasInlineStyle && style.length === 0 && node.getAttribute("style") !== "")
+    ) {
+      return false;
+    }
+    let styleCount = 0;
+    for (let cur = styles; List$isNonEmpty(cur); cur = List$NonEmpty$rest(cur)) {
+      const [name, value] = List$NonEmpty$first(cur);
+      if (!isSimpleAdoptedStyle(style, name, value)) return false;
+      if (styleCount === ADOPTION_SMALL_LIMIT) {
+        styleNames = new Set();
+        for (let seen = styles; seen !== cur; seen = List$NonEmpty$rest(seen)) {
+          styleNames.add(List$NonEmpty$first(seen)[0]);
+        }
+      }
+      if (styleNames === null) {
+        if (hasAdoptedStyle(styles, cur, name)) return false;
+      } else {
+        if (styleNames.has(name)) return false;
+        styleNames.add(name);
+      }
+      styleCount++;
+    }
+    firstStaleStyle = style.length;
+    for (let i = 0; i < style.length; i++) {
+      const name = style[i];
+      if (style.getPropertyPriority(name) !== "") return false;
+      if (
+        i < firstStaleStyle &&
+        !(styleNames === null ? hasAdoptedStyle(styles, null, name) : styleNames.has(name))
+      ) {
+        firstStaleStyle = i;
+      }
+    }
+  }
+
+  // Remove in the canonical order. NamedNodeMap is live and shifts after
+  // removal; a host returning a snapshot instead just advances the index.
+  for (let i = firstStaleAttr; i < domAttrs.length;) {
+    const name = domAttrs[i].name;
+    if (!wantsAdoptedAttr(name, isSvg, className, hasStyles, attrs, attrNames)) {
+      const before = domAttrs.length;
+      node.removeAttribute(name);
+      if (domAttrs.length < before) continue;
+    }
+    i++;
+  }
+  if (hasStyles) {
+    for (let i = firstStaleStyle; i < style.length;) {
+      const name = style[i];
+      if (!(styleNames === null ? hasAdoptedStyle(styles, null, name) : styleNames.has(name))) {
+        const before = style.length;
+        style.removeProperty(name);
+        if (style.length < before) continue;
+      }
+      i++;
+    }
+  }
+  if (className !== "" && node.getAttribute("class") !== className) {
+    set_class(node, className);
+  }
+  for (let cur = attrs; List$isNonEmpty(cur); cur = List$NonEmpty$rest(cur)) {
+    const attr = List$NonEmpty$first(cur);
+    const name = Attr$Attribute$name(attr);
+    const value = Attr$Attribute$value(attr);
+    if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+  }
+  if (hasStyles) {
+    for (let cur = styles; List$isNonEmpty(cur); cur = List$NonEmpty$rest(cur)) {
+      const [name, value] = List$NonEmpty$first(cur);
+      if (style.getPropertyValue(name) !== value) style.setProperty(name, value);
+    }
+  }
+  return true;
 }
 
 // =============================================================================
@@ -1449,34 +1673,24 @@ function invokeNodeHandler(state, node, evType, domEvent) {
   const evStore = node.__lui_ev;
   if (!evStore) return false;
 
-  // Fast path A: Genuine Gleam HostEventRecord (from host.set_event_record)
-  if (node.__lui_ev_is_record === true) {
-    const optionsFor = HostEventRecord$HostEventRecord$options_for(evStore);
-    const optOpts = optionsFor(evType);
-    if (Option$isNone(optOpts)) {
-      return false;
-    }
-    const opts = Option$Some$0(optOpts);
-    if (
-      PreventDefault$isPreventAlways(
-        EventOptions$EventOptions$prevent_default(opts),
-      )
-    ) {
-      domEvent.preventDefault();
-    }
-    applyDragDropOptions(evType, domEvent, opts);
-
-    const payload = extract_event_payload(evType, domEvent, node);
-    const dispatch = HostEventRecord$HostEventRecord$dispatch(evStore);
-    const res = dispatch(evType, payload);
-    return applyDispatchOutcome(node, evType, domEvent, res);
+  const mode = node.__lui_ev_mode;
+  let opts;
+  let dispatch;
+  if (mode === EV_MODE_MAP) {
+    const entry = evStore[evType];
+    if (!entry) return false;
+    opts = entry.options;
+    dispatch = entry.handler;
+  } else if (mode === EV_MODE_RECORD || mode === EV_MODE_LIVE) {
+    const options = mode === EV_MODE_LIVE
+      ? live_event_options(evStore, evType)
+      : HostEventRecord$HostEventRecord$options_for(evStore)(evType);
+    if (!Option$isSome(options)) return false;
+    opts = Option$Some$0(options);
+  } else {
+    return false;
   }
 
-  // Path B: Map-based per-event entries (from host.set_event)
-  const entry = evStore[evType];
-  if (!entry) return false;
-
-  const opts = entry.options;
   if (
     opts &&
     PreventDefault$isPreventAlways(
@@ -1488,8 +1702,12 @@ function invokeNodeHandler(state, node, evType, domEvent) {
   applyDragDropOptions(evType, domEvent, opts);
 
   const payload = extract_event_payload(evType, domEvent, node);
-  const res = entry.handler(payload);
-  return applyDispatchOutcome(node, evType, domEvent, res);
+  const result = mode === EV_MODE_LIVE
+    ? dispatch_live_event(evStore, evType, payload)
+    : mode === EV_MODE_RECORD
+      ? HostEventRecord$HostEventRecord$dispatch(evStore)(evType, payload)
+      : dispatch(payload);
+  return applyDispatchOutcome(node, evType, domEvent, result);
 }
 
 function dispatchDelegatedEvent(state, evType, domEvent) {
@@ -1592,6 +1810,7 @@ function attachDirectListener(state, node, evType) {
     invokeNodeHandler(state, node, evType, domEvent);
   };
   map.set(evType, listener);
+  // Native options are fixed; dispatch reads the current Gleam options.
   node.addEventListener(evType, listener, false);
   if (state) {
     state.directNodes.add(node);
@@ -1787,7 +2006,7 @@ function applyDocumentHeadImpl(head, adoptExistingSsrClasses) {
     const nextHtmlData = new Map();
     for (let i = 0; i < rawHtmlData.length; i++) {
       const [k, v] = rawHtmlData[i];
-      if (!valid_data_attribute(k)) continue;
+      if (!valid_data_attribute_js(k)) continue;
       nextHtmlData.set(k.toLowerCase(), v);
     }
     for (const [k, prev] of managedHtmlData.entries()) {
@@ -1831,7 +2050,7 @@ function applyDocumentHeadImpl(head, adoptExistingSsrClasses) {
     const nextBodyData = new Map();
     for (let i = 0; i < rawBodyData.length; i++) {
       const [k, v] = rawBodyData[i];
-      if (!valid_data_attribute(k)) continue;
+      if (!valid_data_attribute_js(k)) continue;
       nextBodyData.set(k.toLowerCase(), v);
     }
     for (const [k, prev] of managedBodyData.entries()) {
@@ -1887,7 +2106,6 @@ function applyDocumentHeadImpl(head, adoptExistingSsrClasses) {
 
   // Links
   const links = listToArray(ResolvedHead$ResolvedHead$links(head));
-  const htmlNs = Namespace$Html();
   for (let i = 0; i < links.length; i++) {
     const l = links[i];
     const lHref = LinkTag$LinkTag$href(l);
@@ -1912,8 +2130,8 @@ function applyDocumentHeadImpl(head, adoptExistingSsrClasses) {
       if (lowerK === "rel" || lowerK === "href" || lowerK === "data-eui") {
         continue;
       }
-      if (!valid_attribute_name(htmlNs, k)) continue;
-      if (url_attribute(htmlNs, k) && is_blocked_url(v)) continue;
+      if (!valid_attribute_name_js(false, k)) continue;
+      if (url_attribute_js(false, k) && is_blocked_url(v)) continue;
       nextAttrNames.add(lowerK);
       el.setAttribute(k, v);
     }
@@ -2010,7 +2228,7 @@ export function host_set_prop(state, node, name, propValue) {
   const raw = unwrapPropValue(propValue);
   if (
     typeof raw === "string" &&
-    url_attribute(node_namespace(node), name) &&
+    url_attribute_js(node.namespaceURI === SVG_NS, name) &&
     is_blocked_url(raw)
   ) {
     clearBlockedUrlProp(node, name);
@@ -2118,12 +2336,13 @@ export function host_set_event(state, node, evType, options, handler) {
   let evStore = node.__lui_ev;
   if (
     !evStore ||
-    node.__lui_ev_is_record === true ||
+    node.__lui_ev_mode !== EV_MODE_MAP ||
     node.__lui_ev_owner !== state
   ) {
+    clearDirectListenersOnNode(null, node);
     evStore = Object.create(null);
     node.__lui_ev = evStore;
-    node.__lui_ev_is_record = false;
+    node.__lui_ev_mode = EV_MODE_MAP;
     node.__lui_ev_owner = state;
   }
   evStore[evType] = { options, handler };
@@ -2138,7 +2357,7 @@ export function host_set_event(state, node, evType, options, handler) {
 export function host_remove_event(state, node, evType) {
   if (node.__lui_ev_owner === state) {
     const evStore = node.__lui_ev;
-    if (evStore && node.__lui_ev_is_record !== true) {
+    if (evStore && node.__lui_ev_mode === EV_MODE_MAP) {
       delete evStore[evType];
     }
   }
@@ -2152,7 +2371,7 @@ export function host_clear_events(state, node) {
   if (!node) return undefined;
   if (node.__lui_ev_owner === state || state === null) {
     node.__lui_ev = null;
-    node.__lui_ev_is_record = false;
+    node.__lui_ev_mode = EV_MODE_MAP;
     node.__lui_ev_owner = null;
   }
   clearDirectListenersOnNode(state, node);
@@ -2160,21 +2379,38 @@ export function host_clear_events(state, node) {
 }
 
 export function host_set_event_record(state, node, optRecord, _isFirst) {
-  if (Option$isNone(optRecord)) {
-    if (node.__lui_ev_owner === state) {
-      node.__lui_ev = null;
-      node.__lui_ev_is_record = false;
-      node.__lui_ev_owner = null;
-    }
-    clearDirectListenersOnNode(state, node);
-    return undefined;
-  }
+  if (Option$isNone(optRecord)) return host_clear_events(state, node);
   const rec = Option$Some$0(optRecord);
+  const prevOwner = node.__lui_ev_owner;
+  if (prevOwner && prevOwner !== state) clearDirectListenersOnNode(prevOwner, node);
   node.__lui_ev = rec;
-  node.__lui_ev_is_record = true;
+  node.__lui_ev_mode = EV_MODE_RECORD;
   node.__lui_ev_owner = state;
 
-  let cur = HostEventRecord$HostEventRecord$event_names(rec);
+  reconcileEventListeners(
+    state,
+    node,
+    HostEventRecord$HostEventRecord$event_names(rec),
+  );
+  return undefined;
+}
+
+export function host_bind_live_events(state, node, binding, namesChanged) {
+  const prevOwner = node.__lui_ev_owner;
+  const prevMode = node.__lui_ev_mode;
+  node.__lui_ev = binding;
+  node.__lui_ev_mode = EV_MODE_LIVE;
+  node.__lui_ev_owner = state;
+
+  if (namesChanged || prevOwner !== state || prevMode !== EV_MODE_LIVE) {
+    if (prevOwner && prevOwner !== state) clearDirectListenersOnNode(prevOwner, node);
+    reconcileEventListeners(state, node, live_event_names(binding));
+  }
+  return undefined;
+}
+
+function reconcileEventListeners(state, node, names) {
+  let cur = names;
   let directNeeded = null;
   while (List$isNonEmpty(cur)) {
     const evType = List$NonEmpty$first(cur);
@@ -2191,13 +2427,12 @@ export function host_set_event_record(state, node, optRecord, _isFirst) {
   // Clean up any previously attached direct listener no longer present in event_names
   const existingDirect = node.__lui_direct;
   if (existingDirect) {
-    for (const evType of Array.from(existingDirect.keys())) {
+    for (const evType of existingDirect.keys()) {
       if (directNeeded === null || !directNeeded.has(evType)) {
         detachDirectListener(state, node, evType);
       }
     }
   }
-  return undefined;
 }
 
 export function host_remove_node(state, parent, node) {
@@ -2214,14 +2449,7 @@ export function host_remove_node(state, parent, node) {
     state.openDialogs.delete(node);
     state.pendingTopLayer.delete(node);
   }
-  if (node.__lui_direct) {
-    clearDirectListenersOnNode(state, node);
-  }
-  if (node.__lui_ev_owner === state) {
-    node.__lui_ev = null;
-    node.__lui_ev_is_record = false;
-    node.__lui_ev_owner = null;
-  }
+  host_clear_events(state, node);
   if (state.pendingRestore.size > 0) {
     state.pendingRestore.delete(node);
   }
@@ -2251,20 +2479,7 @@ export function host_clear_children(state, parent) {
     }
     if (state.directNodes.size > 0) {
       for (const dn of state.directNodes) {
-        const map = dn.__lui_direct;
-        if (map) {
-          for (const [evType, listener] of map.entries()) {
-            dn.removeEventListener(evType, listener, false);
-          }
-          map.clear();
-          dn.__lui_direct = null;
-          dn.__lui_direct_owner = null;
-        }
-        if (dn.__lui_ev_owner === state) {
-          dn.__lui_ev = null;
-          dn.__lui_ev_is_record = false;
-          dn.__lui_ev_owner = null;
-        }
+        host_clear_events(state, dn);
       }
       state.directNodes.clear();
     }
@@ -2370,20 +2585,7 @@ export function host_dispose(state) {
   state.listening.clear();
 
   for (const node of state.directNodes) {
-    const map = node.__lui_direct;
-    if (map) {
-      for (const [evType, listener] of map.entries()) {
-        node.removeEventListener(evType, listener, false);
-      }
-      map.clear();
-      node.__lui_direct = null;
-      node.__lui_direct_owner = null;
-    }
-    if (node.__lui_ev_owner === state) {
-      node.__lui_ev = null;
-      node.__lui_ev_is_record = false;
-      node.__lui_ev_owner = null;
-    }
+    host_clear_events(state, node);
   }
   state.directNodes.clear();
 

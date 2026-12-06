@@ -5,6 +5,12 @@ import lui/internal/ffi.{
 
 const f_disposed = 32
 
+const f_failed = 8192
+
+const eq_true = Ok(True)
+
+const eq_false = Ok(False)
+
 @external(javascript, "../../lui_ffi.mjs", "inst_parent")
 fn inst_parent(inst: inst) -> Option(inst)
 
@@ -19,12 +25,6 @@ fn inst_props(inst: inst) -> Erased
 
 @external(javascript, "../../lui_ffi.mjs", "inst_flag")
 fn inst_flag(inst: inst, mask: Int) -> Bool
-
-@external(javascript, "../../lui_ffi.mjs", "inst_extra_has")
-fn inst_extra_has(inst: inst, field: String) -> Bool
-
-@external(javascript, "../../lui_ffi.mjs", "inst_has_coll")
-fn inst_has_coll(inst: inst, field: String) -> Bool
 
 @external(javascript, "../../lui_ffi.mjs", "inst_map_or_new")
 fn inst_map_or_new(inst: inst, field: String) -> MutMap(String, a)
@@ -197,42 +197,55 @@ fn find_shared_owner(
   }
 }
 
-fn find_bound_channel(
+fn read_bound_channel(
   bindings: Vec(ReadBinding(inst)),
   idx: Int,
   len: Int,
   key_id: String,
-) -> Option(SharedChannel(inst)) {
+) -> Option(Erased) {
   case idx >= len {
     True -> None
     False -> {
       let b = ffi.vec_get(bindings, idx)
       case b.channel.spec.key_id == key_id {
-        True -> Some(b.channel)
-        False -> find_bound_channel(bindings, idx + 1, len, key_id)
+        True -> Some(ffi.get_ref(b.channel.value))
+        False -> read_bound_channel(bindings, idx + 1, len, key_id)
       }
     }
   }
 }
 
-fn read_shared_for_impl(inst: inst, key_id: String) -> Option(Erased) {
-  case inst_has_coll(inst, "readBindings") {
-    True -> {
-      let bindings = inst_coll_values_vec(inst, "readBindings")
-      case find_bound_channel(bindings, 0, ffi.vec_length(bindings), key_id) {
-        Some(ch) -> Some(ffi.get_ref(ch.value))
-        None ->
-          case find_shared_owner(inst_parent(inst), key_id) {
-            Some(#(_owner, ch)) -> Some(ffi.get_ref(ch.value))
-            None -> None
+fn find_shared_owner_value(
+  cursor: Option(inst),
+  key_id: String,
+) -> Option(Erased) {
+  case cursor {
+    None -> None
+    Some(anc) ->
+      case inst_flag(anc, f_disposed) {
+        True -> find_shared_owner_value(inst_parent(anc), key_id)
+        False -> {
+          let ch_opt: Option(SharedChannel(inst)) =
+            inst_map_get(anc, "sharedChannels", key_id)
+          case ch_opt {
+            Some(ch) -> Some(ffi.get_ref(ch.value))
+            None -> find_shared_owner_value(inst_parent(anc), key_id)
           }
+        }
       }
-    }
-    False ->
-      case find_shared_owner(inst_parent(inst), key_id) {
-        Some(#(_owner, ch)) -> Some(ffi.get_ref(ch.value))
-        None -> None
+  }
+}
+
+fn read_shared_for_impl(inst: inst, key_id: String) -> Option(Erased) {
+  let bindings = inst_coll_values_vec(inst, "readBindings")
+  let len = ffi.vec_length(bindings)
+  case len > 0 {
+    True ->
+      case read_bound_channel(bindings, 0, len, key_id) {
+        Some(_) as found -> found
+        None -> find_shared_owner_value(inst_parent(inst), key_id)
       }
+    False -> find_shared_owner_value(inst_parent(inst), key_id)
   }
 }
 
@@ -269,11 +282,15 @@ fn sync_shares_loop(
         Ok(next_val) -> {
           let old_val = ffi.get_ref(ch.value)
           let same_res = case ffi.identical_erased(old_val, next_val) {
-            True -> Ok(True)
+            True -> eq_true
             False ->
               case ch.spec.value_equal {
                 Some(eq) -> ffi.try_call2(eq, old_val, next_val)
-                None -> Ok(ffi.fast_equal_erased(old_val, next_val))
+                None ->
+                  case old_val == next_val {
+                    True -> eq_true
+                    False -> eq_false
+                  }
               }
           }
           case same_res {
@@ -297,7 +314,7 @@ fn sync_shares_loop(
               }
             }
           }
-          case inst_flag(inst, f_disposed) || inst_extra_has(inst, "failed") {
+          case inst_flag(inst, f_disposed) || inst_flag(inst, f_failed) {
             True -> Nil
             False ->
               sync_shares_loop(env, inst, channels, idx + 1, len, model, props)
@@ -320,8 +337,7 @@ fn notify_readers_loop(
     False -> {
       let reg = ffi.vec_get(readers, idx)
       case
-        inst_flag(reg.reader, f_disposed)
-        || inst_extra_has(reg.reader, "failed")
+        inst_flag(reg.reader, f_disposed) || inst_flag(reg.reader, f_failed)
       {
         True -> Nil
         False -> {

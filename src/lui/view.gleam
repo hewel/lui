@@ -257,6 +257,7 @@ pub opaque type ViewContext(msg) {
     read_shared: fn(String) -> Option(Erased),
     is_running_cmd: fn(String, Option(String)) -> Bool,
   )
+  LiveViewContext(instance: ffi.ContextInstance)
 }
 
 // --- EventOptions Helpers ---
@@ -306,14 +307,19 @@ pub fn make_context(
   )
 }
 
+/// Construct a zero-closure live `ViewContext` backed directly by a mounted instance.
+pub fn make_live_context(instance: ffi.ContextInstance) -> ViewContext(msg) {
+  LiveViewContext(instance: instance)
+}
+
 /// Deterministic scoped DOM ID derived from the component instance path (`path-name`).
 pub fn id(ctx: ViewContext(msg), name: String) -> String {
-  id_of(ctx.get_path(), name, None)
+  id_of(path(ctx), name, None)
 }
 
 /// Deterministic keyed scoped DOM ID derived from the component instance path (`path-name-key`).
 pub fn id_keyed(ctx: ViewContext(msg), name: String, key: String) -> String {
-  id_of(ctx.get_path(), name, Some(key))
+  id_of(path(ctx), name, Some(key))
 }
 
 /// Compute a deterministic scoped ID matching `@effect/ui`'s injective `[A-Za-z0-9]` escaping.
@@ -327,7 +333,10 @@ pub fn id_of(path: String, name: String, key: Option(String)) -> String {
 
 /// Return the component instance's canonical path string.
 pub fn path(ctx: ViewContext(msg)) -> String {
-  ctx.get_path()
+  case ctx {
+    LiveViewContext(instance) -> ffi.ctx_instance_path(instance)
+    ViewContext(get_path: get_path, ..) -> get_path()
+  }
 }
 
 /// Render a named slot insertion point (`SlotOutlet`).
@@ -340,7 +349,13 @@ pub fn read(
   ctx: ViewContext(msg),
   key: SharedKey(value, owner_msg),
 ) -> Option(value) {
-  case ctx.read_shared(step.shared_key_id(key)) {
+  let raw_opt = case ctx {
+    LiveViewContext(instance) ->
+      ffi.call_share_read(instance, step.shared_key_id(key))
+    ViewContext(read_shared: read_shared, ..) ->
+      read_shared(step.shared_key_id(key))
+  }
+  case raw_opt {
     None -> None
     Some(raw) -> Some(ffi.unsafe_coerce(raw))
   }
@@ -352,7 +367,13 @@ pub fn read_or(
   key: SharedKey(value, owner_msg),
   default: value,
 ) -> value {
-  case ctx.read_shared(step.shared_key_id(key)) {
+  let raw_opt = case ctx {
+    LiveViewContext(instance) ->
+      ffi.call_share_read(instance, step.shared_key_id(key))
+    ViewContext(read_shared: read_shared, ..) ->
+      read_shared(step.shared_key_id(key))
+  }
+  case raw_opt {
     None -> default
     Some(raw) -> ffi.unsafe_coerce(raw)
   }
@@ -360,7 +381,12 @@ pub fn read_or(
 
 /// Return `True` if any run of command `name` is currently in flight in this instance.
 pub fn is_running(ctx: ViewContext(msg), command_name: String) -> Bool {
-  ctx.is_running_cmd(command_name, None)
+  case ctx {
+    LiveViewContext(instance) ->
+      ffi.call_cmd_is_running(instance, command_name, None)
+    ViewContext(is_running_cmd: is_running_cmd, ..) ->
+      is_running_cmd(command_name, None)
+  }
 }
 
 /// Return `True` if a run of `(command_name, group)` is currently in flight in this instance.
@@ -369,12 +395,20 @@ pub fn is_running_group(
   command_name: String,
   group: String,
 ) -> Bool {
-  ctx.is_running_cmd(command_name, Some(group))
+  case ctx {
+    LiveViewContext(instance) ->
+      ffi.call_cmd_is_running(instance, command_name, Some(group))
+    ViewContext(is_running_cmd: is_running_cmd, ..) ->
+      is_running_cmd(command_name, Some(group))
+  }
 }
 
 /// Internal runtime instance ID of this `ViewContext`.
 pub fn instance_id(ctx: ViewContext(msg)) -> Int {
-  ctx.instance_id
+  case ctx {
+    LiveViewContext(instance) -> ffi.ctx_instance_id(instance)
+    ViewContext(instance_id: instance_id, ..) -> instance_id
+  }
 }
 
 // --- Part Construction & Application ---

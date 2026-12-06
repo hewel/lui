@@ -13,6 +13,10 @@ import {
   Option$isSome,
   Option$Some$0,
 } from "../gleam_stdlib/gleam/option.mjs";
+import {
+  length as graphemeLength,
+  drop_start as dropGraphemes,
+} from "../gleam_stdlib/gleam/string.mjs";
 
 const EMPTY_VEC = /*#__PURE__*/ Object.freeze([]);
 const HAS_OWN = Object.prototype.hasOwnProperty;
@@ -859,6 +863,270 @@ export function is_blocked_url(value) {
   );
 }
 
+// --- Host-Neutral HTML/SVG Tag, Attribute, Style, Data & URL Validators ---
+
+function isAsciiAlpha(cp) {
+  return (cp >= 97 && cp <= 122) || (cp >= 65 && cp <= 90);
+}
+
+function isAsciiDigit(cp) {
+  return cp >= 48 && cp <= 57;
+}
+
+function isNonCharacter(cp) {
+  return (cp >= 0xfdd0 && cp <= 0xfdef) || (cp & 0xffff) >= 0xfffe;
+}
+
+function isPcenUnicode(cp) {
+  return (
+    cp === 0xb7 ||
+    (cp >= 0xc0 && cp <= 0xd6) ||
+    (cp >= 0xd8 && cp <= 0xf6) ||
+    (cp >= 0xf8 && cp <= 0x37d) ||
+    (cp >= 0x37f && cp <= 0x1fff) ||
+    cp === 0x200c ||
+    cp === 0x200d ||
+    cp === 0x203f ||
+    cp === 0x2040 ||
+    (cp >= 0x2070 && cp <= 0x218f) ||
+    (cp >= 0x2c00 && cp <= 0x2fef) ||
+    (cp >= 0x3001 && cp <= 0xd7ff) ||
+    (cp >= 0xf900 && cp <= 0xfdcf) ||
+    (cp >= 0xfdf0 && cp <= 0xfffd) ||
+    (cp >= 0x10000 && cp <= 0xeffff && !isNonCharacter(cp))
+  );
+}
+
+function eqAsciiLower(s, lowerLit) {
+  for (let i = 0; i < lowerLit.length; i++) {
+    const expected = lowerLit.charCodeAt(i);
+    const actual = s.charCodeAt(i);
+    if (actual === expected) continue;
+    if (expected >= 97 && expected <= 122 && actual === expected - 32) continue;
+    return false;
+  }
+  return true;
+}
+
+function isForbiddenAttrAscii(c) {
+  return (
+    c <= 0x20 ||
+    c === 0x22 ||
+    c === 0x27 ||
+    c === 0x2f ||
+    c === 0x3c ||
+    c === 0x3d ||
+    c === 0x3e ||
+    c === 0x60 ||
+    c === 0x7f
+  );
+}
+
+function isForbiddenAttrNonAscii(cp) {
+  return cp <= 0x9f || cp === 0x2028 || cp === 0x2029 || isNonCharacter(cp);
+}
+
+function validCustomStyleFrom(s, start) {
+  const len = s.length;
+  for (let i = start; i < len; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) {
+      if (
+        c <= 0x20 ||
+        c === 0x22 ||
+        c === 0x27 ||
+        c === 0x28 ||
+        c === 0x29 ||
+        c === 0x2f ||
+        c === 0x3a ||
+        c === 0x3b ||
+        c === 0x3c ||
+        c === 0x3e ||
+        c === 0x5c ||
+        c === 0x7b ||
+        c === 0x7d ||
+        c === 0x7f
+      ) {
+        return false;
+      }
+    } else {
+      const cp = s.codePointAt(i);
+      if (cp > 0xffff) i++;
+      if (cp <= 0x9f || cp === 0x2028 || cp === 0x2029 || isNonCharacter(cp)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+export function valid_tag_name_js(svg, name) {
+  const len = name.length;
+  if (len === 0) return false;
+  if (!isAsciiAlpha(name.charCodeAt(0))) return false;
+  if (svg) {
+    for (let i = 1; i < len; i++) {
+      const c = name.charCodeAt(i);
+      if (!(isAsciiAlpha(c) || isAsciiDigit(c) || c === 45)) return false;
+    }
+    return true;
+  }
+  for (let i = 1; i < len; i++) {
+    const c = name.charCodeAt(i);
+    if (c < 0x80) {
+      if (
+        !(
+          (c >= 97 && c <= 122) ||
+          (c >= 65 && c <= 90) ||
+          (c >= 48 && c <= 57) ||
+          c === 45 ||
+          c === 46 ||
+          c === 95
+        )
+      ) {
+        return false;
+      }
+    } else {
+      const cp = name.codePointAt(i);
+      if (cp > 0xffff) i++;
+      if (!isPcenUnicode(cp)) return false;
+    }
+  }
+  return true;
+}
+
+export function valid_attribute_name_js(svg, name) {
+  const len = name.length;
+  if (len === 0) return false;
+  if (len === 8 && eqAsciiLower(name, "data-eui")) return false;
+  if (!svg) {
+    let prevWasColon = false;
+    for (let i = 0; i < len; i++) {
+      const c = name.charCodeAt(i);
+      if (c < 0x80) {
+        if ((c >= 97 && c <= 122) || c === 45) {
+          prevWasColon = false;
+          continue;
+        }
+        if (isForbiddenAttrAscii(c)) return false;
+        if (c === 58) {
+          if (i === 0 || prevWasColon) return false;
+          prevWasColon = true;
+        } else {
+          prevWasColon = false;
+        }
+      } else {
+        const cp = name.codePointAt(i);
+        if (cp > 0xffff) i++;
+        if (isForbiddenAttrNonAscii(cp)) return false;
+        prevWasColon = false;
+      }
+    }
+    return !prevWasColon;
+  }
+  let expectSegmentStart = true;
+  let seenColon = false;
+  let prevWasColon = false;
+  for (let i = 0; i < len; i++) {
+    const c = name.charCodeAt(i);
+    if (c < 0x80) {
+      if (isForbiddenAttrAscii(c)) return false;
+      if (c === 58) {
+        if (expectSegmentStart || seenColon) return false;
+        expectSegmentStart = true;
+        seenColon = true;
+        prevWasColon = true;
+      } else if (expectSegmentStart) {
+        if (!isAsciiAlpha(c) && c !== 95) return false;
+        expectSegmentStart = false;
+        prevWasColon = false;
+      } else {
+        prevWasColon = false;
+      }
+    } else {
+      if (expectSegmentStart) return false;
+      const cp = name.codePointAt(i);
+      if (cp > 0xffff) i++;
+      if (isForbiddenAttrNonAscii(cp)) return false;
+      prevWasColon = false;
+    }
+  }
+  return !prevWasColon;
+}
+
+export function valid_style_name_js(name) {
+  const len = name.length;
+  if (len === 0) return false;
+  const c0 = name.charCodeAt(0);
+  if (c0 === 45) {
+    if (len < 2) return false;
+    const c1 = name.charCodeAt(1);
+    if (c1 === 45) {
+      if (len === 2) return false;
+      if (name.charCodeAt(2) < 0x80) {
+        return validCustomStyleFrom(name, 2);
+      }
+      const rest = dropGraphemes(name, 2);
+      if (rest.length === 0) return false;
+      return validCustomStyleFrom(rest, 0);
+    }
+    if (!isAsciiAlpha(c1)) return false;
+    for (let i = 2; i < len; i++) {
+      const c = name.charCodeAt(i);
+      if (!(isAsciiAlpha(c) || isAsciiDigit(c) || c === 45)) return false;
+    }
+    return true;
+  }
+  if (!isAsciiAlpha(c0)) return false;
+  for (let i = 1; i < len; i++) {
+    const c = name.charCodeAt(i);
+    if (!(isAsciiAlpha(c) || isAsciiDigit(c) || c === 45)) return false;
+  }
+  return true;
+}
+
+export function valid_data_attribute_js(name) {
+  if (
+    name.length <= 5 ||
+    (name.charCodeAt(0) | 32) !== 100 ||
+    (name.charCodeAt(1) | 32) !== 97 ||
+    (name.charCodeAt(2) | 32) !== 116 ||
+    (name.charCodeAt(3) | 32) !== 97 ||
+    name.charCodeAt(4) !== 45
+  ) {
+    return false;
+  }
+  if (name.charCodeAt(5) >= 0x80 && graphemeLength(name) <= 5) {
+    return false;
+  }
+  return valid_attribute_name_js(false, name);
+}
+
+export function url_attribute_js(svg, name) {
+  switch (name.length) {
+    case 2:
+      return svg && (eqAsciiLower(name, "to") || eqAsciiLower(name, "by"));
+    case 3:
+      return eqAsciiLower(name, "src");
+    case 4:
+      return (
+        eqAsciiLower(name, "href") ||
+        eqAsciiLower(name, "data") ||
+        (svg && eqAsciiLower(name, "from"))
+      );
+    case 6:
+      return (
+        eqAsciiLower(name, "action") || (svg && eqAsciiLower(name, "values"))
+      );
+    case 10:
+      return (
+        eqAsciiLower(name, "formaction") || eqAsciiLower(name, "xlink:href")
+      );
+    default:
+      return false;
+  }
+}
+
 export function is_negative_zero(x) {
   return Object.is(x, -0);
 }
@@ -889,6 +1157,41 @@ const F_RESTORE = 1 << 2;
 // 1 << 3 = F_DIRTY, 1 << 4 = F_RENDERING, 1 << 5 = F_DISPOSED,
 // 1 << 6 = F_PARKED, 1 << 7 = F_DEFERRED, 1 << 8 = F_LAZY_SUBSCRIBED,
 // 1 << 9 = F_IN_ID_MAP, 1 << 10 = F_PARKED_SELF, 1 << 11 = F_PLACEHOLDER
+const F_NS_SVG = 1 << 12;
+const F_FAILED = 1 << 13;
+const F_HAS_LAST_PARTS = 1 << 14;
+
+// Sentinel distinguishing absent optional slots from present `Nil` (`undefined`)
+// without calling `delete` on monomorphic `LuiExtra` instances.
+const ABSENT = /*#__PURE__*/ Symbol("lui.absent");
+
+class LuiExtra {
+  constructor() {
+    this.path = ABSENT;
+    this.pathPrefix = ABSENT;
+    this.fallback = ABSENT;
+    this.onFailure = ABSENT;
+    this.failureReason = ABSENT;
+    this.headlessRender = ABSENT;
+    this.lastParts = undefined;
+    this.lazyUnsub = ABSENT;
+    this.mountCursor = ABSENT;
+    this.parentAnchor = ABSENT;
+    this.parentAnchorUp = ABSENT;
+    this.stateCodec = ABSENT;
+    this.keptBacklink = ABSENT;
+    this.slots = undefined;
+    this.slotOutlets = undefined;
+    this.refs = undefined;
+    this.children = undefined;
+    this.keptChildren = undefined;
+    this.activeSubs = undefined;
+    this.runningCmds = undefined;
+    this.readBindings = undefined;
+    this.sharedChannels = undefined;
+    this.custom = null;
+  }
+}
 
 class LuiInstance {
   constructor(
@@ -927,10 +1230,26 @@ class LuiInstance {
 function getExtra(inst) {
   let e = inst.extra;
   if (e === undefined) {
-    e = Object.create(null);
+    e = new LuiExtra();
     inst.extra = e;
   }
   return e;
+}
+
+function getColl(e, field) {
+  if (field !== "custom" && HAS_OWN.call(e, field)) return e[field];
+  return e.custom !== null ? e.custom.get(field) : undefined;
+}
+
+function setColl(e, field, val) {
+  if (field !== "custom" && HAS_OWN.call(e, field)) {
+    e[field] = val;
+  } else if (val === undefined) {
+    if (e.custom !== null) e.custom.delete(field);
+  } else {
+    if (e.custom === null) e.custom = new Map();
+    e.custom.set(field, val);
+  }
 }
 
 export function inst_new(
@@ -1024,13 +1343,13 @@ export function inst_declarer(inst) {
 }
 export function inst_path(inst) {
   const e = inst.extra;
-  if (e !== undefined && HAS_OWN.call(e, "path")) {
+  if (e !== undefined && e.path !== ABSENT) {
     return e.path;
   }
   const seg =
     escape_path_segment(inst.name) + "[" + escape_path_segment(inst.key) + "]";
   let base;
-  if (e !== undefined && HAS_OWN.call(e, "pathPrefix")) {
+  if (e !== undefined && e.pathPrefix !== ABSENT) {
     base = e.pathPrefix;
   } else if (inst.parent !== undefined) {
     base = inst_path(inst.parent);
@@ -1040,6 +1359,70 @@ export function inst_path(inst) {
   const full = base === "" ? seg : base + "/" + seg;
   getExtra(inst).path = full;
   return full;
+}
+
+// Live ContextInstance accessors (zero-closure ViewContext / PartContext / UpdateContext)
+export function ctx_instance_id(inst) {
+  return inst.id;
+}
+export function ctx_instance_depth(inst) {
+  return inst.depth;
+}
+export function ctx_instance_path(inst) {
+  return inst_path(inst);
+}
+
+// Dedicated fast flag & LuiExtra accessors (zero `Some` boxing on hot paths)
+export function inst_is_svg(inst) {
+  return (inst.flags & F_NS_SVG) !== 0;
+}
+export function inst_set_svg(inst, isSvg) {
+  if (isSvg) inst.flags |= F_NS_SVG;
+  else inst.flags &= ~F_NS_SVG;
+  return undefined;
+}
+export function inst_is_failed(inst) {
+  return (inst.flags & F_FAILED) !== 0;
+}
+export function inst_set_failed(inst, reason) {
+  inst.flags |= F_FAILED;
+  getExtra(inst).failureReason = reason;
+  return undefined;
+}
+export function inst_failure_reason(inst) {
+  if ((inst.flags & F_FAILED) === 0) return Option$None();
+  const e = inst.extra;
+  return Option$Some(
+    e !== undefined && e.failureReason !== ABSENT ? e.failureReason : "",
+  );
+}
+export function inst_headless_render(inst) {
+  const e = inst.extra;
+  if (e === undefined || e.headlessRender === ABSENT) return Option$None();
+  return Option$Some(e.headlessRender);
+}
+export function inst_update_headless_render(inst, renderFn) {
+  const e = getExtra(inst);
+  const same = Object.is(e.headlessRender, renderFn);
+  e.headlessRender = renderFn;
+  return same;
+}
+export function inst_has_last_parts(inst) {
+  return (inst.flags & F_HAS_LAST_PARTS) !== 0;
+}
+export function inst_last_parts(inst) {
+  if ((inst.flags & F_HAS_LAST_PARTS) === 0) return Option$None();
+  return Option$Some(
+    inst.extra !== undefined ? inst.extra.lastParts : undefined,
+  );
+}
+export function inst_last_parts_unchecked(inst) {
+  return inst.extra.lastParts;
+}
+export function inst_set_last_parts(inst, parts) {
+  getExtra(inst).lastParts = parts;
+  inst.flags |= F_HAS_LAST_PARTS;
+  return undefined;
 }
 
 // Bitflags (single SMI field on LuiInstance)
@@ -1113,8 +1496,8 @@ export function inst_set_parent_vec(inst, vec) {
   inst.parentChildren = vec;
   const e = inst.extra;
   if (e !== undefined) {
-    delete e.parentAnchorUp;
-    delete e.parentAnchor;
+    e.parentAnchorUp = ABSENT;
+    e.parentAnchor = ABSENT;
   }
   return undefined;
 }
@@ -1125,10 +1508,13 @@ export function inst_bind_vec(inst, vecOpt, upOpt) {
   if (Option$isSome(upOpt)) {
     const e = getExtra(inst);
     e.parentAnchorUp = Option$Some$0(upOpt);
-    delete e.parentAnchor;
-  } else if (inst.extra !== undefined) {
-    delete inst.extra.parentAnchorUp;
-    delete inst.extra.parentAnchor;
+    e.parentAnchor = ABSENT;
+  } else {
+    const e = inst.extra;
+    if (e !== undefined) {
+      e.parentAnchorUp = ABSENT;
+      e.parentAnchor = ABSENT;
+    }
   }
   return undefined;
 }
@@ -1138,96 +1524,153 @@ export function inst_update_callbacks(inst, onEmitOpt, fallbackOpt, onFailureOpt
   const hasFail = Option$isSome(onFailureOpt);
   if (hasFb || hasFail) {
     const e = getExtra(inst);
-    if (hasFb) e.fallback = Option$Some$0(fallbackOpt);
-    else delete e.fallback;
-    if (hasFail) e.onFailure = Option$Some$0(onFailureOpt);
-    else delete e.onFailure;
-  } else if (inst.extra !== undefined) {
-    delete inst.extra.fallback;
-    delete inst.extra.onFailure;
+    e.fallback = hasFb ? Option$Some$0(fallbackOpt) : ABSENT;
+    e.onFailure = hasFail ? Option$Some$0(onFailureOpt) : ABSENT;
+  } else {
+    const e = inst.extra;
+    if (e !== undefined) {
+      if (e.fallback !== ABSENT) e.fallback = ABSENT;
+      if (e.onFailure !== ABSENT) e.onFailure = ABSENT;
+    }
   }
   return undefined;
 }
 
-// Generic cold Option & lazy Map/Set/Vec accessors on `inst.extra`
-// Presence is tracked explicitly via hasOwnProperty/delete so `Some(Nil)` (`undefined`)
-// is never confused with `None`.
+// Generic cold Option & lazy Map/Set/Vec accessors on monomorphic `LuiExtra`
+// Presence is tracked explicitly via `ABSENT` / flags / `Map.has` so `Some(Nil)` (`undefined`)
+// is never confused with `None`, and `delete` is never called on `LuiExtra`.
 export function inst_extra_opt(inst, field) {
+  if (field === "failed") {
+    return inst_failure_reason(inst);
+  }
+  if (field === "lastParts") {
+    return inst_last_parts(inst);
+  }
   const e = inst.extra;
-  if (e === undefined || !HAS_OWN.call(e, field)) return Option$None();
-  return Option$Some(e[field]);
+  if (e === undefined) return Option$None();
+  if (field !== "custom" && HAS_OWN.call(e, field)) {
+    const v = e[field];
+    return v === ABSENT ? Option$None() : Option$Some(v);
+  }
+  const c = e.custom;
+  if (c === null || !c.has(field)) return Option$None();
+  return Option$Some(c.get(field));
 }
 export function inst_extra_has(inst, field) {
+  if (field === "failed") {
+    return (inst.flags & F_FAILED) !== 0;
+  }
+  if (field === "lastParts") {
+    return (inst.flags & F_HAS_LAST_PARTS) !== 0;
+  }
   const e = inst.extra;
-  return e !== undefined && HAS_OWN.call(e, field);
+  if (e === undefined) return false;
+  if (field !== "custom" && HAS_OWN.call(e, field)) {
+    return e[field] !== ABSENT;
+  }
+  return e.custom !== null && e.custom.has(field);
 }
 export function inst_set_extra_opt(inst, field, opt) {
+  if (field === "failed") {
+    if (Option$isSome(opt)) {
+      inst_set_failed(inst, Option$Some$0(opt));
+    } else {
+      inst.flags &= ~F_FAILED;
+      if (inst.extra !== undefined) inst.extra.failureReason = ABSENT;
+    }
+    return undefined;
+  }
+  if (field === "lastParts") {
+    if (Option$isSome(opt)) {
+      inst_set_last_parts(inst, Option$Some$0(opt));
+    } else {
+      inst.flags &= ~F_HAS_LAST_PARTS;
+      if (inst.extra !== undefined) inst.extra.lastParts = undefined;
+    }
+    return undefined;
+  }
   if (Option$isSome(opt)) {
-    getExtra(inst)[field] = Option$Some$0(opt);
-  } else if (inst.extra !== undefined) {
-    delete inst.extra[field];
+    const e = getExtra(inst);
+    const val = Option$Some$0(opt);
+    if (field !== "custom" && HAS_OWN.call(e, field)) {
+      e[field] = val;
+    } else {
+      if (e.custom === null) e.custom = new Map();
+      e.custom.set(field, val);
+    }
+  } else {
+    const e = inst.extra;
+    if (e !== undefined) {
+      if (field !== "custom" && HAS_OWN.call(e, field)) {
+        e[field] = ABSENT;
+      } else if (e.custom !== null) {
+        e.custom.delete(field);
+      }
+    }
   }
   return undefined;
 }
 export function inst_has_coll(inst, field) {
   const e = inst.extra;
-  if (e === undefined || !HAS_OWN.call(e, field)) return false;
-  const c = e[field];
+  if (e === undefined) return false;
+  const c = getColl(e, field);
   if (c === undefined) return false;
   return c.size !== undefined ? c.size > 0 : c.length > 0;
 }
 export function inst_map_or_new(inst, field) {
   const e = getExtra(inst);
-  let m = e[field];
+  let m = getColl(e, field);
   if (m === undefined) {
     m = new Map();
-    e[field] = m;
+    setColl(e, field, m);
   }
   return m;
 }
 export function inst_map_get(inst, field, key) {
   const e = inst.extra;
-  if (e === undefined || !HAS_OWN.call(e, field)) return Option$None();
-  const m = e[field];
+  if (e === undefined) return Option$None();
+  const m = getColl(e, field);
   if (m === undefined || !m.has(key)) return Option$None();
   return Option$Some(m.get(key));
 }
 export function inst_map_delete(inst, field, key) {
   const e = inst.extra;
-  if (e !== undefined && HAS_OWN.call(e, field) && e[field] !== undefined) {
-    e[field].delete(key);
+  if (e !== undefined) {
+    const m = getColl(e, field);
+    if (m !== undefined) m.delete(key);
   }
   return undefined;
 }
 export function inst_set_or_new(inst, field) {
   const e = getExtra(inst);
-  let s = e[field];
+  let s = getColl(e, field);
   if (s === undefined) {
     s = new Set();
-    e[field] = s;
+    setColl(e, field, s);
   }
   return s;
 }
 export function inst_set_delete(inst, field, val) {
   const e = inst.extra;
-  if (e !== undefined && HAS_OWN.call(e, field) && e[field] !== undefined) {
-    e[field].delete(val);
+  if (e !== undefined) {
+    const s = getColl(e, field);
+    if (s !== undefined) s.delete(val);
   }
   return undefined;
 }
 export function inst_vec_or_new(inst, field) {
   const e = getExtra(inst);
-  let v = e[field];
+  let v = getColl(e, field);
   if (v === undefined) {
     v = [];
-    e[field] = v;
+    setColl(e, field, v);
   }
   return v;
 }
 export function inst_coll_values_vec(inst, field) {
   const e = inst.extra;
-  if (e === undefined || !HAS_OWN.call(e, field)) return EMPTY_VEC;
-  const c = e[field];
+  if (e === undefined) return EMPTY_VEC;
+  const c = getColl(e, field);
   if (c === undefined) return EMPTY_VEC;
   if (Array.isArray(c)) return c;
   if (c.size === 0) return EMPTY_VEC;
@@ -1235,13 +1678,13 @@ export function inst_coll_values_vec(inst, field) {
 }
 export function inst_clear_coll(inst, field) {
   const e = inst.extra;
-  if (e !== undefined && HAS_OWN.call(e, field)) {
-    const c = e[field];
+  if (e !== undefined) {
+    const c = getColl(e, field);
     if (c !== undefined) {
       if (Array.isArray(c)) c.length = 0;
       else c.clear();
+      setColl(e, field, undefined);
     }
-    delete e[field];
   }
   return undefined;
 }
@@ -1249,7 +1692,8 @@ export function inst_clear_coll(inst, field) {
 // Lazy slots
 export function inst_set_slots_list(inst, slotsList) {
   if (!List$isNonEmpty(slotsList)) {
-    if (inst.extra !== undefined) delete inst.extra.slots;
+    const e = inst.extra;
+    if (e !== undefined && e.slots !== undefined) e.slots = undefined;
     return undefined;
   }
   const m = new Map();
@@ -1264,7 +1708,7 @@ export function inst_set_slots_list(inst, slotsList) {
 }
 export function inst_get_slot(inst, name, emptyNode) {
   const e = inst.extra;
-  if (e === undefined || !HAS_OWN.call(e, "slots") || e.slots === undefined) {
+  if (e === undefined || e.slots === undefined) {
     return emptyNode;
   }
   return e.slots.has(name) ? e.slots.get(name) : emptyNode;

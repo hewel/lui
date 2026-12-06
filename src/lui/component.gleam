@@ -35,6 +35,7 @@ pub fn shared_key_id(key: SharedKey(value, owner_msg)) -> String {
 /// fresh `props` and read access to enclosing shared state.
 pub opaque type UpdateContext(props) {
   UpdateContext(props: props, read_shared: fn(String) -> Option(Erased))
+  LiveUpdateContext(props: props, instance: ffi.ContextInstance)
 }
 
 /// Construct an `UpdateContext` (used by `lui/runtime` and `lui/testing/story`).
@@ -43,6 +44,14 @@ pub fn make_update_context(
   read_shared: fn(String) -> Option(Erased),
 ) -> UpdateContext(props) {
   UpdateContext(props: props, read_shared: read_shared)
+}
+
+/// Construct a zero-closure live `UpdateContext` capturing `props` for this update.
+pub fn make_live_update_context(
+  props: props,
+  instance: ffi.ContextInstance,
+) -> UpdateContext(props) {
+  LiveUpdateContext(props: props, instance: instance)
 }
 
 /// Read the latest `props` from an `UpdateContext`.
@@ -55,7 +64,13 @@ pub fn update_read(
   ctx: UpdateContext(props),
   key: SharedKey(value, owner_msg),
 ) -> Option(value) {
-  case ctx.read_shared(step.shared_key_id(key)) {
+  let raw_opt = case ctx {
+    LiveUpdateContext(instance: instance, ..) ->
+      ffi.call_share_read(instance, step.shared_key_id(key))
+    UpdateContext(read_shared: read_shared, ..) ->
+      read_shared(step.shared_key_id(key))
+  }
+  case raw_opt {
     None -> None
     Some(raw) -> Some(ffi.unsafe_coerce(raw))
   }
@@ -67,7 +82,13 @@ pub fn update_read_or(
   key: SharedKey(value, owner_msg),
   default: value,
 ) -> value {
-  case ctx.read_shared(step.shared_key_id(key)) {
+  let raw_opt = case ctx {
+    LiveUpdateContext(instance: instance, ..) ->
+      ffi.call_share_read(instance, step.shared_key_id(key))
+    UpdateContext(read_shared: read_shared, ..) ->
+      read_shared(step.shared_key_id(key))
+  }
+  case raw_opt {
     None -> default
     Some(raw) -> ffi.unsafe_coerce(raw)
   }
@@ -146,6 +167,7 @@ pub opaque type PartContext(msg) {
     read_shared: fn(String) -> Option(Erased),
     is_running_cmd: fn(String, Option(String)) -> Bool,
   )
+  LivePartContext(instance: ffi.ContextInstance)
 }
 
 /// Headless behavior component returning typed `parts` (plain Gleam records containing
@@ -184,6 +206,8 @@ pub opaque type LazyComponent(props, model, msg, event) {
       fn(String) -> Nil,
     ) -> Nil,
     state: Ref(LazyState(props, model, msg, event)),
+    subscribe: fn(LazyComponent(props, model, msg, event), fn() -> Nil) ->
+      fn() -> Nil,
   )
 }
 
@@ -746,9 +770,16 @@ pub fn make_part_context(
   )
 }
 
+/// Construct a zero-closure live `PartContext` backed directly by a mounted headless instance.
+pub fn make_live_part_context(
+  instance: ffi.ContextInstance,
+) -> PartContext(msg) {
+  LivePartContext(instance: instance)
+}
+
 /// Deterministic scoped ID within a headless component (`path-name`).
 pub fn part_id(ctx: PartContext(msg), name: String) -> String {
-  view.id_of(ctx.get_path(), name, None)
+  view.id_of(part_path(ctx), name, None)
 }
 
 /// Deterministic keyed scoped ID within a headless component (`path-name-key`).
@@ -757,12 +788,15 @@ pub fn part_id_keyed(
   name: String,
   key: String,
 ) -> String {
-  view.id_of(ctx.get_path(), name, Some(key))
+  view.id_of(part_path(ctx), name, Some(key))
 }
 
 /// Canonical component path of this headless instance.
 pub fn part_path(ctx: PartContext(msg)) -> String {
-  ctx.get_path()
+  case ctx {
+    LivePartContext(instance) -> ffi.ctx_instance_path(instance)
+    PartContext(get_path: get_path, ..) -> get_path()
+  }
 }
 
 /// Read the latest value from the nearest enclosing shared-state owner for `key`.
@@ -770,7 +804,13 @@ pub fn part_read(
   ctx: PartContext(msg),
   key: SharedKey(value, owner_msg),
 ) -> Option(value) {
-  case ctx.read_shared(step.shared_key_id(key)) {
+  let raw_opt = case ctx {
+    LivePartContext(instance) ->
+      ffi.call_share_read(instance, step.shared_key_id(key))
+    PartContext(read_shared: read_shared, ..) ->
+      read_shared(step.shared_key_id(key))
+  }
+  case raw_opt {
     None -> None
     Some(raw) -> Some(ffi.unsafe_coerce(raw))
   }
@@ -782,7 +822,13 @@ pub fn part_read_or(
   key: SharedKey(value, owner_msg),
   default: value,
 ) -> value {
-  case ctx.read_shared(step.shared_key_id(key)) {
+  let raw_opt = case ctx {
+    LivePartContext(instance) ->
+      ffi.call_share_read(instance, step.shared_key_id(key))
+    PartContext(read_shared: read_shared, ..) ->
+      read_shared(step.shared_key_id(key))
+  }
+  case raw_opt {
     None -> default
     Some(raw) -> ffi.unsafe_coerce(raw)
   }
@@ -790,7 +836,26 @@ pub fn part_read_or(
 
 /// Return `True` if command `name` is currently running on this headless instance.
 pub fn part_is_running(ctx: PartContext(msg), command_name: String) -> Bool {
-  ctx.is_running_cmd(command_name, None)
+  case ctx {
+    LivePartContext(instance) ->
+      ffi.call_cmd_is_running(instance, command_name, None)
+    PartContext(is_running_cmd: is_running_cmd, ..) ->
+      is_running_cmd(command_name, None)
+  }
+}
+
+fn part_owner_id(ctx: PartContext(msg)) -> Int {
+  case ctx {
+    LivePartContext(instance) -> ffi.ctx_instance_id(instance)
+    PartContext(instance_id: instance_id, ..) -> instance_id
+  }
+}
+
+fn part_owner_depth(ctx: PartContext(msg)) -> Int {
+  case ctx {
+    LivePartContext(instance) -> ffi.ctx_instance_depth(instance)
+    PartContext(depth: depth, ..) -> depth
+  }
 }
 
 /// Create an opaque headless `Part` carrying attributes and pre-bound event handlers
@@ -814,15 +879,17 @@ pub fn enhance_full(
 ) -> Part {
   let bound_events = case events {
     [] -> []
-    _ ->
+    _ -> {
+      let owner_id = part_owner_id(ctx)
+      let owner_depth = part_owner_depth(ctx)
       list.map(events, fn(ev) {
         case ev {
           EventHandler(name, options, handler) ->
             BoundEvent(
               event: name,
               options: options,
-              owner_instance_id: ctx.instance_id,
-              owner_depth: ctx.depth,
+              owner_instance_id: owner_id,
+              owner_depth: owner_depth,
               dispatch_erased: fn(payload) {
                 option.map(handler(payload), ffi.unsafe_coerce)
               },
@@ -831,33 +898,43 @@ pub fn enhance_full(
             BoundEvent(
               event: name,
               options: options,
-              owner_instance_id: ctx.instance_id,
-              owner_depth: ctx.depth,
+              owner_instance_id: owner_id,
+              owner_depth: owner_depth,
               dispatch_erased: ffi.make_static_bound_dispatch(ffi.unsafe_coerce(
                 message,
               )),
             )
-          BoundEvent(name, options, owner_id, owner_depth, dispatch_erased) ->
+          BoundEvent(
+            name,
+            options,
+            existing_owner_id,
+            existing_depth,
+            dispatch_erased,
+          ) ->
             BoundEvent(
               event: name,
               options: options,
-              owner_instance_id: owner_id,
-              owner_depth: owner_depth,
+              owner_instance_id: existing_owner_id,
+              owner_depth: existing_depth,
               dispatch_erased: dispatch_erased,
             )
         }
       })
+    }
   }
   let bound_mounts = case mounts {
     [] -> []
-    _ ->
+    _ -> {
+      let owner_id = part_owner_id(ctx)
+      let owner_depth = part_owner_depth(ctx)
       list.map(mounts, fn(m) {
         BoundMount(
-          owner_instance_id: ctx.instance_id,
-          owner_depth: ctx.depth,
+          owner_instance_id: owner_id,
+          owner_depth: owner_depth,
           mount: mount.map(m, ffi.unsafe_coerce),
         )
       })
+    }
   }
   view.make_part_direct(class_name, attrs, styles, bound_events, bound_mounts)
 }
@@ -1035,7 +1112,12 @@ pub fn lazy_load(
   loader: fn(fn(Component(props, model, msg, event)) -> Nil, fn(String) -> Nil) ->
     Nil,
 ) -> LazyComponent(props, model, msg, event) {
-  LazyComponent(name: name, loader: loader, state: ffi.new_ref(LazyIdle))
+  LazyComponent(
+    name: name,
+    loader: loader,
+    state: ffi.new_ref(LazyIdle),
+    subscribe: do_lazy_subscribe,
+  )
 }
 
 /// Trigger loading a `LazyComponent` eagerly (deduplicates `LazyLoading`, no-ops on `LazyLoaded`,
@@ -1095,6 +1177,13 @@ pub fn lazy_state(
 /// `on_settled` immediately if already settled). Returns an idempotent unsubscribe
 /// callback that detaches the waiter before settlement. Used by `lui/runtime`.
 pub fn lazy_subscribe(
+  lazy_comp: LazyComponent(props, model, msg, event),
+  on_settled: fn() -> Nil,
+) -> fn() -> Nil {
+  lazy_comp.subscribe(lazy_comp, on_settled)
+}
+
+fn do_lazy_subscribe(
   lazy_comp: LazyComponent(props, model, msg, event),
   on_settled: fn() -> Nil,
 ) -> fn() -> Nil {

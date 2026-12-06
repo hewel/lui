@@ -90,8 +90,8 @@ pub fn parse_state(state_json: String) -> Result(ParsedState, String) {
   }
 }
 
-/// Hydrate server-rendered DOM inside `container` in-place using `BrowserHost`
-/// and `runtime.hydrate_root`, adopting existing DOM nodes without recreating them.
+/// Hydrate server-rendered DOM inside `container` in-place using `BrowserHost`,
+/// adopting matching DOM nodes without recreating them.
 pub fn hydrate(
   comp: Component(props, model, msg, event),
   props: props,
@@ -117,7 +117,8 @@ pub fn hydrate_with(
   container: DomNode,
   opts: HydrateOptions,
 ) -> MountedRoot(msg) {
-  let #(host, hooks) = browser_host.make_hydration_host(container)
+  let #(host, hooks, ops, adoption) =
+    browser_host.make_browser_adoption(container)
   let base_opts = renderer.default_mount_options()
 
   let #(resolved_root_key, hydrated_state, deferred_paths) = case
@@ -154,13 +155,15 @@ pub fn hydrate_with(
       deferred_paths: deferred_paths,
     )
 
-  runtime.hydrate_root_with_hooks(
+  runtime.hydrate_root_with_browser_ops(
     host,
     container,
     comp,
     props,
     mount_opts,
     hooks,
+    ops,
+    adoption,
   )
 }
 

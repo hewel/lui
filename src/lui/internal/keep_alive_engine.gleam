@@ -12,6 +12,8 @@ const f_deferred = 128
 
 const f_parked_self = 1024
 
+const f_failed = 8192
+
 @external(javascript, "../../lui_ffi.mjs", "inst_parent")
 fn inst_parent(inst: inst) -> Option(inst)
 
@@ -41,9 +43,6 @@ fn inst_bind_vec(inst: inst, vec_opt: Option(a), up_opt: Option(b)) -> Nil
 
 @external(javascript, "../../lui_ffi.mjs", "inst_extra_opt")
 fn inst_extra_opt(inst: inst, field: String) -> Option(a)
-
-@external(javascript, "../../lui_ffi.mjs", "inst_extra_has")
-fn inst_extra_has(inst: inst, field: String) -> Bool
 
 @external(javascript, "../../lui_ffi.mjs", "inst_set_extra_opt")
 fn inst_set_extra_opt(inst: inst, field: String, v: Option(a)) -> Nil
@@ -356,7 +355,7 @@ fn should_keep_mounted(
             Error(_) -> False
           }
         Some(inst) ->
-          case inst_flag(inst, f_disposed) || inst_extra_has(inst, "failed") {
+          case inst_flag(inst, f_disposed) || inst_flag(inst, f_failed) {
             True -> False
             False ->
               case

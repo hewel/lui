@@ -27,10 +27,28 @@ pub type MutSet(a)
 /// Opaque timer / animation-frame handle.
 pub type TimerId
 
+/// Lean mutable JS-backed component instance (single heap object, lazy collections).
+pub type Instance(host_node)
+
+/// Host-erased handle to a live component instance for zero-closure contexts.
+pub type ContextInstance
+
 // --- Coercion, identity, UID ---
 
 @external(javascript, "../../lui_ffi.mjs", "unsafe_coerce")
 pub fn unsafe_coerce(value: a) -> b
+
+@external(javascript, "../../lui_ffi.mjs", "unsafe_coerce")
+pub fn instance_context(instance: Instance(host_node)) -> ContextInstance
+
+@external(javascript, "../../lui_ffi.mjs", "ctx_instance_id")
+pub fn ctx_instance_id(instance: ContextInstance) -> Int
+
+@external(javascript, "../../lui_ffi.mjs", "ctx_instance_depth")
+pub fn ctx_instance_depth(instance: ContextInstance) -> Int
+
+@external(javascript, "../../lui_ffi.mjs", "ctx_instance_path")
+pub fn ctx_instance_path(instance: ContextInstance) -> String
 
 @external(javascript, "../../lui_ffi.mjs", "identical")
 pub fn identical(a: a, b: a) -> Bool

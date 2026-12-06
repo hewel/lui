@@ -8,14 +8,13 @@ import lui/internal/ffi.{type Erased, type MutMap, type Ref, type Vec}
 
 const f_disposed = 32
 
+const f_failed = 8192
+
 @external(javascript, "../../lui_ffi.mjs", "inst_path")
 fn inst_path(inst: inst) -> String
 
 @external(javascript, "../../lui_ffi.mjs", "inst_flag")
 fn inst_flag(inst: inst, mask: Int) -> Bool
-
-@external(javascript, "../../lui_ffi.mjs", "inst_extra_has")
-fn inst_extra_has(inst: inst, field: String) -> Bool
 
 @external(javascript, "../../lui_ffi.mjs", "inst_has_coll")
 fn inst_has_coll(inst: inst, field: String) -> Bool
@@ -165,7 +164,7 @@ fn start_or_queue_cmd(
   case
     ffi.get_ref(env.tree_disposed)
     || inst_flag(inst, f_disposed)
-    || inst_extra_has(inst, "failed")
+    || inst_flag(inst, f_failed)
   {
     True -> Nil
     False ->
