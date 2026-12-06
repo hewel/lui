@@ -916,13 +916,14 @@ pub fn mount_selector(
 ) -> Result(MountedRoot(msg), String)
 pub fn query_selector(selector: String) -> Option(DomNode)
 pub fn get_element_by_id(id: String) -> Option(DomNode)
-pub fn as_dom_node(node: mount.HostNode) -> DomNode
+pub fn to_dom_node(node: mount.HostNode) -> Result(DomNode, String)
 pub fn to_host_node(node: DomNode) -> mount.HostNode
 ```
 
 Browser DOM invariants required:
-- Delegated capture listeners on `container` (`listening: Set<string>`) + private `Symbol()` expando `node[record]` via `set_event_record`.
-- `ownEvents = {focus, blur, pointerenter, pointerleave, scroll, toggle, load, error, close, cancel}` check target only; bubbling events walk `composedPath()` stopping at first node returning `handled === true`.
+- Delegated capture listeners on `container` (`listening: Set<string>`) + private `Symbol()` expando `node[record]` via `set_event_record` for bubbling events, walking `composedPath()` and stopping at the first node returning `handled === true`.
+- Direct (non-delegated) events (`DIRECT_EVENTS = {focus, blur, scroll, load, error, mouseenter, mouseleave, pointerenter, pointerleave, toggle, close, cancel}`, centralized in `lui/internal/policy`) attach native direct listeners per subscribed element instead of container delegation.
+- **`mouseenter` / `mouseleave` semantics**: `mouseenter` and `mouseleave` use native direct listeners on each subscribed element, not root delegation or synthetic ancestor bubbling. Crossing several element boundaries can produce a separate native event for each boundary crossed. Moving between descendants of the same ancestor does not itself leave and re-enter that ancestor. In TestHost/Scene, firing one of these events targets only the selected node; it does not simulate pointer movement across a hierarchy.
 - `pointermove` rAF coalescing; form `submit` auto-prevent when handled or `method="dialog"`; drag/drop `dataTransfer` & `dropTarget` handling.
 - Controlled props (`value`, `checked`, `selected`, `open`, `popoverOpen`): skip no-op writes, defer during IME composition (`compositionstart`/`compositionend`), preserve selection/caret on focused input/textarea via `beforeinput` + LCP/LCS mapping, revert rejected edits via `restoreSoon`, apply `<dialog>` `showModal()` & `[popover]` in document order during `commit()` while preserving scroll, close open modals before removal/clear.
 - `insertBefore` uses `parent.moveBefore` when available (else restores focus if dropped to `document.body`).
