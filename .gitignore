@@ -1,0 +1,6 @@
+build/
+node_modules/
+dist/
+benchmark/out/
+.DS_Store
+*.log

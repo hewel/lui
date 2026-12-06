@@ -1,0 +1,111 @@
+import gleam/option.{type Option, None, Some}
+import lui/internal/ffi.{type Erased}
+
+/// Opaque host node handle passed to element mount callbacks.
+/// Concrete hosts (e.g. `lui/browser_host`, `lui/testing/test_host`) provide typed conversions.
+pub type HostNode =
+  ffi.HostNode
+
+/// Cleanup function executed when an element unmounts or its mount is replaced.
+pub type Cleanup =
+  fn() -> Nil
+
+/// Execution strategy when an element's mount keeps the same `name` across renders.
+pub type MountRunner {
+  /// Tears down and re-runs `run` when `args_key` changes; stays alive when unchanged.
+  SimpleMount(run: fn(HostNode, fn(Erased) -> Nil) -> Cleanup)
+  /// Stays alive across `args_key` changes for the same `name`, receiving new `args_key`
+  /// via the returned `on_update` callback (matching `@effect/ui`'s `MountArgs` stream).
+  LiveMount(
+    start: fn(HostNode, fn(Erased) -> Nil) -> #(fn(String) -> Nil, Cleanup),
+  )
+}
+
+/// Keyed host-node mount lifecycle attached to an element.
+///
+/// `resolve` is kept separate from `runner` so `map` never introduces stale closures
+/// when a mount persists across re-renders.
+pub type Mount(msg) {
+  Mount(
+    name: String,
+    args_key: String,
+    before_commit: Bool,
+    runner: MountRunner,
+    resolve: fn(Erased) -> Option(msg),
+    paint: Option(fn(HostNode) -> Nil),
+  )
+}
+
+/// Create a keyed mount that runs `run(host_node, dispatch)` after DOM commit.
+/// Re-runs if `args_key` changes; stays alive if both `name` and `args_key` match.
+pub fn make(
+  name: String,
+  args_key: String,
+  run: fn(HostNode, fn(msg) -> Nil) -> Cleanup,
+) -> Mount(msg) {
+  Mount(
+    name: name,
+    args_key: args_key,
+    before_commit: False,
+    runner: SimpleMount(fn(node, emit_erased) {
+      run(node, fn(m) { emit_erased(ffi.unsafe_coerce(m)) })
+    }),
+    resolve: fn(raw) { Some(ffi.unsafe_coerce(raw)) },
+    paint: None,
+  )
+}
+
+/// Create a persistent live mount that keeps its underlying resource alive across
+/// `args_key` changes for the same `name`, notifying `on_update(new_args_key)` in place.
+pub fn make_live(
+  name: String,
+  args_key: String,
+  start: fn(HostNode, fn(msg) -> Nil) -> #(fn(String) -> Nil, Cleanup),
+) -> Mount(msg) {
+  Mount(
+    name: name,
+    args_key: args_key,
+    before_commit: False,
+    runner: LiveMount(fn(node, emit_erased) {
+      start(node, fn(m) { emit_erased(ffi.unsafe_coerce(m)) })
+    }),
+    resolve: fn(raw) { Some(ffi.unsafe_coerce(raw)) },
+    paint: None,
+  )
+}
+
+/// Mark a mount to run inside the flush loop *before* `host.commit()`, folding any
+/// synchronous state updates it triggers into the same commit frame.
+pub fn before_commit(m: Mount(msg)) -> Mount(msg) {
+  Mount(..m, before_commit: True)
+}
+
+/// Provide a synchronous inert-host paint hook (used by snapshot/devtools hosts
+/// when `host.runs_mounts == False`).
+pub fn with_paint(m: Mount(msg), paint: fn(HostNode) -> Nil) -> Mount(msg) {
+  Mount(..m, paint: Some(paint))
+}
+
+/// Transform messages emitted by this mount without restarting it on re-render.
+pub fn map(m: Mount(a), f: fn(a) -> b) -> Mount(b) {
+  Mount(
+    name: m.name,
+    args_key: m.args_key,
+    before_commit: m.before_commit,
+    runner: m.runner,
+    resolve: fn(raw) { option.map(m.resolve(raw), f) },
+    paint: m.paint,
+  )
+}
+
+/// Run this mount for its imperative host-node lifecycle while ignoring any emitted messages.
+pub fn as_noop(m: Mount(a)) -> Mount(b) {
+  Mount(
+    name: m.name,
+    args_key: m.args_key,
+    before_commit: m.before_commit,
+    runner: m.runner,
+    resolve: fn(_) { None },
+    paint: m.paint,
+  )
+}

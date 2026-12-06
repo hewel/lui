@@ -1,0 +1,1061 @@
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import gleam/string
+import lui/internal/ffi.{type Erased}
+import lui/internal/keep_alive_engine
+import lui/internal/mount_engine
+import lui/mount.{type Mount}
+import lui/step.{type SharedKey}
+
+/// Typed DOM/host property value (used for controlled inputs, `<dialog>` modal,
+/// `[popover]`, and custom element JS properties).
+pub type PropValue {
+  StringProp(String)
+  BoolProp(Bool)
+  IntProp(Int)
+  FloatProp(Float)
+  ModalProp
+  ErasedProp(Erased)
+}
+
+/// Element attribute, DOM property, or scoped element ref key.
+pub type Attr {
+  /// HTML/SVG attribute (`setAttribute` / `removeAttribute`; boolean presence uses `""`).
+  Attribute(name: String, value: String)
+  /// Direct host property (`el[name] = value`), patched after children for controlled controls.
+  Property(name: String, value: PropValue)
+  /// Scoped element ref key attached to the owning component instance.
+  RefKey(name: String)
+}
+
+/// Controls when `event.preventDefault()` is invoked by the host.
+pub type PreventDefault {
+  NeverPrevent
+  /// Calls `preventDefault()` only when the event handler returns `Some(msg)`.
+  PreventOnHandled
+  /// Calls `preventDefault()` unconditionally before running the handler.
+  PreventAlways
+}
+
+/// Declarative per-event behavior options (no `stopPropagation`, `passive`, or `capture`).
+pub type EventOptions {
+  EventOptions(
+    prevent_default: PreventDefault,
+    capture_pointer: Bool,
+    drag_data: List(#(String, String)),
+    effect_allowed: String,
+    drop_accepts: List(String),
+    drop_effect: String,
+  )
+}
+
+/// Plain-data event payloads delivered to component handlers (never raw DOM `Event`).
+pub type EventPayload {
+  EmptyPayload
+  PointerPayload(
+    client_x: Float,
+    client_y: Float,
+    page_x: Float,
+    page_y: Float,
+    button: Int,
+    buttons: Int,
+    pointer_id: Int,
+    pointer_type: String,
+    is_primary: Bool,
+    alt_key: Bool,
+    ctrl_key: Bool,
+    meta_key: Bool,
+    shift_key: Bool,
+  )
+  KeyPayload(
+    key: String,
+    code: String,
+    repeat: Bool,
+    is_composing: Bool,
+    alt_key: Bool,
+    ctrl_key: Bool,
+    meta_key: Bool,
+    shift_key: Bool,
+  )
+  InputPayload(
+    value: String,
+    data: Option(String),
+    input_type: String,
+    is_composing: Bool,
+  )
+  CheckedPayload(checked: Bool, value: String)
+  ValuePayload(value: String)
+  FocusPayload(related_target_inside: Bool)
+  ScrollPayload(
+    scroll_top: Float,
+    scroll_left: Float,
+    scroll_height: Float,
+    scroll_width: Float,
+    client_height: Float,
+    client_width: Float,
+  )
+  SubmitPayload(
+    submitter_name: Option(String),
+    submitter_value: Option(String),
+    values: List(#(String, String)),
+  )
+  TogglePayload(open: Bool, new_state: String, old_state: String)
+  DragPayload(
+    client_x: Float,
+    client_y: Float,
+    x: Float,
+    y: Float,
+    width: Float,
+    height: Float,
+    types: List(String),
+    data: List(#(String, String)),
+    dropped: Bool,
+  )
+  PastePayload(text: String)
+  CustomPayload(detail: Erased)
+}
+
+/// Element event handler, including pre-bound headless part handlers (`BoundEvent`).
+pub type EventHandler(msg) {
+  /// Standard event handler scoped to the current component's `msg`. Returning `None` ignores the event.
+  EventHandler(
+    event: String,
+    options: EventOptions,
+    handler: fn(EventPayload) -> Option(msg),
+  )
+  /// Zero-closure fast path for static message handlers (e.g. `on_click(Select(id))`).
+  StaticHandler(event: String, options: EventOptions, message: msg)
+  /// Headless part event handler bound directly to `owner_instance_id` (deepest `owner_depth` fires first).
+  BoundEvent(
+    event: String,
+    options: EventOptions,
+    owner_instance_id: Int,
+    owner_depth: Int,
+    dispatch_erased: fn(EventPayload) -> Option(Erased),
+  )
+}
+
+/// Element mount lifecycle attachment, supporting both consumer and headless owner scopes.
+pub type MountHook(msg) {
+  OwnMount(mount: Mount(msg))
+  BoundMount(owner_instance_id: Int, owner_depth: Int, mount: Mount(Erased))
+}
+
+/// Pre-bound event spec carried inside an opaque headless `Part`.
+pub type BoundEventSpec {
+  BoundEventSpec(
+    event: String,
+    options: EventOptions,
+    owner_instance_id: Int,
+    owner_depth: Int,
+    dispatch_erased: fn(EventPayload) -> Option(Erased),
+  )
+}
+
+/// Pre-bound mount spec carried inside an opaque headless `Part`.
+pub type BoundMountSpec {
+  BoundMountSpec(owner_instance_id: Int, owner_depth: Int, mount: Mount(Erased))
+}
+
+/// Opaque headless part enhancement token returned inside plain Gleam records from
+/// headless components and attached to any element via `apply_part(node, part)`.
+pub opaque type Part {
+  Part(
+    class_name: String,
+    attrs: List(Attr),
+    styles: List(#(String, String)),
+    bound_events: List(EventHandler(Erased)),
+    bound_mounts: List(MountHook(Erased)),
+  )
+}
+
+/// Discriminator for mounted child component kinds.
+pub type ChildKind {
+  NormalChild(component: Erased)
+  LazyChild(handle: Erased)
+  FeatureChild(feature_id: String)
+}
+
+/// Specification for a mounted child component (`Normal`, `Lazy`, or `Feature`).
+pub type ChildSpec(msg) {
+  ChildSpec(
+    kind: ChildKind,
+    component_name: String,
+    key: String,
+    props: Erased,
+    on_emit: Option(fn(Erased) -> Option(msg)),
+    slots: List(#(String, Node(msg))),
+    loading_fallback: Option(fn() -> Node(msg)),
+    fallback: Option(fn(String) -> Node(msg)),
+    on_failure: Option(fn(String) -> Option(msg)),
+  )
+}
+
+/// Specification for a mounted headless component providing `parts` to a consumer closure.
+pub type HeadlessSpec(msg) {
+  HeadlessSpec(
+    component: Erased,
+    component_name: String,
+    key: String,
+    props: Erased,
+    on_emit: Option(fn(Erased) -> Option(msg)),
+    render: fn(Erased) -> Node(msg),
+    fallback: Option(fn(String) -> Node(msg)),
+    on_failure: Option(fn(String) -> Option(msg)),
+  )
+}
+
+/// Eviction policy for `KeepAlive` nodes.
+pub type KeepAlivePolicy {
+  KeepAlways
+  /// Predicate receives `(key, erased_model, erased_props)` and returns `True` to keep parked.
+  KeepWhen(predicate: fn(String, Erased, Erased) -> Bool)
+}
+
+/// Host-agnostic VDOM AST.
+///
+/// `Element` keeps a flat, compact layout with dedicated `class_name: String` to avoid
+/// allocating an `Attr("class", ...)` wrapper on every row in hot benchmarks.
+pub type Node(msg) {
+  Element(
+    tag: String,
+    key: Option(String),
+    class_name: String,
+    attrs: List(Attr),
+    styles: List(#(String, String)),
+    events: List(EventHandler(msg)),
+    mounts: List(MountHook(msg)),
+    children: List(Node(msg)),
+  )
+  Text(content: String)
+  Fragment(children: List(Node(msg)))
+  Lazy(
+    key: String,
+    arg1: Erased,
+    arg2: Erased,
+    arg3: Erased,
+    arity: Int,
+    render: fn() -> Node(msg),
+  )
+  Child(spec: ChildSpec(msg))
+  Headless(spec: HeadlessSpec(msg))
+  SlotOutlet(name: String)
+  KeepAlive(key: String, policy: KeepAlivePolicy, child: Node(msg))
+  Empty
+}
+
+/// Render-time context passed to a component's `view` function.
+pub opaque type ViewContext(msg) {
+  ViewContext(
+    instance_id: Int,
+    get_path: fn() -> String,
+    read_shared: fn(String) -> Option(Erased),
+    is_running_cmd: fn(String, Option(String)) -> Bool,
+  )
+}
+
+// --- EventOptions Helpers ---
+
+const default_event_options_const =
+  EventOptions(
+    prevent_default: NeverPrevent,
+    capture_pointer: False,
+    drag_data: [],
+    effect_allowed: "",
+    drop_accepts: [],
+    drop_effect: "",
+  )
+
+pub fn default_event_options() -> EventOptions {
+  default_event_options_const
+}
+
+/// Merge two `PreventDefault` settings (`PreventAlways > PreventOnHandled > NeverPrevent`).
+pub fn prevent_default_merge(
+  a: PreventDefault,
+  b: PreventDefault,
+) -> PreventDefault {
+  case a, b {
+    PreventAlways, _ -> PreventAlways
+    _, PreventAlways -> PreventAlways
+    PreventOnHandled, _ -> PreventOnHandled
+    _, PreventOnHandled -> PreventOnHandled
+    NeverPrevent, NeverPrevent -> NeverPrevent
+  }
+}
+
+// --- ViewContext ---
+
+/// Construct a `ViewContext` (used by `lui/runtime` and test harnesses).
+pub fn make_context(
+  instance_id: Int,
+  get_path: fn() -> String,
+  read_shared: fn(String) -> Option(Erased),
+  is_running_cmd: fn(String, Option(String)) -> Bool,
+) -> ViewContext(msg) {
+  ViewContext(
+    instance_id: instance_id,
+    get_path: get_path,
+    read_shared: read_shared,
+    is_running_cmd: is_running_cmd,
+  )
+}
+
+/// Deterministic scoped DOM ID derived from the component instance path (`path-name`).
+pub fn id(ctx: ViewContext(msg), name: String) -> String {
+  id_of(ctx.get_path(), name, None)
+}
+
+/// Deterministic keyed scoped DOM ID derived from the component instance path (`path-name-key`).
+pub fn id_keyed(ctx: ViewContext(msg), name: String, key: String) -> String {
+  id_of(ctx.get_path(), name, Some(key))
+}
+
+/// Compute a deterministic scoped ID matching `@effect/ui`'s injective `[A-Za-z0-9]` escaping.
+pub fn id_of(path: String, name: String, key: Option(String)) -> String {
+  let base = ffi.escape_id_segment(path) <> "-" <> ffi.escape_id_segment(name)
+  case key {
+    None -> base
+    Some(k) -> base <> "-" <> ffi.escape_id_segment(k)
+  }
+}
+
+/// Return the component instance's canonical path string.
+pub fn path(ctx: ViewContext(msg)) -> String {
+  ctx.get_path()
+}
+
+/// Render a named slot insertion point (`SlotOutlet`).
+pub fn slot(_ctx: ViewContext(msg), name: String) -> Node(msg) {
+  SlotOutlet(name: name)
+}
+
+/// Read the latest value from the nearest enclosing shared-state owner for `key`.
+pub fn read(
+  ctx: ViewContext(msg),
+  key: SharedKey(value, owner_msg),
+) -> Option(value) {
+  case ctx.read_shared(step.shared_key_id(key)) {
+    None -> None
+    Some(raw) -> Some(ffi.unsafe_coerce(raw))
+  }
+}
+
+/// Read shared state with a fallback default value when no enclosing owner exists.
+pub fn read_or(
+  ctx: ViewContext(msg),
+  key: SharedKey(value, owner_msg),
+  default: value,
+) -> value {
+  option.unwrap(read(ctx, key), default)
+}
+
+/// Return `True` if any run of command `name` is currently in flight in this instance.
+pub fn is_running(ctx: ViewContext(msg), command_name: String) -> Bool {
+  ctx.is_running_cmd(command_name, None)
+}
+
+/// Return `True` if a run of `(command_name, group)` is currently in flight in this instance.
+pub fn is_running_group(
+  ctx: ViewContext(msg),
+  command_name: String,
+  group: String,
+) -> Bool {
+  ctx.is_running_cmd(command_name, Some(group))
+}
+
+/// Internal runtime instance ID of this `ViewContext`.
+pub fn instance_id(ctx: ViewContext(msg)) -> Int {
+  ctx.instance_id
+}
+
+// --- Part Construction & Application ---
+
+const empty_part_const =
+  Part(
+    class_name: "",
+    attrs: [],
+    styles: [],
+    bound_events: [],
+    bound_mounts: [],
+  )
+
+pub fn empty_part() -> Part {
+  empty_part_const
+}
+
+/// Create an opaque headless `Part` (used by `lui/component`'s `PartContext`).
+pub fn make_part(
+  class_name: String,
+  attrs: List(Attr),
+  styles: List(#(String, String)),
+  bound_events: List(BoundEventSpec),
+  bound_mounts: List(BoundMountSpec),
+) -> Part {
+  let evs = case bound_events {
+    [] -> []
+    _ ->
+      list.map(bound_events, fn(b) {
+        BoundEvent(
+          event: b.event,
+          options: b.options,
+          owner_instance_id: b.owner_instance_id,
+          owner_depth: b.owner_depth,
+          dispatch_erased: b.dispatch_erased,
+        )
+      })
+  }
+  let ms = case bound_mounts {
+    [] -> []
+    _ -> {
+      mount_engine.register()
+      list.map(bound_mounts, fn(m) {
+        BoundMount(
+          owner_instance_id: m.owner_instance_id,
+          owner_depth: m.owner_depth,
+          mount: m.mount,
+        )
+      })
+    }
+  }
+  Part(
+    class_name: class_name,
+    attrs: attrs,
+    styles: styles,
+    bound_events: evs,
+    bound_mounts: ms,
+  )
+}
+
+/// Direct zero-remap constructor for `Part` (used by `lui/component.enhance_full`).
+pub fn make_part_direct(
+  class_name: String,
+  attrs: List(Attr),
+  styles: List(#(String, String)),
+  bound_events: List(EventHandler(Erased)),
+  bound_mounts: List(MountHook(Erased)),
+) -> Part {
+  case bound_mounts {
+    [] -> Nil
+    _ -> mount_engine.register()
+  }
+  Part(
+    class_name: class_name,
+    attrs: attrs,
+    styles: styles,
+    bound_events: bound_events,
+    bound_mounts: bound_mounts,
+  )
+}
+
+/// Compose two headless `Part`s (`b` overlays `a`; token-list attrs merge additively).
+pub fn compose_parts(a: Part, b: Part) -> Part {
+  let #(merged_class, merged_attrs) =
+    merge_part_attrs(
+      merge_token_lists(a.class_name, b.class_name),
+      a.attrs,
+      b.attrs,
+    )
+  let merged_events = case a.bound_events, b.bound_events {
+    [], ys -> ys
+    xs, [] -> xs
+    xs, ys -> list.append(xs, ys)
+  }
+  let merged_mounts = case a.bound_mounts, b.bound_mounts {
+    [], ys -> ys
+    xs, [] -> xs
+    xs, ys -> list.append(xs, ys)
+  }
+  Part(
+    class_name: merged_class,
+    attrs: merged_attrs,
+    styles: merge_styles(a.styles, b.styles),
+    bound_events: merged_events,
+    bound_mounts: merged_mounts,
+  )
+}
+
+/// Apply an opaque headless `Part` to an `Element` node.
+///
+/// - Token-list attributes (`class`, `rel`, `aria-controls`, `aria-describedby`,
+///   `aria-flowto`, `aria-labelledby`, `aria-owns`) merge additively without duplicates.
+/// - Other part attributes, properties, and styles override existing consumer values.
+/// - Part event handlers and mounts attach as `BoundEvent`/`BoundMount` targeting the
+///   headless component owner instance.
+pub fn apply_part(node: Node(msg), part: Part) -> Node(msg) {
+  case node {
+    Element(tag, key, class_name, attrs, styles, events, mounts, children) -> {
+      let base_class = case part.class_name {
+        "" -> class_name
+        pc -> merge_token_lists(class_name, pc)
+      }
+      let #(next_class, next_attrs) = case part.attrs {
+        [] -> #(base_class, attrs)
+        pa ->
+          case attrs {
+            [] ->
+              case has_class_attr(pa) {
+                False -> #(base_class, pa)
+                True -> merge_part_attrs(base_class, [], pa)
+              }
+            _ -> merge_part_attrs(base_class, attrs, pa)
+          }
+      }
+      let next_styles = case part.styles {
+        [] -> styles
+        ps ->
+          case styles {
+            [] -> ps
+            _ -> merge_styles(styles, ps)
+          }
+      }
+      let next_events = case part.bound_events {
+        [] -> events
+        pe ->
+          case events {
+            [] -> ffi.unsafe_coerce(pe)
+            _ -> list.append(events, ffi.unsafe_coerce(pe))
+          }
+      }
+      let next_mounts = case part.bound_mounts {
+        [] -> mounts
+        pm ->
+          case mounts {
+            [] -> ffi.unsafe_coerce(pm)
+            _ -> list.append(mounts, ffi.unsafe_coerce(pm))
+          }
+      }
+      Element(
+        tag: tag,
+        key: key,
+        class_name: next_class,
+        attrs: next_attrs,
+        styles: next_styles,
+        events: next_events,
+        mounts: next_mounts,
+        children: children,
+      )
+    }
+    other -> other
+  }
+}
+
+fn has_class_attr(attrs: List(Attr)) -> Bool {
+  case attrs {
+    [] -> False
+    [Attribute("class", _), ..] -> True
+    [_, ..rest] -> has_class_attr(rest)
+  }
+}
+
+// --- Core Node Constructors & Pipeable Modifiers ---
+
+/// Create an `Element` node with `tag` and `children`.
+pub fn element(tag: String, children: List(Node(msg))) -> Node(msg) {
+  Element(
+    tag: tag,
+    key: None,
+    class_name: "",
+    attrs: [],
+    styles: [],
+    events: [],
+    mounts: [],
+    children: children,
+  )
+}
+
+/// Create a `Text` node.
+pub fn text(content: String) -> Node(msg) {
+  Text(content: content)
+}
+
+/// Create a `Fragment` node.
+pub fn fragment(children: List(Node(msg))) -> Node(msg) {
+  Fragment(children: children)
+}
+
+/// Create an `Empty` node.
+pub fn empty() -> Node(msg) {
+  Empty
+}
+
+/// Conditionally render a node when `cond` is `True`, else `Empty`.
+pub fn when(cond: Bool, render: fn() -> Node(msg)) -> Node(msg) {
+  case cond {
+    True -> render()
+    False -> Empty
+  }
+}
+
+/// Memoize a subtree by 1 argument using O(1) `Object.is` identity comparison.
+pub fn lazy(key: String, arg: a, render: fn(a) -> Node(msg)) -> Node(msg) {
+  let zero = ffi.unsafe_coerce(Nil)
+  Lazy(
+    key: key,
+    arg1: ffi.unsafe_coerce(arg),
+    arg2: zero,
+    arg3: zero,
+    arity: 1,
+    render: fn() { render(arg) },
+  )
+}
+
+/// Memoize a subtree by 2 arguments using O(1) `Object.is` identity comparison (no tuple allocation).
+pub fn lazy2(
+  key: String,
+  a: a,
+  b: b,
+  render: fn(a, b) -> Node(msg),
+) -> Node(msg) {
+  Lazy(
+    key: key,
+    arg1: ffi.unsafe_coerce(a),
+    arg2: ffi.unsafe_coerce(b),
+    arg3: ffi.unsafe_coerce(Nil),
+    arity: 2,
+    render: fn() { render(a, b) },
+  )
+}
+
+/// Memoize a subtree by 3 arguments using O(1) `Object.is` identity comparison.
+pub fn lazy3(
+  key: String,
+  a: a,
+  b: b,
+  c: c,
+  render: fn(a, b, c) -> Node(msg),
+) -> Node(msg) {
+  Lazy(
+    key: key,
+    arg1: ffi.unsafe_coerce(a),
+    arg2: ffi.unsafe_coerce(b),
+    arg3: ffi.unsafe_coerce(c),
+    arity: 3,
+    render: fn() { render(a, b, c) },
+  )
+}
+
+/// Internal helper to register the tree-shakeable KeepAlive engine.
+pub fn register_keep_alive() -> Nil {
+  keep_alive_engine.register(fn(raw_policy) {
+    let policy: KeepAlivePolicy = ffi.unsafe_coerce(raw_policy)
+    case policy {
+      KeepAlways -> None
+      KeepWhen(pred) -> Some(pred)
+    }
+  })
+}
+
+/// Park a child component's DOM and live state off-screen whenever unrendered.
+pub fn keep_alive(key: String, child: Node(msg)) -> Node(msg) {
+  register_keep_alive()
+  KeepAlive(key: key, policy: KeepAlways, child: child)
+}
+
+/// Set reconciliation key on an `Element`.
+pub fn with_key(node: Node(msg), key: String) -> Node(msg) {
+  case node {
+    Element(tag, _old_key, cls, attrs, styles, events, mounts, children) ->
+      Element(tag, Some(key), cls, attrs, styles, events, mounts, children)
+    other -> other
+  }
+}
+
+/// Append one or more space-separated CSS class tokens to an `Element` (deduplicated in order).
+pub fn with_class(node: Node(msg), class_name: String) -> Node(msg) {
+  case class_name, node {
+    "", _ -> node
+    _, Element(tag, key, "", attrs, styles, events, mounts, children) ->
+      Element(tag, key, class_name, attrs, styles, events, mounts, children)
+    _, Element(tag, key, existing, attrs, styles, events, mounts, children) ->
+      Element(
+        tag,
+        key,
+        merge_token_lists(existing, class_name),
+        attrs,
+        styles,
+        events,
+        mounts,
+        children,
+      )
+    _, other -> other
+  }
+}
+
+/// Append conditional CSS classes from a `#(class_name, enabled)` list.
+pub fn with_classes(
+  node: Node(msg),
+  classes: List(#(String, Bool)),
+) -> Node(msg) {
+  let added =
+    classes
+    |> list.filter_map(fn(pair) {
+      case pair.1 && pair.0 != "" {
+        True -> Ok(pair.0)
+        False -> Error(Nil)
+      }
+    })
+    |> string.join(" ")
+  with_class(node, added)
+}
+
+/// Set an attribute on an `Element` (replaces existing attribute with the same name).
+pub fn with_attr(node: Node(msg), name: String, value: String) -> Node(msg) {
+  case node {
+    Element(tag, key, cls, attrs, styles, events, mounts, children) ->
+      case name == "class" {
+        True ->
+          Element(tag, key, value, attrs, styles, events, mounts, children)
+        False -> {
+          let next_attrs = case attrs {
+            [] -> [Attribute(name, value)]
+            _ -> upsert_attr(attrs, Attribute(name, value))
+          }
+          Element(tag, key, cls, next_attrs, styles, events, mounts, children)
+        }
+      }
+    other -> other
+  }
+}
+
+/// Set a boolean presence attribute (`""` when `True`, omitted/removed when `False`).
+pub fn with_bool_attr(
+  node: Node(msg),
+  name: String,
+  enabled: Bool,
+) -> Node(msg) {
+  case enabled {
+    True -> with_attr(node, name, "")
+    False ->
+      case node {
+        Element(_, _, _, [], _, _, _, _) -> node
+        Element(tag, key, cls, attrs, styles, events, mounts, children) ->
+          case has_attr_name(attrs, name) {
+            False -> node
+            True ->
+              Element(
+                tag,
+                key,
+                cls,
+                remove_attr_by_name(attrs, name),
+                styles,
+                events,
+                mounts,
+                children,
+              )
+          }
+        other -> other
+      }
+  }
+}
+
+fn has_attr_name(attrs: List(Attr), name: String) -> Bool {
+  case attrs {
+    [] -> False
+    [Attribute(n, _), ..] if n == name -> True
+    [_, ..rest] -> has_attr_name(rest, name)
+  }
+}
+
+/// Set a DOM/host property (including controlled props `value`, `checked`, `selected`, `open`, `popoverOpen`).
+pub fn with_prop(node: Node(msg), name: String, value: PropValue) -> Node(msg) {
+  case node {
+    Element(tag, key, cls, attrs, styles, events, mounts, children) -> {
+      let next_attrs = case attrs {
+        [] -> [Property(name, value)]
+        _ -> upsert_attr(attrs, Property(name, value))
+      }
+      Element(tag, key, cls, next_attrs, styles, events, mounts, children)
+    }
+    other -> other
+  }
+}
+
+/// Attach a scoped ref key to an `Element`.
+pub fn with_ref(node: Node(msg), ref_name: String) -> Node(msg) {
+  case node {
+    Element(tag, key, cls, attrs, styles, events, mounts, children) -> {
+      let next_attrs = case attrs {
+        [] -> [RefKey(ref_name)]
+        _ -> list.append(attrs, [RefKey(ref_name)])
+      }
+      Element(tag, key, cls, next_attrs, styles, events, mounts, children)
+    }
+    other -> other
+  }
+}
+
+/// Set an inline CSS style property on an `Element`.
+pub fn with_style(node: Node(msg), name: String, value: String) -> Node(msg) {
+  case value, node {
+    "", _ -> node
+    _, Element(tag, key, cls, attrs, styles, events, mounts, children) -> {
+      let next_styles = case styles {
+        [] -> [#(name, value)]
+        _ -> upsert_style(styles, name, value)
+      }
+      Element(tag, key, cls, attrs, next_styles, events, mounts, children)
+    }
+    _, other -> other
+  }
+}
+
+/// Attach an `EventHandler(msg)` to an `Element`.
+pub fn with_event(node: Node(msg), handler: EventHandler(msg)) -> Node(msg) {
+  case node {
+    Element(tag, key, cls, attrs, styles, [], mounts, children) ->
+      Element(tag, key, cls, attrs, styles, [handler], mounts, children)
+    Element(tag, key, cls, attrs, styles, events, mounts, children) ->
+      Element(
+        tag,
+        key,
+        cls,
+        attrs,
+        styles,
+        list.append(events, [handler]),
+        mounts,
+        children,
+      )
+    other -> other
+  }
+}
+
+/// Attach a `Mount(msg)` lifecycle hook to an `Element`.
+pub fn with_mount(node: Node(msg), m: Mount(msg)) -> Node(msg) {
+  mount_engine.register()
+  case node {
+    Element(tag, key, cls, attrs, styles, events, [], children) ->
+      Element(tag, key, cls, attrs, styles, events, [OwnMount(m)], children)
+    Element(tag, key, cls, attrs, styles, events, mounts, children) ->
+      Element(
+        tag,
+        key,
+        cls,
+        attrs,
+        styles,
+        events,
+        list.append(mounts, [OwnMount(m)]),
+        children,
+      )
+    other -> other
+  }
+}
+
+/// Append children to an `Element`.
+pub fn with_children(node: Node(msg), kids: List(Node(msg))) -> Node(msg) {
+  case node {
+    Element(tag, key, cls, attrs, styles, events, mounts, []) ->
+      Element(tag, key, cls, attrs, styles, events, mounts, kids)
+    Element(tag, key, cls, attrs, styles, events, mounts, existing) ->
+      Element(
+        tag,
+        key,
+        cls,
+        attrs,
+        styles,
+        events,
+        mounts,
+        list.append(existing, kids),
+      )
+    other -> other
+  }
+}
+
+/// Append a single `Text` child to an `Element`.
+pub fn with_text(node: Node(msg), content: String) -> Node(msg) {
+  with_children(node, [Text(content)])
+}
+
+// --- Normalization & Classification Helpers ---
+
+/// Normalize a child node list: flatten `Fragment`s, drop `Empty` and empty `Text("")`,
+/// and coalesce adjacent `Text` nodes into a single `Text` node so SSR and hydration
+/// never disagree on text node boundaries.
+pub fn normalize_children(children: List(Node(msg))) -> List(Node(msg)) {
+  case is_already_normalized(children, False) {
+    True -> children
+    False ->
+      children
+      |> flatten_and_coalesce([])
+      |> list.reverse
+  }
+}
+
+fn is_already_normalized(nodes: List(Node(msg)), prev_was_text: Bool) -> Bool {
+  case nodes {
+    [] -> True
+    [Empty, ..] -> False
+    [Fragment(_), ..] -> False
+    [Text(""), ..] -> False
+    [Text(_), ..rest] ->
+      case prev_was_text {
+        True -> False
+        False -> is_already_normalized(rest, True)
+      }
+    [_, ..rest] -> is_already_normalized(rest, False)
+  }
+}
+
+fn flatten_and_coalesce(
+  nodes: List(Node(msg)),
+  acc_rev: List(Node(msg)),
+) -> List(Node(msg)) {
+  case nodes {
+    [] -> acc_rev
+    [Empty, ..rest] -> flatten_and_coalesce(rest, acc_rev)
+    [Text(""), ..rest] -> flatten_and_coalesce(rest, acc_rev)
+    [Fragment(inner), ..rest] -> {
+      let next_acc = flatten_and_coalesce(inner, acc_rev)
+      flatten_and_coalesce(rest, next_acc)
+    }
+    [Text(t), ..rest] ->
+      case acc_rev {
+        [Text(prev), ..tail] ->
+          flatten_and_coalesce(rest, [Text(prev <> t), ..tail])
+        _ -> flatten_and_coalesce(rest, [Text(t), ..acc_rev])
+      }
+    [node, ..rest] -> flatten_and_coalesce(rest, [node, ..acc_rev])
+  }
+}
+
+/// Split two space-separated token strings and deduplicate tokens preserving order.
+pub fn merge_token_lists(existing: String, added: String) -> String {
+  ffi.merge_token_lists_fast(existing, added)
+}
+
+/// Returns `True` for the 7 HTML/ARIA token-list attributes that merge additively
+/// across headless `Part` layers (`class`, `rel`, `aria-controls`, `aria-describedby`,
+/// `aria-flowto`, `aria-labelledby`, `aria-owns`).
+pub fn is_token_list_attr(name: String) -> Bool {
+  case name {
+    "class"
+    | "rel"
+    | "aria-controls"
+    | "aria-describedby"
+    | "aria-flowto"
+    | "aria-labelledby"
+    | "aria-owns" -> True
+    _ -> False
+  }
+}
+
+/// Returns `True` for the 26 SVG element tags created in the SVG XML namespace.
+pub fn is_svg_tag(tag: String) -> Bool {
+  ffi.is_svg_tag(tag)
+}
+
+/// Returns `True` for the 13 HTML void tags that have no closing tag or children.
+pub fn is_void_tag(tag: String) -> Bool {
+  case tag {
+    "area"
+    | "base"
+    | "br"
+    | "col"
+    | "embed"
+    | "hr"
+    | "img"
+    | "input"
+    | "link"
+    | "meta"
+    | "source"
+    | "track"
+    | "wbr" -> True
+    _ -> False
+  }
+}
+
+// --- Internal Helpers ---
+
+fn merge_part_attrs(
+  base_class: String,
+  consumer_attrs: List(Attr),
+  part_attrs: List(Attr),
+) -> #(String, List(Attr)) {
+  list.fold(part_attrs, #(base_class, consumer_attrs), fn(acc, attr) {
+    let #(cls, attrs) = acc
+    case attr {
+      Attribute("class", val) -> #(merge_token_lists(cls, val), attrs)
+      Attribute(name, val) ->
+        case is_token_list_attr(name) {
+          True -> #(cls, merge_token_attr(attrs, name, val))
+          False -> #(cls, upsert_attr(attrs, attr))
+        }
+      Property(_, _) -> #(cls, upsert_attr(attrs, attr))
+      RefKey(_) -> #(cls, list.append(attrs, [attr]))
+    }
+  })
+}
+
+fn merge_token_attr(
+  attrs: List(Attr),
+  name: String,
+  value: String,
+) -> List(Attr) {
+  let #(found, rev) =
+    list.fold(attrs, #(False, []), fn(acc, item) {
+      case item {
+        Attribute(n, existing) if n == name -> #(True, [
+          Attribute(name, merge_token_lists(existing, value)),
+          ..acc.1
+        ])
+        _ -> #(acc.0, [item, ..acc.1])
+      }
+    })
+  case found {
+    True -> list.reverse(rev)
+    False -> list.reverse([Attribute(name, value), ..rev])
+  }
+}
+
+fn upsert_attr(attrs: List(Attr), next: Attr) -> List(Attr) {
+  let #(found, rev) =
+    list.fold(attrs, #(False, []), fn(acc, item) {
+      let same = case item, next {
+        Attribute(a, _), Attribute(b, _) -> a == b
+        Property(a, _), Property(b, _) -> a == b
+        _, _ -> False
+      }
+      case same {
+        True -> #(True, [next, ..acc.1])
+        False -> #(acc.0, [item, ..acc.1])
+      }
+    })
+  case found {
+    True -> list.reverse(rev)
+    False -> list.reverse([next, ..rev])
+  }
+}
+
+fn remove_attr_by_name(attrs: List(Attr), name: String) -> List(Attr) {
+  list.filter(attrs, fn(item) {
+    case item {
+      Attribute(n, _) -> n != name
+      _ -> True
+    }
+  })
+}
+
+fn upsert_style(
+  styles: List(#(String, String)),
+  name: String,
+  value: String,
+) -> List(#(String, String)) {
+  let #(found, rev) =
+    list.fold(styles, #(False, []), fn(acc, pair) {
+      case pair.0 == name {
+        True -> #(True, [#(name, value), ..acc.1])
+        False -> #(acc.0, [pair, ..acc.1])
+      }
+    })
+  case found {
+    True -> list.reverse(rev)
+    False -> list.reverse([#(name, value), ..rev])
+  }
+}
+
+fn merge_styles(
+  base: List(#(String, String)),
+  overlay: List(#(String, String)),
+) -> List(#(String, String)) {
+  list.fold(overlay, base, fn(acc, pair) { upsert_style(acc, pair.0, pair.1) })
+}

@@ -1,0 +1,84 @@
+{
+  "timestamp": "2026-12-05T21:49:44.184Z",
+  "environment": {
+    "vite": "8.3.8",
+    "effect": "4.1.6",
+    "gleam": "gleam 1.19.2",
+    "node": "v26.13.0",
+    "target": "es2023",
+    "format": "es",
+    "gzipLevel": 9
+  },
+  "effectBaselineGzip": 26780,
+  "apps": [
+    {
+      "name": "counter",
+      "lui": {
+        "chunks": 1,
+        "raw": 127004,
+        "gzip": 33273,
+        "verified": true
+      },
+      "effectUi": {
+        "chunks": 1,
+        "raw": 180751,
+        "gzip": 61782,
+        "addedGzip": 35002,
+        "verified": true
+      },
+      "delta": {
+        "rawBytes": -53747,
+        "gzipBytes": -28509,
+        "rawRatio": 0.703,
+        "gzipRatio": 0.539,
+        "gzipSavedPct": 46.1
+      }
+    },
+    {
+      "name": "features",
+      "lui": {
+        "chunks": 1,
+        "raw": 130754,
+        "gzip": 34242,
+        "verified": true
+      },
+      "effectUi": {
+        "chunks": 1,
+        "raw": 190168,
+        "gzip": 65196,
+        "addedGzip": 38416,
+        "verified": true
+      },
+      "delta": {
+        "rawBytes": -59414,
+        "gzipBytes": -30954,
+        "rawRatio": 0.688,
+        "gzipRatio": 0.525,
+        "gzipSavedPct": 47.5
+      }
+    },
+    {
+      "name": "routing",
+      "lui": {
+        "chunks": 1,
+        "raw": 161079,
+        "gzip": 42896,
+        "verified": true
+      },
+      "effectUi": {
+        "chunks": 2,
+        "raw": 363560,
+        "gzip": 124759,
+        "addedGzip": 97979,
+        "verified": true
+      },
+      "delta": {
+        "rawBytes": -202481,
+        "gzipBytes": -81863,
+        "rawRatio": 0.443,
+        "gzipRatio": 0.344,
+        "gzipSavedPct": 65.6
+      }
+    }
+  ]
+}

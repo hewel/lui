@@ -1,0 +1,2958 @@
+import gleam/list
+import gleam/option.{type Option, None, Some}
+import lui/command.{type Command}
+import lui/component.{
+  type Component, type ReadSpec, type ShareSpec, type StateCodec, LazyFailed,
+  LazyIdle, LazyLoaded, LazyLoading,
+}
+import lui/head.{type HeadNode, type ResolvedHead, HeadNode}
+import lui/internal/cmd_engine.{type CmdEnv, CmdEnv}
+import lui/internal/ffi.{type Erased, type Vec}
+import lui/internal/kernel.{
+  type ErasedComponent, type ErasedHeadless, type ErasedLazy,
+  type HydrationCursor, type Instance, type KeptEntry, type MountedNode,
+  type PendingOnChange, type RenderScope, type Tree, HydrationCursor,
+  MountedChild, MountedElement, MountedEmpty, MountedHeadless, PendingOnChange,
+  RenderScope, RuntimeHooks, Tree,
+}
+import lui/internal/share_engine.{
+  type ReadSpecData, type ShareEnv, type ShareSpecData, ReadSpecData, ShareEnv,
+  ShareSpecData,
+}
+import lui/internal/sub_engine.{type SubEnv, SubEnv}
+import lui/renderer.{
+  type Host, type LogEntry, type LogKind, type MountOptions, type MountedRoot,
+  type PendingCommandInfo, type TreeSnapshot, LogCommandCompleted,
+  LogCommandInterrupted, LogCommandStarted, LogDrawn, LogEmitted, LogEntry,
+  LogFailed, LogMessage, LogMounted, LogSharedUpdated, LogSubscriptionStarted,
+  LogSubscriptionStopped, LogUnmounted, MountedRoot, PendingCommandInfo,
+  TreeSnapshot,
+}
+import lui/step.{type OwnerSend, type Step}
+import lui/view.{
+  type ChildSpec, type HeadlessSpec, type Node, Empty, FeatureChild, LazyChild,
+  NormalChild,
+}
+
+const max_start_rounds = 100
+
+const max_flush_loops = 100
+
+const max_shared_rounds = 100
+
+// --- Public Runtime Entrypoints (matching DESIGN.md §4.1) ---
+
+pub fn mount_root(
+  host: Host(host_node),
+  container: host_node,
+  comp: Component(props, model, msg, event),
+  props: props,
+  opts: MountOptions,
+) -> MountedRoot(msg) {
+  mount_root_internal(host, container, comp, props, opts, False)
+}
+
+/// Mount root with runtime event logging enabled (used by `lui/testing/play`).
+pub fn mount_root_logged(
+  host: Host(host_node),
+  container: host_node,
+  comp: Component(props, model, msg, event),
+  props: props,
+  opts: MountOptions,
+) -> MountedRoot(msg) {
+  mount_root_internal(host, container, comp, props, opts, True)
+}
+
+fn mount_root_internal(
+  host: Host(host_node),
+  container: host_node,
+  comp: Component(props, model, msg, event),
+  props: props,
+  opts: MountOptions,
+  log_enabled: Bool,
+) -> MountedRoot(msg) {
+  let tree = create_tree(host, container, opts, log_enabled, None)
+  let comp_erased: ErasedComponent = ffi.unsafe_coerce(comp)
+  let props_erased: Erased = ffi.unsafe_coerce(props)
+  let root_path = kernel.child_segment(comp_erased.name, opts.root_key)
+
+  enter(tree)
+  ffi.set_ref(tree.flushing, True)
+  let root_inst =
+    mount_normal_instance(
+      tree,
+      None,
+      None,
+      Some(root_path),
+      None,
+      0,
+      comp_erased,
+      opts.root_key,
+      props_erased,
+      None,
+      [],
+      None,
+      None,
+      container,
+      None,
+      None,
+    )
+  ffi.set_ref(tree.root, Some(root_inst))
+  settle_initial_mount(tree)
+  leave(tree)
+
+  case ffi.set_size(tree.deferred_paths) == 0 {
+    True -> mark_adopted_tree(tree)
+    False -> Nil
+  }
+
+  build_mounted_root(tree, root_inst)
+}
+
+pub fn hydrate_root(
+  host: Host(host_node),
+  container: host_node,
+  comp: Component(props, model, msg, event),
+  props: props,
+  opts: MountOptions,
+) -> MountedRoot(msg) {
+  let tree =
+    create_tree(host, container, opts, False, Some(kernel.hydrate_node))
+  let comp_erased: ErasedComponent = ffi.unsafe_coerce(comp)
+  let props_erased: Erased = ffi.unsafe_coerce(props)
+  let root_path = kernel.child_segment(comp_erased.name, opts.root_key)
+
+  // If caller passed a standard Host (host.made == None), drive built-in cursor adoption
+  // over existing SSR DOM nodes (`first_child` / `next_sibling`).
+  // If caller passed a HydrationHost (host.made == Some), the host itself drives adoption.
+  let root_cursor = case host.made {
+    Some(_) -> None
+    None ->
+      Some(HydrationCursor(
+        parent_dom: container,
+        current: ffi.new_ref(host.first_child(container)),
+      ))
+  }
+
+  enter(tree)
+  ffi.set_ref(tree.flushing, True)
+  let root_inst =
+    mount_normal_instance(
+      tree,
+      None,
+      None,
+      Some(root_path),
+      None,
+      0,
+      comp_erased,
+      opts.root_key,
+      props_erased,
+      None,
+      [],
+      None,
+      None,
+      container,
+      None,
+      root_cursor,
+    )
+  case root_cursor {
+    Some(c) -> kernel.drain_remaining_cursor(host, c)
+    None -> Nil
+  }
+  ffi.set_ref(tree.root, Some(root_inst))
+  settle_initial_mount(tree)
+  leave(tree)
+
+  case ffi.set_size(tree.deferred_paths) == 0 {
+    True -> mark_adopted_tree(tree)
+    False -> Nil
+  }
+
+  build_mounted_root(tree, root_inst)
+}
+
+fn mount_or_hydrate(
+  tree: Tree(host_node),
+  scope: RenderScope(host_node),
+  vnode: Node(Erased),
+  parent_dom: host_node,
+  anchor: Option(host_node),
+  cursor: Option(HydrationCursor(host_node)),
+) -> MountedNode(host_node) {
+  case cursor, tree.hydrate_node_fn {
+    Some(c), Some(hfn) -> hfn(scope, vnode, parent_dom, anchor, c)
+    _, _ -> kernel.mount_node(scope, vnode, parent_dom, anchor)
+  }
+}
+
+pub fn flush_sync(root: MountedRoot(msg)) -> Nil {
+  root.flush_sync()
+}
+
+pub fn snapshot_tree(root: MountedRoot(msg)) -> TreeSnapshot {
+  let tree: Tree(Erased) = ffi.unsafe_coerce(root.internal_tree)
+  let states_out = ffi.vec_new()
+  let deferred_out = ffi.vec_new()
+  let kept_out = ffi.vec_new()
+  let #(root_path, root_node) = case ffi.get_ref(tree.root) {
+    None -> #("", renderer.SnapEmpty)
+    Some(root_inst) -> #(
+      kernel.inst_path(root_inst),
+      kernel.snapshot_instance(root_inst, states_out, deferred_out, kept_out),
+    )
+  }
+  let resolved_head = compute_current_head(tree)
+  TreeSnapshot(
+    root_path: root_path,
+    root_key: tree.opts.root_key,
+    root_node: root_node,
+    head: resolved_head,
+    states: ffi.vec_to_list(states_out),
+    deferred: ffi.vec_to_list(deferred_out),
+    kept: ffi.vec_to_list(kept_out),
+  )
+}
+
+pub fn mark_adopted(root: MountedRoot(msg)) -> Nil {
+  let tree: Tree(Erased) = ffi.unsafe_coerce(root.internal_tree)
+  mark_adopted_tree(tree)
+}
+
+pub fn get_root_model(root: MountedRoot(msg)) -> Erased {
+  let tree: Tree(Erased) = ffi.unsafe_coerce(root.internal_tree)
+  case ffi.get_ref(tree.root) {
+    None -> ffi.unsafe_coerce(Nil)
+    Some(root_inst) -> kernel.inst_model(root_inst)
+  }
+}
+
+pub fn set_root_props(root: MountedRoot(msg), props: props) -> Nil {
+  let tree: Tree(Erased) = ffi.unsafe_coerce(root.internal_tree)
+  case ffi.get_ref(tree.disposed), ffi.get_ref(tree.root) {
+    True, _ | _, None -> Nil
+    False, Some(root_inst) ->
+      case
+        kernel.inst_flag(root_inst, kernel.f_disposed)
+        || kernel.inst_extra_has(root_inst, "failed")
+      {
+        True -> Nil
+        False -> {
+          let next_props: Erased = ffi.unsafe_coerce(props)
+          let old_props = kernel.inst_props(root_inst)
+          let comp: ErasedComponent =
+            ffi.unsafe_coerce(kernel.inst_comp_def(root_inst))
+          case props_equal(comp.props_equal, old_props, next_props) {
+            True -> Nil
+            False -> {
+              enter(tree)
+              kernel.inst_set_props(root_inst, next_props)
+              mark_dirty(tree, root_inst)
+              sync_shares(tree, root_inst)
+              mark_subs_dirty(tree, root_inst)
+              mark_head_dirty_if_needed(tree, root_inst)
+              schedule_flush(tree)
+              leave(tree)
+            }
+          }
+        }
+      }
+  }
+}
+
+pub fn get_emitted(root: MountedRoot(msg)) -> List(Erased) {
+  let tree: Tree(Erased) = ffi.unsafe_coerce(root.internal_tree)
+  ffi.vec_to_list(tree.emitted_root)
+}
+
+pub fn get_log(root: MountedRoot(msg)) -> List(LogEntry) {
+  let tree: Tree(Erased) = ffi.unsafe_coerce(root.internal_tree)
+  ffi.vec_to_list(tree.log)
+}
+
+pub fn get_pending_commands(
+  root: MountedRoot(msg),
+) -> List(PendingCommandInfo) {
+  let tree: Tree(Erased) = ffi.unsafe_coerce(root.internal_tree)
+  case ffi.set_size(tree.cmd_instances) == 0 {
+    True -> []
+    False -> {
+      let out = ffi.vec_new()
+      let insts = ffi.set_to_vec(tree.cmd_instances)
+      ffi.call_cmd_collect_pending(insts, out, PendingCommandInfo)
+      ffi.vec_to_list(out)
+    }
+  }
+}
+
+// --- Tree Construction & Wiring ---
+
+fn create_tree(
+  host: Host(host_node),
+  container: host_node,
+  opts: MountOptions,
+  log_enabled: Bool,
+  hydrate_node_fn: Option(
+    fn(
+      RenderScope(host_node),
+      Node(Erased),
+      host_node,
+      Option(host_node),
+      HydrationCursor(host_node),
+    ) -> MountedNode(host_node),
+  ),
+) -> Tree(host_node) {
+  let features = ffi.map_new()
+  list.each(opts.features, fn(pair) { ffi.map_set(features, pair.0, pair.1) })
+
+  let deferred_paths = ffi.set_new()
+  case opts.deferred_paths {
+    None -> Nil
+    Some(src) ->
+      list.each(ffi.set_to_list(src), fn(p) { ffi.set_add(deferred_paths, p) })
+  }
+
+  let hooks =
+    RuntimeHooks(
+      mount_child: mount_child_spec,
+      patch_child: patch_child_spec,
+      mount_headless: mount_headless_spec,
+      patch_headless: patch_headless_spec,
+      dispose_instance: dispose_instance,
+      dispatch_to_instance: send_erased,
+      dispatch_to_instance_id: dispatch_by_id,
+      fail_instance: fail_instance,
+      log_event: log_event,
+      enter: enter,
+      leave: leave,
+    )
+
+  Tree(
+    host: host,
+    container: container,
+    opts: opts,
+    hooks: hooks,
+    hydrate_node_fn: hydrate_node_fn,
+    root: ffi.new_ref(None),
+    instances_by_id: ffi.map_new(),
+    cmd_instances: ffi.set_new(),
+    dirty: ffi.set_new(),
+    subs_dirty: ffi.set_new(),
+    parked_dirty: ffi.set_new(),
+    pending_on_change: ffi.vec_new(),
+    scheduled: ffi.new_ref(False),
+    flushing: ffi.new_ref(False),
+    entered: ffi.new_ref(0),
+    starts: ffi.vec_new(),
+    work: ffi.vec_new(),
+    committed: ffi.vec_new(),
+    before_commit_mounts: ffi.vec_new(),
+    after_commit_mounts: ffi.vec_new(),
+    has_head_count: ffi.new_ref(0),
+    head_dirty: ffi.new_ref(False),
+    last_head: ffi.new_ref(head.empty_resolved()),
+    last_head_sig: ffi.new_ref(""),
+    adopted: ffi.new_ref(False),
+    adopted_waiters: ffi.vec_new(),
+    deferred_paths: deferred_paths,
+    hydrated_state: opts.hydrated_state,
+    features: features,
+    emitted_root: ffi.vec_new(),
+    log_enabled: log_enabled,
+    log: ffi.vec_new(),
+    log_seq: ffi.new_ref(0),
+    shared_rounds: ffi.new_ref(0),
+    disposed: ffi.new_ref(False),
+  )
+}
+
+fn build_mounted_root(
+  tree: Tree(host_node),
+  root_inst: Instance(host_node),
+) -> MountedRoot(msg) {
+  MountedRoot(
+    send: fn(msg) { send_erased(tree, root_inst, ffi.unsafe_coerce(msg)) },
+    flush_sync: fn() { flush(tree) },
+    dispose: fn() { dispose_tree(tree) },
+    on_adopted: fn(cb) {
+      case ffi.get_ref(tree.adopted) {
+        True -> cb()
+        False -> ffi.vec_push(tree.adopted_waiters, cb)
+      }
+    },
+    is_adopted: fn() { ffi.get_ref(tree.adopted) },
+    get_head: fn() { ffi.get_ref(tree.last_head) },
+    internal_tree: ffi.unsafe_coerce(tree),
+  )
+}
+
+fn dispose_tree(tree: Tree(host_node)) -> Nil {
+  case ffi.get_ref(tree.disposed) {
+    True -> Nil
+    False -> {
+      ffi.set_ref(tree.disposed, True)
+      case ffi.get_ref(tree.root) {
+        None -> Nil
+        Some(root_inst) -> {
+          dispose_instance(tree, root_inst)
+          tree.host.clear_children(tree.container)
+        }
+      }
+      ffi.set_clear(tree.dirty)
+      ffi.set_clear(tree.subs_dirty)
+      ffi.set_clear(tree.parked_dirty)
+      ffi.vec_clear(tree.pending_on_change)
+      ffi.vec_clear(tree.starts)
+      ffi.vec_clear(tree.work)
+      ffi.vec_clear(tree.committed)
+      ffi.vec_clear(tree.before_commit_mounts)
+      ffi.vec_clear(tree.after_commit_mounts)
+      ffi.vec_clear(tree.adopted_waiters)
+      ffi.map_clear(tree.instances_by_id)
+      ffi.set_clear(tree.cmd_instances)
+      tree.host.dispose_host()
+    }
+  }
+}
+
+fn mark_adopted_tree(tree: Tree(host_node)) -> Nil {
+  case ffi.get_ref(tree.adopted) {
+    True -> Nil
+    False -> {
+      ffi.set_ref(tree.adopted, True)
+      let waiters = ffi.vec_copy(tree.adopted_waiters)
+      ffi.vec_clear(tree.adopted_waiters)
+      run_thunks_vec(waiters, 0, ffi.vec_length(waiters))
+    }
+  }
+}
+
+fn resolve_deferred_path(tree: Tree(host_node), path: String) -> Nil {
+  case ffi.set_delete(tree.deferred_paths, path) {
+    True ->
+      case ffi.set_size(tree.deferred_paths) == 0 {
+        True -> mark_adopted_tree(tree)
+        False -> Nil
+      }
+    False -> Nil
+  }
+}
+
+// --- Instance Creation & Mounting ---
+
+fn make_base_instance(
+  tree: Tree(host_node),
+  parent: Option(Instance(host_node)),
+  declarer: Option(Instance(host_node)),
+  name: String,
+  key: String,
+  explicit_path: Option(String),
+  path_prefix: Option(String),
+  depth: Int,
+  is_headless: Bool,
+  comp_def: Erased,
+  props: Erased,
+  on_emit: Option(fn(Erased) -> Option(Erased)),
+  slots: List(#(String, Node(Erased))),
+  fallback: Option(fn(String) -> Node(Erased)),
+  on_failure: Option(fn(String) -> Option(Erased)),
+  headless_render: Option(fn(Erased) -> Node(Erased)),
+  parent_dom: host_node,
+  initial_anchor: Option(host_node),
+  has_head: Bool,
+  restore: Bool,
+  state_codec: Option(StateCodec(Erased)),
+) -> Instance(host_node) {
+  let id = ffi.next_uid()
+  let inst =
+    kernel.inst_new(
+      id,
+      name,
+      key,
+      explicit_path,
+      path_prefix,
+      depth,
+      is_headless,
+      has_head,
+      restore,
+      parent,
+      declarer,
+      comp_def,
+      props,
+      on_emit,
+      slots,
+      fallback,
+      on_failure,
+      headless_render,
+      parent_dom,
+      initial_anchor,
+      state_codec,
+      MountedEmpty,
+    )
+  case is_headless {
+    True -> kernel.ensure_in_id_map(tree, inst)
+    False -> Nil
+  }
+  case parent {
+    Some(p) -> ffi.set_add(kernel.inst_set_or_new(p, "children"), inst)
+    None -> Nil
+  }
+  case has_head {
+    True -> {
+      ffi.set_ref(tree.has_head_count, ffi.get_ref(tree.has_head_count) + 1)
+      ffi.set_ref(tree.head_dirty, True)
+      kernel.inst_adjust_head_subtree(inst, 1)
+    }
+    False -> Nil
+  }
+  inst
+}
+
+fn try_restore_state(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+  restore: Bool,
+  state_codec: Option(StateCodec(Erased)),
+) -> Option(Erased) {
+  case restore, tree.hydrated_state {
+    False, _ | _, None -> None
+    True, Some(state_map) -> {
+      let path = kernel.inst_path(inst)
+      case ffi.map_get(state_map, path) {
+        None -> None
+        Some(raw) -> {
+          let _ = ffi.map_delete(state_map, path)
+          case state_codec {
+            Some(codec) ->
+              case ffi.try_call1(codec.decode, raw) {
+                Ok(Ok(decoded)) -> Some(decoded)
+                Ok(Error(err)) -> {
+                  report_error(tree, path, "hydrate_decode", err)
+                  None
+                }
+                Error(err) -> {
+                  report_error(tree, path, "hydrate_decode", err)
+                  None
+                }
+              }
+            None -> Some(raw)
+          }
+        }
+      }
+    }
+  }
+}
+
+fn mount_normal_instance(
+  tree: Tree(host_node),
+  parent: Option(Instance(host_node)),
+  declarer: Option(Instance(host_node)),
+  explicit_path: Option(String),
+  path_prefix: Option(String),
+  depth: Int,
+  comp: ErasedComponent,
+  key: String,
+  props: Erased,
+  on_emit: Option(fn(Erased) -> Option(Erased)),
+  slots: List(#(String, Node(Erased))),
+  fallback: Option(fn(String) -> Node(Erased)),
+  on_failure: Option(fn(String) -> Option(Erased)),
+  parent_dom: host_node,
+  anchor: Option(host_node),
+  cursor: Option(HydrationCursor(host_node)),
+) -> Instance(host_node) {
+  let has_head = option.is_some(comp.head) || option.is_some(comp.head_reducer)
+  let inst =
+    make_base_instance(
+      tree,
+      parent,
+      declarer,
+      comp.name,
+      key,
+      explicit_path,
+      path_prefix,
+      depth,
+      False,
+      ffi.unsafe_coerce(comp),
+      props,
+      on_emit,
+      slots,
+      fallback,
+      on_failure,
+      None,
+      parent_dom,
+      anchor,
+      has_head,
+      comp.restore,
+      comp.state_codec,
+    )
+  mount_instance_body(
+    tree,
+    inst,
+    False,
+    comp.name,
+    comp.reads,
+    comp.shares,
+    comp.init,
+    comp.restore,
+    comp.state_codec,
+    option.is_some(comp.subscriptions),
+    props,
+    inst,
+    None,
+    parent_dom,
+    anchor,
+    cursor,
+  )
+}
+
+fn mount_headless_instance(
+  tree: Tree(host_node),
+  parent: Option(Instance(host_node)),
+  declarer: Option(Instance(host_node)),
+  explicit_path: Option(String),
+  path_prefix: Option(String),
+  depth: Int,
+  comp: ErasedHeadless,
+  key: String,
+  props: Erased,
+  on_emit: Option(fn(Erased) -> Option(Erased)),
+  render: fn(Erased) -> Node(Erased),
+  fallback: Option(fn(String) -> Node(Erased)),
+  on_failure: Option(fn(String) -> Option(Erased)),
+  parent_dom: host_node,
+  anchor: Option(host_node),
+  cursor: Option(HydrationCursor(host_node)),
+) -> Instance(host_node) {
+  let has_head = option.is_some(comp.head) || option.is_some(comp.head_reducer)
+  let inst =
+    make_base_instance(
+      tree,
+      parent,
+      declarer,
+      comp.name,
+      key,
+      explicit_path,
+      path_prefix,
+      depth,
+      True,
+      ffi.unsafe_coerce(comp),
+      props,
+      on_emit,
+      [],
+      fallback,
+      on_failure,
+      Some(render),
+      parent_dom,
+      anchor,
+      has_head,
+      comp.restore,
+      comp.state_codec,
+    )
+  let consumer_scope = option.unwrap(declarer, inst)
+  mount_instance_body(
+    tree,
+    inst,
+    True,
+    comp.name,
+    comp.reads,
+    comp.shares,
+    comp.init,
+    comp.restore,
+    comp.state_codec,
+    option.is_some(comp.subscriptions),
+    props,
+    consumer_scope,
+    Some(render),
+    parent_dom,
+    anchor,
+    cursor,
+  )
+}
+
+fn mount_instance_body(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+  is_headless: Bool,
+  comp_name: String,
+  reads: List(ReadSpec(Erased)),
+  shares: List(ShareSpec(Erased, Erased, Erased)),
+  init_fn: fn(Erased) -> Step(Erased, Erased, Erased),
+  restore: Bool,
+  state_codec: Option(StateCodec(Erased)),
+  has_subs: Bool,
+  props: Erased,
+  dispatch_scope: Instance(host_node),
+  headless_render: Option(fn(Erased) -> Node(Erased)),
+  parent_dom: host_node,
+  anchor: Option(host_node),
+  cursor: Option(HydrationCursor(host_node)),
+) -> Instance(host_node) {
+  log_inst_event(tree, inst, LogMounted, comp_name)
+
+  // Bind shared-state reads first (errors if a required read has no enclosing owner)
+  let reads_ok = case reads {
+    [] -> Ok(Nil)
+    _ -> bind_reads(inst, reads)
+  }
+  case reads_ok {
+    Error(err) -> {
+      fail_instance_at(tree, inst, "reads", err, cursor)
+      inst
+    }
+    Ok(Nil) -> {
+      let init_res = case try_restore_state(tree, inst, restore, state_codec) {
+        Some(restored_model) -> Ok(#(restored_model, None))
+        None ->
+          case ffi.try_call1(init_fn, props) {
+            Ok(init_step) -> Ok(#(init_step.model, Some(init_step)))
+            Error(err) -> Error(err)
+          }
+      }
+      case init_res {
+        Error(err) -> {
+          fail_instance_at(tree, inst, "init", err, cursor)
+          inst
+        }
+        Ok(#(initial_model, opt_step)) -> {
+          kernel.inst_set_model(inst, initial_model)
+          let shares_ok = case shares {
+            [] -> Ok(Nil)
+            _ -> init_shares(inst, shares, initial_model, props)
+          }
+          case shares_ok {
+            Error(err) -> {
+              fail_instance_at(tree, inst, "shares", err, cursor)
+              inst
+            }
+            Ok(Nil) -> {
+              kernel.inst_set_flag(inst, kernel.f_rendering, True)
+              let render_res = case is_headless {
+                False -> {
+                  let comp: ErasedComponent =
+                    ffi.unsafe_coerce(kernel.inst_comp_def(inst))
+                  case
+                    ffi.try_call3(
+                      comp.view,
+                      make_view_context(inst),
+                      initial_model,
+                      props,
+                    )
+                  {
+                    Ok(vnode) -> Ok(vnode)
+                    Error(err) -> Error(#("view", err))
+                  }
+                }
+                True -> {
+                  let comp: ErasedHeadless =
+                    ffi.unsafe_coerce(kernel.inst_comp_def(inst))
+                  case
+                    ffi.try_call3(
+                      comp.parts,
+                      make_part_context(inst),
+                      initial_model,
+                      props,
+                    )
+                  {
+                    Error(err) -> Error(#("parts", err))
+                    Ok(parts) -> {
+                      kernel.inst_set_extra_opt(inst, "lastParts", Some(parts))
+                      case headless_render {
+                        Some(render) ->
+                          case ffi.try_call1(render, parts) {
+                            Ok(vnode) -> Ok(vnode)
+                            Error(err) -> Error(#("headless_render", err))
+                          }
+                        None -> Ok(Empty)
+                      }
+                    }
+                  }
+                }
+              }
+              case render_res {
+                Error(#(phase, err)) -> {
+                  kernel.inst_set_flag(inst, kernel.f_rendering, False)
+                  fail_instance_at(tree, inst, phase, err, cursor)
+                  inst
+                }
+                Ok(vnode) -> {
+                  let scope =
+                    RenderScope(
+                      tree: tree,
+                      dispatch_scope: dispatch_scope,
+                      tree_parent: inst,
+                      path_prefix: None,
+                    )
+                  case cursor {
+                    Some(_) ->
+                      kernel.inst_set_extra_opt(inst, "mountCursor", cursor)
+                    None -> Nil
+                  }
+                  let mounted =
+                    mount_or_hydrate(
+                      tree,
+                      scope,
+                      vnode,
+                      parent_dom,
+                      anchor,
+                      cursor,
+                    )
+                  case cursor {
+                    Some(_) ->
+                      kernel.inst_set_extra_opt(inst, "mountCursor", None)
+                    None -> Nil
+                  }
+                  case kernel.inst_extra_has(inst, "failed") {
+                    True -> {
+                      kernel.unmount_and_remove(tree, mounted, parent_dom, True)
+                      kernel.inst_set_flag(inst, kernel.f_rendering, False)
+                      inst
+                    }
+                    False -> {
+                      kernel.inst_set_mounted(inst, mounted)
+                      kernel.bind_instance_wrapper_anchor(tree, inst, mounted)
+                      kernel.inst_set_flag(inst, kernel.f_rendering, False)
+                      log_inst_event(tree, inst, LogDrawn, comp_name)
+                      case opt_step {
+                        Some(st) -> apply_step(tree, inst, st)
+                        None -> Nil
+                      }
+                      case has_subs {
+                        True -> mark_subs_dirty(tree, inst)
+                        False -> Nil
+                      }
+                      inst
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// --- Child & Headless Spec Hooks (called by kernel VDOM) ---
+
+fn mount_resolved_child(
+  scope: RenderScope(host_node),
+  spec: ChildSpec(Erased),
+  comp: ErasedComponent,
+  explicit_path: Option(String),
+  depth: Int,
+  parent_dom: host_node,
+  anchor: Option(host_node),
+  cursor: Option(HydrationCursor(host_node)),
+) -> MountedNode(host_node) {
+  let inst =
+    mount_normal_instance(
+      scope.tree,
+      Some(scope.tree_parent),
+      Some(scope.dispatch_scope),
+      explicit_path,
+      scope.path_prefix,
+      depth,
+      comp,
+      spec.key,
+      spec.props,
+      spec.on_emit,
+      spec.slots,
+      spec.fallback,
+      spec.on_failure,
+      parent_dom,
+      anchor,
+      cursor,
+    )
+  case explicit_path {
+    Some(p) -> resolve_deferred_path(scope.tree, p)
+    None -> Nil
+  }
+  MountedChild(key: spec.key, comp_name: spec.component_name, instance: inst)
+}
+
+fn mount_loading_placeholder(
+  tree: Tree(host_node),
+  parent: Instance(host_node),
+  declarer: Instance(host_node),
+  spec: ChildSpec(Erased),
+  path: String,
+  depth: Int,
+  parent_dom: host_node,
+  anchor: Option(host_node),
+  cursor: Option(HydrationCursor(host_node)),
+) -> Instance(host_node) {
+  let placeholder =
+    make_placeholder_instance(
+      tree,
+      parent,
+      declarer,
+      spec,
+      path,
+      depth,
+      parent_dom,
+      anchor,
+      True,
+    )
+  let loading_vnode = case spec.loading_fallback {
+    Some(f) ->
+      case ffi.try_call(f) {
+        Ok(n) -> n
+        Error(_) -> Empty
+      }
+    None -> Empty
+  }
+  let loading_scope =
+    RenderScope(
+      tree: tree,
+      dispatch_scope: declarer,
+      tree_parent: placeholder,
+      path_prefix: Some(path),
+    )
+  let mounted =
+    mount_or_hydrate(
+      tree,
+      loading_scope,
+      loading_vnode,
+      parent_dom,
+      anchor,
+      cursor,
+    )
+  kernel.inst_set_mounted(placeholder, mounted)
+  kernel.bind_instance_wrapper_anchor(tree, placeholder, mounted)
+  placeholder
+}
+
+fn mount_failed_placeholder(
+  tree: Tree(host_node),
+  parent: Instance(host_node),
+  declarer: Instance(host_node),
+  spec: ChildSpec(Erased),
+  path: String,
+  depth: Int,
+  phase: String,
+  err: String,
+  parent_dom: host_node,
+  anchor: Option(host_node),
+  cursor: Option(HydrationCursor(host_node)),
+) -> MountedNode(host_node) {
+  let placeholder =
+    make_placeholder_instance(
+      tree,
+      parent,
+      declarer,
+      spec,
+      path,
+      depth,
+      parent_dom,
+      anchor,
+      False,
+    )
+  resolve_deferred_path(tree, path)
+  fail_instance_at(tree, placeholder, phase, err, cursor)
+  MountedChild(
+    key: spec.key,
+    comp_name: spec.component_name,
+    instance: placeholder,
+  )
+}
+
+fn mount_child_spec(
+  scope: RenderScope(host_node),
+  spec: ChildSpec(Erased),
+  parent_dom: host_node,
+  anchor: Option(host_node),
+  cursor: Option(HydrationCursor(host_node)),
+) -> MountedNode(host_node) {
+  let tree = scope.tree
+  let parent = scope.tree_parent
+  let declarer = scope.dispatch_scope
+  let depth = kernel.inst_depth(parent) + 1
+
+  case spec.kind {
+    NormalChild(comp_erased) ->
+      mount_resolved_child(
+        scope,
+        spec,
+        ffi.unsafe_coerce(comp_erased),
+        None,
+        depth,
+        parent_dom,
+        anchor,
+        cursor,
+      )
+
+    FeatureChild(feature_id) -> {
+      let path =
+        kernel.scope_path_prefix(scope)
+        <> "/"
+        <> kernel.child_segment(spec.component_name, spec.key)
+      case ffi.map_get(tree.features, feature_id) {
+        Some(comp_erased) ->
+          mount_resolved_child(
+            scope,
+            spec,
+            ffi.unsafe_coerce(comp_erased),
+            Some(path),
+            depth,
+            parent_dom,
+            anchor,
+            cursor,
+          )
+        None ->
+          case tree.opts.is_server {
+            True -> {
+              let placeholder =
+                mount_loading_placeholder(
+                  tree,
+                  parent,
+                  declarer,
+                  spec,
+                  path,
+                  depth,
+                  parent_dom,
+                  anchor,
+                  cursor,
+                )
+              MountedChild(
+                key: spec.key,
+                comp_name: spec.component_name,
+                instance: placeholder,
+              )
+            }
+            False ->
+              mount_failed_placeholder(
+                tree,
+                parent,
+                declarer,
+                spec,
+                path,
+                depth,
+                "feature",
+                "Missing feature: " <> feature_id,
+                parent_dom,
+                anchor,
+                cursor,
+              )
+          }
+      }
+    }
+
+    LazyChild(handle_erased) -> {
+      let path =
+        kernel.scope_path_prefix(scope)
+        <> "/"
+        <> kernel.child_segment(spec.component_name, spec.key)
+      let lazy_comp: ErasedLazy = ffi.unsafe_coerce(handle_erased)
+      case component.lazy_state(lazy_comp) {
+        LazyLoaded(comp) ->
+          mount_resolved_child(
+            scope,
+            spec,
+            comp,
+            Some(path),
+            depth,
+            parent_dom,
+            anchor,
+            cursor,
+          )
+        LazyFailed(err) ->
+          mount_failed_placeholder(
+            tree,
+            parent,
+            declarer,
+            spec,
+            path,
+            depth,
+            "lazy",
+            err,
+            parent_dom,
+            anchor,
+            cursor,
+          )
+        LazyIdle | LazyLoading(_) -> {
+          let placeholder =
+            mount_loading_placeholder(
+              tree,
+              parent,
+              declarer,
+              spec,
+              path,
+              depth,
+              parent_dom,
+              anchor,
+              cursor,
+            )
+          case tree.opts.is_server {
+            True -> Nil
+            False -> {
+              kernel.inst_set_flag(placeholder, kernel.f_lazy_subscribed, True)
+              component.lazy_subscribe(lazy_comp, fn() {
+                case
+                  kernel.inst_flag(placeholder, kernel.f_disposed)
+                  || kernel.inst_flag(declarer, kernel.f_disposed)
+                  || ffi.get_ref(tree.disposed)
+                {
+                  True -> Nil
+                  False -> {
+                    mark_dirty(tree, declarer)
+                    schedule_flush(tree)
+                  }
+                }
+              })
+            }
+          }
+          MountedChild(
+            key: spec.key,
+            comp_name: spec.component_name,
+            instance: placeholder,
+          )
+        }
+      }
+    }
+  }
+}
+
+fn make_placeholder_instance(
+  tree: Tree(host_node),
+  parent: Instance(host_node),
+  declarer: Instance(host_node),
+  spec: ChildSpec(Erased),
+  path: String,
+  depth: Int,
+  parent_dom: host_node,
+  anchor: Option(host_node),
+  is_deferred: Bool,
+) -> Instance(host_node) {
+  let inst =
+    make_base_instance(
+      tree,
+      Some(parent),
+      Some(declarer),
+      spec.component_name,
+      spec.key,
+      Some(path),
+      None,
+      depth,
+      False,
+      ffi.unsafe_coerce(Nil),
+      spec.props,
+      spec.on_emit,
+      spec.slots,
+      spec.fallback,
+      spec.on_failure,
+      None,
+      parent_dom,
+      anchor,
+      False,
+      False,
+      None,
+    )
+  kernel.inst_set_flag(inst, kernel.f_deferred, is_deferred)
+  inst
+}
+
+fn patch_child_spec(
+  scope: RenderScope(host_node),
+  old_mounted: MountedNode(host_node),
+  inst: Instance(host_node),
+  spec: ChildSpec(Erased),
+  parent_dom: host_node,
+  anchor: Option(host_node),
+) -> MountedNode(host_node) {
+  let tree = scope.tree
+  // Always keep parent callbacks fresh (zero stale parent closures!)
+  kernel.inst_update_callbacks(
+    inst,
+    spec.on_emit,
+    spec.fallback,
+    spec.on_failure,
+  )
+
+  // Handle deferred LazyChild transitioning to Loaded or Failed
+  case kernel.inst_flag(inst, kernel.f_deferred) {
+    True ->
+      case spec.kind {
+        LazyChild(handle_erased) -> {
+          let lazy_comp: ErasedLazy = ffi.unsafe_coerce(handle_erased)
+          case component.lazy_state(lazy_comp) {
+            LazyLoaded(_) | LazyFailed(_) -> {
+              let insert_anchor = case
+                kernel.first_dom(kernel.inst_mounted(inst))
+              {
+                Some(d) -> Some(d)
+                None -> anchor
+              }
+              let next_mounted =
+                mount_child_spec(scope, spec, parent_dom, insert_anchor, None)
+              let old_dom = kernel.inst_mounted(inst)
+              dispose_instance(tree, inst)
+              kernel.remove_mounted_dom(tree.host, old_dom, parent_dom)
+              next_mounted
+            }
+            LazyIdle | LazyLoading(_) -> old_mounted
+          }
+        }
+        _ -> {
+          let insert_anchor = case kernel.first_dom(kernel.inst_mounted(inst)) {
+            Some(d) -> Some(d)
+            None -> anchor
+          }
+          let next_mounted =
+            mount_child_spec(scope, spec, parent_dom, insert_anchor, None)
+          let old_dom = kernel.inst_mounted(inst)
+          dispose_instance(tree, inst)
+          kernel.remove_mounted_dom(tree.host, old_dom, parent_dom)
+          next_mounted
+        }
+      }
+
+    False ->
+      case kernel.inst_extra_has(inst, "failed") {
+        // Failed error boundary remains failed until remounted
+        True -> old_mounted
+        False ->
+          case spec.kind {
+            NormalChild(raw) -> {
+              let comp: ErasedComponent = ffi.unsafe_coerce(raw)
+              patch_resolved_child(tree, old_mounted, inst, comp, spec)
+            }
+            _ ->
+              case resolve_child_component(tree, spec.kind) {
+                None -> old_mounted
+                Some(comp) ->
+                  patch_resolved_child(tree, old_mounted, inst, comp, spec)
+              }
+          }
+      }
+  }
+}
+
+fn patch_resolved_child(
+  tree: Tree(host_node),
+  old_mounted: MountedNode(host_node),
+  inst: Instance(host_node),
+  comp: ErasedComponent,
+  spec: ChildSpec(Erased),
+) -> MountedNode(host_node) {
+  kernel.inst_set_comp_def(inst, ffi.unsafe_coerce(comp))
+  let old_props = kernel.inst_props(inst)
+  let same_props = props_equal(comp.props_equal, old_props, spec.props)
+  let is_dirty = kernel.inst_flag(inst, kernel.f_dirty)
+
+  // Update slots (O(1) zero-alloc when `spec.slots == []`)
+  kernel.inst_set_slots_list(inst, spec.slots)
+
+  case same_props && !is_dirty {
+    // SKIP re-rendering child completely! Still refresh any SlotOutlets in place!
+    True -> {
+      case kernel.inst_has_coll(inst, "slotOutlets") {
+        True -> refresh_all_slot_outlets(tree, inst)
+        False -> Nil
+      }
+      old_mounted
+    }
+    False -> {
+      kernel.inst_set_props(inst, spec.props)
+      case is_dirty {
+        True -> {
+          kernel.inst_set_flag(inst, kernel.f_dirty, False)
+          let _ = ffi.set_delete(tree.dirty, inst)
+          Nil
+        }
+        False -> Nil
+      }
+      case same_props {
+        True -> Nil
+        False -> {
+          sync_shares(tree, inst)
+          case comp.subscriptions {
+            Some(_) -> mark_subs_dirty(tree, inst)
+            None -> Nil
+          }
+          mark_head_dirty_if_needed(tree, inst)
+        }
+      }
+      render_instance_now(tree, inst)
+      old_mounted
+    }
+  }
+}
+
+fn resolve_child_component(
+  tree: Tree(host_node),
+  kind: view.ChildKind,
+) -> Option(ErasedComponent) {
+  case kind {
+    NormalChild(raw) -> Some(ffi.unsafe_coerce(raw))
+    FeatureChild(fid) ->
+      case ffi.map_get(tree.features, fid) {
+        Some(raw) -> Some(ffi.unsafe_coerce(raw))
+        None -> None
+      }
+    LazyChild(raw) -> {
+      let lc: ErasedLazy = ffi.unsafe_coerce(raw)
+      case component.lazy_state(lc) {
+        LazyLoaded(c) -> Some(c)
+        _ -> None
+      }
+    }
+  }
+}
+
+fn refresh_all_slot_outlets(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+) -> Nil {
+  let outlets = kernel.inst_coll_values_vec(inst, "slotOutlets")
+  refresh_outlets_loop(tree, inst, outlets, 0, ffi.vec_length(outlets))
+}
+
+fn refresh_outlets_loop(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+  outlets: Vec(kernel.SlotOutletState(host_node)),
+  idx: Int,
+  len: Int,
+) -> Nil {
+  case idx >= len {
+    True -> Nil
+    False -> {
+      let outlet = ffi.vec_get(outlets, idx)
+      let vnode = kernel.inst_get_slot(inst, outlet.name, Empty)
+      kernel.refresh_slot_outlet(tree, inst, outlet, vnode)
+      refresh_outlets_loop(tree, inst, outlets, idx + 1, len)
+    }
+  }
+}
+
+fn mount_headless_spec(
+  scope: RenderScope(host_node),
+  spec: HeadlessSpec(Erased),
+  parent_dom: host_node,
+  anchor: Option(host_node),
+  cursor: Option(HydrationCursor(host_node)),
+) -> MountedNode(host_node) {
+  let tree = scope.tree
+  let parent = scope.tree_parent
+  let declarer = scope.dispatch_scope
+  let depth = kernel.inst_depth(parent) + 1
+  let comp: ErasedHeadless = ffi.unsafe_coerce(spec.component)
+  let inst =
+    mount_headless_instance(
+      tree,
+      Some(parent),
+      Some(declarer),
+      None,
+      scope.path_prefix,
+      depth,
+      comp,
+      spec.key,
+      spec.props,
+      spec.on_emit,
+      spec.render,
+      spec.fallback,
+      spec.on_failure,
+      parent_dom,
+      anchor,
+      cursor,
+    )
+  MountedHeadless(key: spec.key, comp_name: spec.component_name, instance: inst)
+}
+
+fn patch_headless_spec(
+  scope: RenderScope(host_node),
+  old_mounted: MountedNode(host_node),
+  inst: Instance(host_node),
+  spec: HeadlessSpec(Erased),
+  _parent_dom: host_node,
+  _anchor: Option(host_node),
+) -> MountedNode(host_node) {
+  let tree = scope.tree
+  let comp: ErasedHeadless = ffi.unsafe_coerce(spec.component)
+  kernel.inst_set_comp_def(inst, spec.component)
+  kernel.inst_update_callbacks(
+    inst,
+    spec.on_emit,
+    spec.fallback,
+    spec.on_failure,
+  )
+
+  case kernel.inst_extra_has(inst, "failed") {
+    True -> old_mounted
+    False -> {
+      let old_props = kernel.inst_props(inst)
+      let same_props = props_equal(comp.props_equal, old_props, spec.props)
+      let is_dirty = kernel.inst_flag(inst, kernel.f_dirty)
+      let old_render_opt = kernel.inst_extra_opt(inst, "headlessRender")
+      let same_render = case old_render_opt {
+        Some(prev_r) -> ffi.identical(prev_r, spec.render)
+        None -> False
+      }
+      kernel.inst_set_extra_opt(inst, "headlessRender", Some(spec.render))
+
+      case same_props && !is_dirty {
+        True ->
+          case same_render {
+            True -> old_mounted
+            False -> {
+              // Reuse cached `parts` without re-running `comp.parts`, but re-run consumer `render`
+              // so captured parent closure data (e.g. row label edits) updates cleanly!
+              case kernel.inst_extra_opt(inst, "lastParts") {
+                Some(cached_parts) ->
+                  render_headless_with_parts(
+                    tree,
+                    inst,
+                    cached_parts,
+                    spec.render,
+                  )
+                None -> render_instance_now(tree, inst)
+              }
+              old_mounted
+            }
+          }
+        False -> {
+          kernel.inst_set_props(inst, spec.props)
+          case is_dirty {
+            True -> {
+              kernel.inst_set_flag(inst, kernel.f_dirty, False)
+              let _ = ffi.set_delete(tree.dirty, inst)
+              Nil
+            }
+            False -> Nil
+          }
+          case same_props {
+            True -> Nil
+            False -> {
+              sync_shares(tree, inst)
+              case comp.subscriptions {
+                Some(_) -> mark_subs_dirty(tree, inst)
+                None -> Nil
+              }
+              mark_head_dirty_if_needed(tree, inst)
+            }
+          }
+          render_instance_now(tree, inst)
+          old_mounted
+        }
+      }
+    }
+  }
+}
+
+fn props_equal(
+  custom: Option(fn(Erased, Erased) -> Bool),
+  old_props: Erased,
+  new_props: Erased,
+) -> Bool {
+  case ffi.identical_erased(old_props, new_props) {
+    True -> True
+    False ->
+      case custom {
+        Some(eq) -> eq(old_props, new_props)
+        None -> ffi.fast_equal_erased(old_props, new_props)
+      }
+  }
+}
+
+// --- Instance Re-Rendering ---
+
+fn render_instance_now(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+) -> Nil {
+  case
+    kernel.inst_flag(inst, kernel.f_disposed)
+    || kernel.inst_extra_has(inst, "failed")
+    || kernel.inst_flag(inst, kernel.f_deferred)
+  {
+    True -> Nil
+    False -> {
+      kernel.inst_set_flag(inst, kernel.f_rendering, True)
+      let model = kernel.inst_model(inst)
+      let props = kernel.inst_props(inst)
+      case kernel.inst_flag(inst, kernel.f_is_headless) {
+        False -> {
+          let comp: ErasedComponent =
+            ffi.unsafe_coerce(kernel.inst_comp_def(inst))
+          let vctx = make_view_context(inst)
+          case ffi.try_call3(comp.view, vctx, model, props) {
+            Error(err) -> {
+              kernel.inst_set_flag(inst, kernel.f_rendering, False)
+              fail_instance(tree, inst, "view", err)
+            }
+            Ok(vnode) -> {
+              let scope =
+                RenderScope(
+                  tree: tree,
+                  dispatch_scope: inst,
+                  tree_parent: inst,
+                  path_prefix: None,
+                )
+              let parent_dom = kernel.inst_parent_dom(inst)
+              let old_mounted = kernel.inst_mounted(inst)
+              let anchor = case old_mounted, vnode {
+                MountedElement(_, ot, _, _, _, _, _, _, _, _, _, _),
+                  view.Element(nt, _, _, _, _, _, _, _)
+                  if ot == nt
+                -> None
+                _, _ -> kernel.resolve_anchor_after_instance(tree, inst)
+              }
+              let next_mounted =
+                kernel.patch_node(scope, old_mounted, vnode, parent_dom, anchor)
+              case kernel.inst_extra_has(inst, "failed") {
+                True -> kernel.inst_set_flag(inst, kernel.f_rendering, False)
+                False -> {
+                  kernel.inst_set_mounted(inst, next_mounted)
+                  kernel.bind_instance_wrapper_anchor(tree, inst, next_mounted)
+                  kernel.inst_set_flag(inst, kernel.f_rendering, False)
+                  case kernel.inst_has_coll(inst, "keptChildren") {
+                    True -> sweep_owner_kept_evictions(tree, inst)
+                    False -> Nil
+                  }
+                  log_inst_event(tree, inst, LogDrawn, kernel.inst_name(inst))
+                }
+              }
+            }
+          }
+        }
+        True -> {
+          let comp: ErasedHeadless =
+            ffi.unsafe_coerce(kernel.inst_comp_def(inst))
+          let pctx = make_part_context(inst)
+          case ffi.try_call3(comp.parts, pctx, model, props) {
+            Error(err) -> {
+              kernel.inst_set_flag(inst, kernel.f_rendering, False)
+              fail_instance(tree, inst, "parts", err)
+            }
+            Ok(parts) -> {
+              kernel.inst_set_extra_opt(inst, "lastParts", Some(parts))
+              case kernel.inst_extra_opt(inst, "headlessRender") {
+                None -> kernel.inst_set_flag(inst, kernel.f_rendering, False)
+                Some(render_fn) ->
+                  render_headless_with_parts(tree, inst, parts, render_fn)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn render_headless_with_parts(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+  parts: Erased,
+  render_fn: fn(Erased) -> Node(Erased),
+) -> Nil {
+  kernel.inst_set_flag(inst, kernel.f_rendering, True)
+  case ffi.try_call1(render_fn, parts) {
+    Error(err) -> {
+      kernel.inst_set_flag(inst, kernel.f_rendering, False)
+      fail_instance(tree, inst, "headless_render", err)
+    }
+    Ok(vnode) -> {
+      let consumer_scope = option.unwrap(kernel.inst_declarer(inst), inst)
+      let scope =
+        RenderScope(
+          tree: tree,
+          dispatch_scope: consumer_scope,
+          tree_parent: inst,
+          path_prefix: None,
+        )
+      let parent_dom = kernel.inst_parent_dom(inst)
+      let old_mounted = kernel.inst_mounted(inst)
+      let anchor = case old_mounted, vnode {
+        MountedElement(_, ot, _, _, _, _, _, _, _, _, _, _),
+          view.Element(nt, _, _, _, _, _, _, _)
+          if ot == nt
+        -> None
+        _, _ -> kernel.resolve_anchor_after_instance(tree, inst)
+      }
+      let next_mounted =
+        kernel.patch_node(scope, old_mounted, vnode, parent_dom, anchor)
+      case kernel.inst_extra_has(inst, "failed") {
+        True -> kernel.inst_set_flag(inst, kernel.f_rendering, False)
+        False -> {
+          kernel.inst_set_mounted(inst, next_mounted)
+          kernel.bind_instance_wrapper_anchor(tree, inst, next_mounted)
+          kernel.inst_set_flag(inst, kernel.f_rendering, False)
+          case kernel.inst_has_coll(inst, "keptChildren") {
+            True -> sweep_owner_kept_evictions(tree, inst)
+            False -> Nil
+          }
+          log_inst_event(tree, inst, LogDrawn, kernel.inst_name(inst))
+        }
+      }
+    }
+  }
+}
+
+// --- Instance Disposal & KeepAlive Helpers ---
+
+fn dispose_instance(tree: Tree(host_node), inst: Instance(host_node)) -> Nil {
+  case kernel.inst_flag(inst, kernel.f_disposed) {
+    True -> Nil
+    False -> {
+      let was_dirty = kernel.inst_flag(inst, kernel.f_dirty)
+      kernel.inst_set_flag(inst, kernel.f_disposed, True)
+      kernel.inst_set_flag(inst, kernel.f_dirty, False)
+      case kernel.inst_flag(inst, kernel.f_deferred) {
+        True -> resolve_deferred_path(tree, kernel.inst_path(inst))
+        False -> Nil
+      }
+      case was_dirty {
+        True -> {
+          let _ = ffi.set_delete(tree.dirty, inst)
+          Nil
+        }
+        False -> Nil
+      }
+      case ffi.set_size(tree.subs_dirty) > 0 {
+        True -> {
+          let _ = ffi.set_delete(tree.subs_dirty, inst)
+          Nil
+        }
+        False -> Nil
+      }
+      case ffi.set_size(tree.parked_dirty) > 0 {
+        True -> {
+          let _ = ffi.set_delete(tree.parked_dirty, inst)
+          Nil
+        }
+        False -> Nil
+      }
+      case kernel.inst_flag(inst, kernel.f_in_id_map) {
+        True -> {
+          let _ = ffi.map_delete(tree.instances_by_id, kernel.inst_id(inst))
+          Nil
+        }
+        False -> Nil
+      }
+      case kernel.inst_parent(inst) {
+        Some(p) -> kernel.inst_set_delete(p, "children", inst)
+        None -> Nil
+      }
+      case
+        kernel.inst_flag(inst, kernel.f_has_head)
+        && !kernel.inst_flag(inst, kernel.f_parked)
+        && !kernel.inst_flag(inst, kernel.f_deferred)
+      {
+        True -> {
+          ffi.set_ref(tree.has_head_count, ffi.get_ref(tree.has_head_count) - 1)
+          ffi.set_ref(tree.head_dirty, True)
+          kernel.inst_adjust_head_subtree(inst, -1)
+        }
+        False -> Nil
+      }
+
+      // Stop subscriptions & cancel in-flight/queued commands (skip when lazy maps unallocated!)
+      case kernel.inst_has_coll(inst, "activeSubs") {
+        True -> stop_all_subscriptions(tree, inst)
+        False -> Nil
+      }
+      case kernel.inst_has_coll(inst, "runningCmds") {
+        True -> {
+          let _ = ffi.set_delete(tree.cmd_instances, inst)
+          cancel_all_commands(tree, inst)
+        }
+        False -> Nil
+      }
+
+      // Unsubscribe from shared state owners
+      case kernel.inst_has_coll(inst, "readBindings") {
+        True -> unbind_reads(inst)
+        False -> Nil
+      }
+      kernel.inst_clear_coll(inst, "sharedChannels")
+
+      // Dispose all parked KeepAlive entries owned by this instance
+      case kernel.inst_has_coll(inst, "keptChildren") {
+        True -> {
+          let kept_vec = kernel.inst_coll_values_vec(inst, "keptChildren")
+          release_kept_vec(tree, kept_vec, 0, ffi.vec_length(kept_vec))
+          kernel.inst_clear_coll(inst, "keptChildren")
+        }
+        False -> Nil
+      }
+
+      // Release mounted subtree (disposing = True ensures KeepAlives inside also dispose!)
+      let _ = kernel.release_node(tree, kernel.inst_mounted(inst), True)
+
+      // Dispose any remaining child instances (safety net)
+      case kernel.inst_has_coll(inst, "children") {
+        True -> {
+          let children_vec = kernel.inst_coll_values_vec(inst, "children")
+          dispose_children_vec(
+            tree,
+            children_vec,
+            0,
+            ffi.vec_length(children_vec),
+          )
+          kernel.inst_clear_coll(inst, "children")
+        }
+        False -> Nil
+      }
+      kernel.inst_clear_coll(inst, "slotOutlets")
+      kernel.inst_clear_coll(inst, "refs")
+
+      log_inst_event(tree, inst, LogUnmounted, kernel.inst_name(inst))
+    }
+  }
+}
+
+fn release_kept_vec(
+  tree: Tree(host_node),
+  vec: Vec(KeptEntry(host_node)),
+  idx: Int,
+  len: Int,
+) -> Nil {
+  case idx >= len {
+    True -> Nil
+    False -> {
+      let _ = kernel.release_node(tree, ffi.vec_get(vec, idx).mounted, True)
+      release_kept_vec(tree, vec, idx + 1, len)
+    }
+  }
+}
+
+fn dispose_children_vec(
+  tree: Tree(host_node),
+  vec: Vec(Instance(host_node)),
+  idx: Int,
+  len: Int,
+) -> Nil {
+  case idx >= len {
+    True -> Nil
+    False -> {
+      dispose_instance(tree, ffi.vec_get(vec, idx))
+      dispose_children_vec(tree, vec, idx + 1, len)
+    }
+  }
+}
+
+fn sweep_owner_kept_evictions(
+  tree: Tree(host_node),
+  owner: Instance(host_node),
+) -> Nil {
+  ffi.call_ka_sweep(kernel.make_ka_env(tree), owner)
+}
+
+// --- Error Boundaries ---
+
+fn fail_instance(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+  phase: String,
+  err: String,
+) -> Nil {
+  fail_instance_at(tree, inst, phase, err, None)
+}
+
+fn fail_instance_at(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+  phase: String,
+  err: String,
+  cursor: Option(HydrationCursor(host_node)),
+) -> Nil {
+  case
+    kernel.inst_flag(inst, kernel.f_disposed)
+    || kernel.inst_extra_has(inst, "failed")
+  {
+    True -> Nil
+    False -> {
+      let path = kernel.inst_path(inst)
+      kernel.inst_set_extra_opt(inst, "failed", Some(err))
+      kernel.inst_set_flag(inst, kernel.f_dirty, False)
+      let _ = ffi.set_delete(tree.dirty, inst)
+      let _ = ffi.set_delete(tree.subs_dirty, inst)
+      report_error(tree, path, phase, err)
+      log_event(tree, path, LogFailed, phase <> ": " <> err)
+
+      case
+        kernel.inst_flag(inst, kernel.f_has_head)
+        && !kernel.inst_flag(inst, kernel.f_parked)
+      {
+        True -> ffi.set_ref(tree.head_dirty, True)
+        False -> Nil
+      }
+
+      // Close failed subtree cleanly
+      case kernel.inst_has_coll(inst, "activeSubs") {
+        True -> stop_all_subscriptions(tree, inst)
+        False -> Nil
+      }
+      case kernel.inst_has_coll(inst, "runningCmds") {
+        True -> {
+          let _ = ffi.set_delete(tree.cmd_instances, inst)
+          cancel_all_commands(tree, inst)
+        }
+        False -> Nil
+      }
+      case kernel.inst_has_coll(inst, "readBindings") {
+        True -> unbind_reads(inst)
+        False -> Nil
+      }
+      kernel.inst_clear_coll(inst, "sharedChannels")
+      case kernel.inst_has_coll(inst, "keptChildren") {
+        True -> {
+          let kept_vec = kernel.inst_coll_values_vec(inst, "keptChildren")
+          release_kept_vec(tree, kept_vec, 0, ffi.vec_length(kept_vec))
+          kernel.inst_clear_coll(inst, "keptChildren")
+        }
+        False -> Nil
+      }
+
+      // Determine fallback node & scope (parent fallback -> component on_error -> root_fallback -> Empty)
+      let #(fallback_vnode, fb_dispatch) = resolve_fallback(tree, inst, err)
+      let fb_scope =
+        RenderScope(
+          tree: tree,
+          dispatch_scope: fb_dispatch,
+          tree_parent: option.unwrap(kernel.inst_parent(inst), inst),
+          path_prefix: Some(path),
+        )
+
+      let parent_dom = kernel.inst_parent_dom(inst)
+      let old_mounted = kernel.inst_mounted(inst)
+      let anchor = case kernel.first_dom(old_mounted) {
+        Some(d) -> Some(d)
+        None ->
+          case cursor {
+            Some(_) -> kernel.resolve_anchor_after_instance(tree, inst)
+            None -> {
+              let mc_opt: Option(HydrationCursor(host_node)) =
+                kernel.inst_extra_opt(inst, "mountCursor")
+              case mc_opt {
+                Some(mc) ->
+                  case ffi.get_ref(mc.current) {
+                    Some(next_dom) -> Some(next_dom)
+                    None -> kernel.resolve_anchor_after_instance(tree, inst)
+                  }
+                None -> kernel.resolve_anchor_after_instance(tree, inst)
+              }
+            }
+          }
+      }
+      let next_mounted =
+        mount_or_hydrate(
+          tree,
+          fb_scope,
+          fallback_vnode,
+          parent_dom,
+          anchor,
+          cursor,
+        )
+      kernel.unmount_and_remove(tree, old_mounted, parent_dom, True)
+      kernel.inst_set_mounted(inst, next_mounted)
+      kernel.bind_instance_wrapper_anchor(tree, inst, next_mounted)
+
+      // Fire parent `on_failure` callback into the same flush cycle
+      case
+        kernel.inst_extra_opt(inst, "onFailure"),
+        kernel.inst_declarer(inst)
+      {
+        Some(on_fail), Some(parent) ->
+          case kernel.inst_flag(parent, kernel.f_disposed) {
+            True -> Nil
+            False ->
+              case ffi.try_call1(on_fail, err) {
+                Ok(Some(parent_msg)) -> send_erased(tree, parent, parent_msg)
+                Ok(None) -> Nil
+                Error(cb_err) ->
+                  fail_instance(tree, parent, "on_failure", cb_err)
+              }
+          }
+        _, _ -> Nil
+      }
+    }
+  }
+}
+
+fn resolve_fallback(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+  err: String,
+) -> #(Node(Erased), Instance(host_node)) {
+  let parent_scope = option.unwrap(kernel.inst_declarer(inst), inst)
+  case kernel.inst_extra_opt(inst, "fallback") {
+    Some(fb) ->
+      case ffi.try_call1(fb, err) {
+        Ok(node) -> #(node, parent_scope)
+        Error(_) -> #(Empty, parent_scope)
+      }
+    None ->
+      case
+        !kernel.inst_flag(inst, kernel.f_is_headless)
+        && !kernel.inst_flag(inst, kernel.f_deferred)
+      {
+        True -> {
+          let comp: ErasedComponent =
+            ffi.unsafe_coerce(kernel.inst_comp_def(inst))
+          case comp.on_error {
+            Some(on_err) ->
+              case ffi.try_call1(on_err, err) {
+                Ok(node) -> #(node, inst)
+                Error(_) -> #(Empty, inst)
+              }
+            None -> resolve_root_fallback(tree, inst, err)
+          }
+        }
+        False -> resolve_root_fallback(tree, inst, err)
+      }
+  }
+}
+
+fn resolve_root_fallback(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+  err: String,
+) -> #(Node(Erased), Instance(host_node)) {
+  case kernel.inst_parent(inst), tree.opts.root_fallback {
+    None, Some(rfb) ->
+      case ffi.try_call1(rfb, err) {
+        Ok(node) -> #(node, inst)
+        Error(_) -> #(Empty, inst)
+      }
+    _, _ -> #(Empty, inst)
+  }
+}
+
+fn report_error(
+  tree: Tree(host_node),
+  path: String,
+  phase: String,
+  err: String,
+) -> Nil {
+  case tree.opts.on_error {
+    Some(cb) -> cb(path, phase, err)
+    None -> Nil
+  }
+}
+
+// --- Shared State (delegated to tree-shakeable `share_engine`) ---
+
+fn unpack_share_spec(raw: Erased) -> ShareSpecData {
+  let spec: ShareSpec(Erased, Erased, Erased) = ffi.unsafe_coerce(raw)
+  ShareSpecData(
+    key_id: spec.key_id,
+    compute: spec.compute,
+    receive: spec.receive,
+    value_equal: spec.value_equal,
+  )
+}
+
+fn unpack_read_spec(raw: Erased) -> ReadSpecData {
+  let spec: ReadSpec(Erased) = ffi.unsafe_coerce(raw)
+  ReadSpecData(
+    key_id: spec.key_id,
+    optional: spec.optional,
+    on_change: spec.on_change,
+  )
+}
+
+fn make_share_env(tree: Tree(host_node)) -> ShareEnv(Instance(host_node)) {
+  ShareEnv(
+    mark_dirty: fn(inst) { mark_dirty(tree, inst) },
+    push_on_change: fn(reader, on_ch, val) {
+      ffi.vec_push(
+        tree.pending_on_change,
+        PendingOnChange(reader: reader, on_change: on_ch, value: val),
+      )
+    },
+    send_erased: fn(inst, msg) { send_erased(tree, inst, msg) },
+    fail_instance: fn(inst, phase, err) {
+      fail_instance(tree, inst, phase, err)
+    },
+    report_error: fn(path, phase, err) { report_error(tree, path, phase, err) },
+    log_shared_updated: fn(inst, key_id) {
+      log_inst_event(tree, inst, LogSharedUpdated, key_id)
+    },
+  )
+}
+
+fn init_shares(
+  inst: Instance(host_node),
+  shares: List(ShareSpec(Erased, Erased, Erased)),
+  model: Erased,
+  props: Erased,
+) -> Result(Nil, String) {
+  ffi.call_share_init(
+    inst,
+    ffi.unsafe_coerce(shares),
+    unpack_share_spec,
+    model,
+    props,
+  )
+}
+
+fn bind_reads(
+  inst: Instance(host_node),
+  reads: List(ReadSpec(Erased)),
+) -> Result(Nil, String) {
+  ffi.call_share_bind(inst, ffi.unsafe_coerce(reads), unpack_read_spec)
+}
+
+fn unbind_reads(inst: Instance(host_node)) -> Nil {
+  ffi.call_share_unbind(inst)
+}
+
+fn read_shared_for(
+  inst: Instance(host_node),
+  key_id: String,
+) -> Option(Erased) {
+  ffi.call_share_read(inst, key_id)
+}
+
+fn sync_shares(tree: Tree(host_node), inst: Instance(host_node)) -> Nil {
+  case kernel.inst_has_coll(inst, "sharedChannels") {
+    False -> Nil
+    True -> ffi.call_share_sync(make_share_env(tree), inst)
+  }
+}
+
+fn deliver_owner_send(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+  send: OwnerSend,
+) -> Nil {
+  ffi.call_share_send(make_share_env(tree), inst, send.key_id, send.message)
+}
+
+// --- ViewContext & PartContext Builders (Zero-Closure Prototype Objects) ---
+
+fn make_view_context(inst: Instance(host_node)) -> view.ViewContext(Erased) {
+  ffi.make_fast_view_context(inst, read_shared_for, is_running_cmd)
+}
+
+fn make_part_context(
+  inst: Instance(host_node),
+) -> component.PartContext(Erased) {
+  ffi.make_fast_part_context(inst, read_shared_for, is_running_cmd)
+}
+
+// --- Scheduler: enter/leave, send, render_above, Microtask Flush (`hops === 0`) ---
+
+fn enter(tree: Tree(host_node)) -> Nil {
+  ffi.set_ref(tree.entered, ffi.get_ref(tree.entered) + 1)
+}
+
+fn leave(tree: Tree(host_node)) -> Nil {
+  let next = ffi.get_ref(tree.entered) - 1
+  ffi.set_ref(tree.entered, next)
+  case next == 0 {
+    True -> drain_starts(tree, 0)
+    False -> Nil
+  }
+}
+
+fn drain_starts(tree: Tree(host_node), rounds: Int) -> Nil {
+  case
+    ffi.vec_length(tree.starts) == 0
+    || ffi.get_ref(tree.disposed)
+    || tree.opts.is_server
+  {
+    True -> Nil
+    False ->
+      case rounds >= max_start_rounds {
+        True -> {
+          ffi.vec_clear(tree.starts)
+          report_error(
+            tree,
+            "",
+            "command_starts",
+            "Exceeded maximum inline command start rounds (100)",
+          )
+        }
+        False -> {
+          let batch = ffi.vec_copy(tree.starts)
+          ffi.vec_clear(tree.starts)
+          ffi.set_ref(tree.entered, ffi.get_ref(tree.entered) + 1)
+          run_thunks_vec(batch, 0, ffi.vec_length(batch))
+          ffi.set_ref(tree.entered, ffi.get_ref(tree.entered) - 1)
+          drain_starts(tree, rounds + 1)
+        }
+      }
+  }
+}
+
+fn mark_dirty(tree: Tree(host_node), inst: Instance(host_node)) -> Nil {
+  case
+    kernel.inst_flag(inst, kernel.f_disposed)
+    || kernel.inst_extra_has(inst, "failed")
+    || ffi.get_ref(tree.disposed)
+  {
+    True -> Nil
+    False ->
+      case kernel.inst_flag(inst, kernel.f_dirty) {
+        True -> Nil
+        False -> {
+          kernel.inst_set_flag(inst, kernel.f_dirty, True)
+          ffi.set_add(tree.dirty, inst)
+        }
+      }
+  }
+}
+
+fn mark_subs_dirty(tree: Tree(host_node), inst: Instance(host_node)) -> Nil {
+  case tree.opts.is_server || kernel.inst_flag(inst, kernel.f_disposed) {
+    True -> Nil
+    False -> {
+      let has_subs = case kernel.inst_flag(inst, kernel.f_is_headless) {
+        False -> {
+          let comp: ErasedComponent =
+            ffi.unsafe_coerce(kernel.inst_comp_def(inst))
+          option.is_some(comp.subscriptions)
+        }
+        True -> {
+          let comp: ErasedHeadless =
+            ffi.unsafe_coerce(kernel.inst_comp_def(inst))
+          option.is_some(comp.subscriptions)
+        }
+      }
+      case has_subs {
+        True -> ffi.set_add(tree.subs_dirty, inst)
+        False -> Nil
+      }
+    }
+  }
+}
+
+fn mark_head_dirty_if_needed(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+) -> Nil {
+  case
+    kernel.inst_flag(inst, kernel.f_has_head)
+    && !kernel.inst_flag(inst, kernel.f_parked)
+  {
+    True -> ffi.set_ref(tree.head_dirty, True)
+    False -> Nil
+  }
+}
+
+fn schedule_flush(tree: Tree(host_node)) -> Nil {
+  case
+    ffi.get_ref(tree.scheduled)
+    || ffi.get_ref(tree.flushing)
+    || ffi.get_ref(tree.disposed)
+  {
+    True -> Nil
+    False -> {
+      ffi.set_ref(tree.scheduled, True)
+      let sched = case tree.host.schedule {
+        Some(custom) -> custom
+        None -> ffi.schedule_microtask
+      }
+      sched(fn() { flush(tree) })
+    }
+  }
+}
+
+fn dispatch_by_id(tree: Tree(host_node), inst_id: Int, msg: Erased) -> Nil {
+  case ffi.map_get(tree.instances_by_id, inst_id) {
+    Some(inst) -> send_erased(tree, inst, msg)
+    None -> Nil
+  }
+}
+
+/// Before running `update` on `inst`, synchronously render any dirty ancestors top-down
+/// so `inst`'s `props` are always fresh (and dead instances are skipped).
+fn render_above(tree: Tree(host_node), inst: Instance(host_node)) -> Nil {
+  case ffi.set_size(tree.dirty) == 0 {
+    True -> Nil
+    False -> {
+      let dirty_ancestors =
+        collect_dirty_ancestors(kernel.inst_parent(inst), [])
+      render_ancestors_top_down(tree, dirty_ancestors)
+    }
+  }
+}
+
+fn collect_dirty_ancestors(
+  cursor: Option(Instance(host_node)),
+  acc: List(Instance(host_node)),
+) -> List(Instance(host_node)) {
+  case cursor {
+    None -> acc
+    Some(anc) -> {
+      let next_acc = case
+        kernel.inst_flag(anc, kernel.f_dirty)
+        && !kernel.inst_flag(anc, kernel.f_disposed)
+        && !kernel.inst_flag(anc, kernel.f_rendering)
+        && !kernel.inst_extra_has(anc, "failed")
+      {
+        True -> [anc, ..acc]
+        False -> acc
+      }
+      collect_dirty_ancestors(kernel.inst_parent(anc), next_acc)
+    }
+  }
+}
+
+fn render_ancestors_top_down(
+  tree: Tree(host_node),
+  ancestors: List(Instance(host_node)),
+) -> Nil {
+  case ancestors {
+    [] -> Nil
+    [anc, ..rest] -> {
+      case
+        kernel.inst_flag(anc, kernel.f_dirty)
+        && !kernel.inst_flag(anc, kernel.f_disposed)
+        && !kernel.inst_flag(anc, kernel.f_rendering)
+        && !kernel.inst_extra_has(anc, "failed")
+      {
+        True -> {
+          kernel.inst_set_flag(anc, kernel.f_dirty, False)
+          let _ = ffi.set_delete(tree.dirty, anc)
+          render_instance_now(tree, anc)
+        }
+        False -> Nil
+      }
+      render_ancestors_top_down(tree, rest)
+    }
+  }
+}
+
+fn send_erased(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+  msg: Erased,
+) -> Nil {
+  case
+    ffi.get_ref(tree.disposed)
+    || kernel.inst_flag(inst, kernel.f_disposed)
+    || kernel.inst_extra_has(inst, "failed")
+    || kernel.inst_flag(inst, kernel.f_deferred)
+  {
+    True -> Nil
+    False -> {
+      enter(tree)
+      render_above(tree, inst)
+      case
+        kernel.inst_flag(inst, kernel.f_disposed)
+        || kernel.inst_extra_has(inst, "failed")
+      {
+        True -> leave(tree)
+        False -> {
+          log_inst_event(tree, inst, LogMessage, kernel.inst_name(inst))
+          let old_model = kernel.inst_model(inst)
+          let props = kernel.inst_props(inst)
+          let uctx: component.UpdateContext(Erased) =
+            ffi.make_fast_update_context(props, inst, read_shared_for)
+          let update_res = case kernel.inst_flag(inst, kernel.f_is_headless) {
+            False -> {
+              let comp: ErasedComponent =
+                ffi.unsafe_coerce(kernel.inst_comp_def(inst))
+              ffi.try_call3(comp.update, uctx, old_model, msg)
+            }
+            True -> {
+              let comp: ErasedHeadless =
+                ffi.unsafe_coerce(kernel.inst_comp_def(inst))
+              ffi.try_call3(comp.update, uctx, old_model, msg)
+            }
+          }
+          case update_res {
+            Error(err) -> fail_instance(tree, inst, "update", err)
+            Ok(next_step) -> {
+              let model_changed =
+                !ffi.identical_erased(old_model, next_step.model)
+              case model_changed {
+                True -> {
+                  kernel.inst_set_model(inst, next_step.model)
+                  mark_dirty(tree, inst)
+                  sync_shares(tree, inst)
+                  mark_subs_dirty(tree, inst)
+                  mark_head_dirty_if_needed(tree, inst)
+                  case kernel.inst_flag(inst, kernel.f_parked) {
+                    True -> ffi.set_add(tree.parked_dirty, inst)
+                    False -> Nil
+                  }
+                }
+                False -> Nil
+              }
+              apply_step(tree, inst, next_step)
+              case has_pending_flush_work(tree) {
+                True -> schedule_flush(tree)
+                False -> Nil
+              }
+            }
+          }
+          leave(tree)
+        }
+      }
+    }
+  }
+}
+
+fn apply_step(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+  st: Step(Erased, Erased, Erased),
+) -> Nil {
+  // Fast zero-work exit for `step.stay(model)` (99% of init & update steps!)
+  case st.emitted_events, st.owner_sends, st.list_actions, st.commands {
+    [], [], [], [] -> Nil
+    emitted, owner_sends, list_actions, commands -> {
+      // 1. Emitted events -> synchronous dispatch to declaring parent's `on_emit`
+      case emitted {
+        [] -> Nil
+        _ ->
+          list.each(emitted, fn(ev) {
+            log_inst_event(tree, inst, LogEmitted, kernel.inst_name(inst))
+            case kernel.inst_declarer(inst) {
+              None -> ffi.vec_push(tree.emitted_root, ev)
+              Some(parent) ->
+                case kernel.inst_on_emit(inst) {
+                  None -> Nil
+                  Some(on_emit_fn) ->
+                    case kernel.inst_flag(parent, kernel.f_disposed) {
+                      True -> Nil
+                      False ->
+                        case ffi.try_call1(on_emit_fn, ev) {
+                          Ok(Some(parent_msg)) ->
+                            send_erased(tree, parent, parent_msg)
+                          Ok(None) -> Nil
+                          Error(err) ->
+                            fail_instance(tree, parent, "on_emit", err)
+                        }
+                    }
+                }
+            }
+          })
+      }
+
+      // 2. Owner sends (`step.send`) -> synchronous dispatch to nearest enclosing shared owner
+      case owner_sends {
+        [] -> Nil
+        _ ->
+          list.each(owner_sends, fn(os) { deliver_owner_send(tree, inst, os) })
+      }
+
+      // 3. List actions (infinite query LoadMore / ResetQuery)
+      case list_actions, tree.opts.on_list_action {
+        [], _ | _, None -> Nil
+        actions, Some(cb) -> list.each(actions, cb)
+      }
+
+      // 4. Commands (`Normal` -> starts, `OnWork` -> work, `OnCommit` -> committed)
+      case commands {
+        [] -> Nil
+        cmds ->
+          list.each(cmds, fn(cmd) {
+            list.each(command.flatten(cmd), fn(leaf) {
+              enqueue_command(tree, inst, leaf)
+            })
+          })
+      }
+    }
+  }
+}
+
+fn has_pending_flush_work(tree: Tree(host_node)) -> Bool {
+  ffi.set_size(tree.dirty) > 0
+  || ffi.set_size(tree.subs_dirty) > 0
+  || ffi.set_size(tree.parked_dirty) > 0
+  || ffi.vec_length(tree.pending_on_change) > 0
+  || ffi.vec_length(tree.work) > 0
+  || ffi.vec_length(tree.committed) > 0
+  || ffi.vec_length(tree.before_commit_mounts) > 0
+  || ffi.vec_length(tree.after_commit_mounts) > 0
+  || ffi.get_ref(tree.head_dirty)
+}
+
+fn settle_initial_mount(tree: Tree(host_node)) -> Nil {
+  ffi.set_ref(tree.flushing, True)
+  ffi.set_ref(tree.shared_rounds, 0)
+  flush_convergence_loop(tree, 0)
+  sync_head(tree)
+  tree.host.commit()
+  ffi.set_ref(tree.flushing, False)
+  drain_post_commit(tree)
+}
+
+fn flush(tree: Tree(host_node)) -> Nil {
+  case ffi.get_ref(tree.disposed) || ffi.get_ref(tree.flushing) {
+    True -> Nil
+    False -> {
+      ffi.set_ref(tree.scheduled, False)
+      case has_pending_flush_work(tree) {
+        False -> Nil
+        True -> {
+          ffi.set_ref(tree.flushing, True)
+          ffi.set_ref(tree.shared_rounds, 0)
+          flush_convergence_loop(tree, 0)
+          sync_head(tree)
+          tree.host.commit()
+          ffi.set_ref(tree.flushing, False)
+          drain_post_commit(tree)
+        }
+      }
+    }
+  }
+}
+
+fn flush_convergence_loop(tree: Tree(host_node), loop_count: Int) -> Nil {
+  case ffi.get_ref(tree.disposed) || loop_count >= max_flush_loops {
+    True -> Nil
+    False -> {
+      // 1. Evaluate KeepAlive `KeepWhen` eviction predicates for parked instances that updated
+      drain_parked_evictions(tree)
+
+      // 2. Drain `shares` `on_change` rounds (guarded by 100-round cycle cap)
+      drain_pending_on_change(tree)
+
+      // 3. Drain `OnWork` commands
+      case ffi.vec_length(tree.work) > 0 {
+        True -> {
+          let batch = ffi.vec_copy(tree.work)
+          ffi.vec_clear(tree.work)
+          enter(tree)
+          run_thunks_vec(batch, 0, ffi.vec_length(batch))
+          leave(tree)
+        }
+        False -> Nil
+      }
+
+      // 4. Drain dirty instances sorted shallowest-depth first (`depth` ascending!)
+      case ffi.set_size(tree.dirty) > 0 {
+        True -> {
+          let batch = ffi.set_to_vec(tree.dirty)
+          ffi.set_clear(tree.dirty)
+          let len = ffi.vec_length(batch)
+          case len > 1 {
+            True ->
+              ffi.vec_sort_by(batch, fn(a, b) {
+                kernel.inst_depth(a) - kernel.inst_depth(b)
+              })
+            False -> Nil
+          }
+          render_dirty_batch(tree, batch, 0, len)
+        }
+        False -> Nil
+      }
+
+      // 5. Reconcile subscriptions (strict teardown-before-start)
+      case ffi.set_size(tree.subs_dirty) > 0 {
+        True -> {
+          let batch = ffi.set_to_vec(tree.subs_dirty)
+          ffi.set_clear(tree.subs_dirty)
+          reconcile_subs_batch(tree, batch, 0, ffi.vec_length(batch))
+        }
+        False -> Nil
+      }
+
+      // 6. Run `before_commit` element mounts (folding synchronous updates into same frame!)
+      case ffi.vec_length(tree.before_commit_mounts) > 0 {
+        True -> {
+          let batch = ffi.vec_copy(tree.before_commit_mounts)
+          ffi.vec_clear(tree.before_commit_mounts)
+          enter(tree)
+          run_thunks_vec(batch, 0, ffi.vec_length(batch))
+          leave(tree)
+        }
+        False -> Nil
+      }
+
+      // Continue converging if more pre-commit work was produced
+      let more =
+        ffi.set_size(tree.dirty) > 0
+        || ffi.set_size(tree.subs_dirty) > 0
+        || ffi.set_size(tree.parked_dirty) > 0
+        || ffi.vec_length(tree.pending_on_change) > 0
+        || ffi.vec_length(tree.work) > 0
+        || ffi.vec_length(tree.before_commit_mounts) > 0
+      case more {
+        True -> flush_convergence_loop(tree, loop_count + 1)
+        False -> Nil
+      }
+    }
+  }
+}
+
+fn drain_parked_evictions(tree: Tree(host_node)) -> Nil {
+  case ffi.set_size(tree.parked_dirty) == 0 {
+    True -> Nil
+    False -> {
+      let batch = ffi.set_to_vec(tree.parked_dirty)
+      ffi.set_clear(tree.parked_dirty)
+      ffi.call_ka_evict(kernel.make_ka_env(tree), batch)
+    }
+  }
+}
+
+fn drain_pending_on_change(tree: Tree(host_node)) -> Nil {
+  case ffi.vec_length(tree.pending_on_change) == 0 {
+    True -> Nil
+    False -> {
+      let rounds = ffi.get_ref(tree.shared_rounds)
+      case rounds >= max_shared_rounds {
+        True -> {
+          ffi.vec_clear(tree.pending_on_change)
+          report_error(
+            tree,
+            "",
+            "shared",
+            "Shared state on_change cycle limit (100) exceeded",
+          )
+        }
+        False -> {
+          ffi.set_ref(tree.shared_rounds, rounds + 1)
+          let batch = ffi.vec_copy(tree.pending_on_change)
+          ffi.vec_clear(tree.pending_on_change)
+          enter(tree)
+          run_on_change_batch(tree, batch, 0, ffi.vec_length(batch))
+          leave(tree)
+          drain_pending_on_change(tree)
+        }
+      }
+    }
+  }
+}
+
+fn run_on_change_batch(
+  tree: Tree(host_node),
+  batch: Vec(PendingOnChange(host_node)),
+  idx: Int,
+  len: Int,
+) -> Nil {
+  case idx >= len {
+    True -> Nil
+    False -> {
+      let item = ffi.vec_get(batch, idx)
+      case
+        kernel.inst_flag(item.reader, kernel.f_disposed)
+        || kernel.inst_extra_has(item.reader, "failed")
+      {
+        True -> Nil
+        False ->
+          case ffi.try_call1(item.on_change, item.value) {
+            Ok(Some(msg)) -> send_erased(tree, item.reader, msg)
+            Ok(None) -> Nil
+            Error(err) ->
+              fail_instance(tree, item.reader, "read_on_change", err)
+          }
+      }
+      run_on_change_batch(tree, batch, idx + 1, len)
+    }
+  }
+}
+
+fn render_dirty_batch(
+  tree: Tree(host_node),
+  batch: Vec(Instance(host_node)),
+  idx: Int,
+  len: Int,
+) -> Nil {
+  case idx >= len {
+    True -> Nil
+    False -> {
+      let inst = ffi.vec_get(batch, idx)
+      case
+        kernel.inst_flag(inst, kernel.f_dirty)
+        && !kernel.inst_flag(inst, kernel.f_disposed)
+        && !kernel.inst_extra_has(inst, "failed")
+      {
+        True -> {
+          kernel.inst_set_flag(inst, kernel.f_dirty, False)
+          render_instance_now(tree, inst)
+        }
+        False -> Nil
+      }
+      render_dirty_batch(tree, batch, idx + 1, len)
+    }
+  }
+}
+
+fn reconcile_subs_batch(
+  tree: Tree(host_node),
+  batch: Vec(Instance(host_node)),
+  idx: Int,
+  len: Int,
+) -> Nil {
+  case idx >= len {
+    True -> Nil
+    False -> {
+      let inst = ffi.vec_get(batch, idx)
+      case
+        kernel.inst_flag(inst, kernel.f_disposed)
+        || kernel.inst_extra_has(inst, "failed")
+      {
+        True -> Nil
+        False -> reconcile_subscriptions(tree, inst)
+      }
+      reconcile_subs_batch(tree, batch, idx + 1, len)
+    }
+  }
+}
+
+fn drain_post_commit(tree: Tree(host_node)) -> Nil {
+  let has_after = ffi.vec_length(tree.after_commit_mounts) > 0
+  let has_committed = ffi.vec_length(tree.committed) > 0
+  case has_after || has_committed {
+    False -> Nil
+    True -> {
+      let after = ffi.vec_copy(tree.after_commit_mounts)
+      ffi.vec_clear(tree.after_commit_mounts)
+      let committed = ffi.vec_copy(tree.committed)
+      ffi.vec_clear(tree.committed)
+      enter(tree)
+      run_thunks_vec(after, 0, ffi.vec_length(after))
+      run_thunks_vec(committed, 0, ffi.vec_length(committed))
+      leave(tree)
+    }
+  }
+}
+
+fn run_thunks_vec(vec: Vec(fn() -> Nil), idx: Int, len: Int) -> Nil {
+  case idx >= len {
+    True -> Nil
+    False -> {
+      let f = ffi.vec_get(vec, idx)
+      f()
+      run_thunks_vec(vec, idx + 1, len)
+    }
+  }
+}
+
+// --- Command & Subscription Engines (delegated to tree-shakeable `cmd_engine` / `sub_engine`) ---
+
+fn make_cmd_env(tree: Tree(host_node)) -> CmdEnv(Instance(host_node)) {
+  CmdEnv(
+    is_server: tree.opts.is_server,
+    tree_disposed: tree.disposed,
+    log_enabled: tree.log_enabled,
+    on_invalidate: tree.opts.on_invalidate,
+    starts: tree.starts,
+    work: tree.work,
+    committed: tree.committed,
+    add_cmd_inst: fn(inst) { ffi.set_add(tree.cmd_instances, inst) },
+    mark_dirty_and_schedule: fn(inst) {
+      mark_dirty(tree, inst)
+      schedule_flush(tree)
+    },
+    send_erased: fn(inst, msg) { send_erased(tree, inst, msg) },
+    fail_instance: fn(inst, phase, err) {
+      fail_instance(tree, inst, phase, err)
+    },
+    log_started: fn(inst, name) {
+      log_inst_event(tree, inst, LogCommandStarted, name)
+    },
+    log_completed: fn(inst, name) {
+      log_inst_event(tree, inst, LogCommandCompleted, name)
+    },
+    log_interrupted: fn(inst, name) {
+      log_inst_event(tree, inst, LogCommandInterrupted, name)
+    },
+  )
+}
+
+fn enqueue_command(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+  cmd: Command(Erased),
+) -> Nil {
+  ffi.call_cmd_enqueue(make_cmd_env(tree), inst, cmd)
+}
+
+fn cancel_all_commands(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+) -> Nil {
+  case kernel.inst_has_coll(inst, "runningCmds") {
+    False -> Nil
+    True -> ffi.call_cmd_cancel_all(make_cmd_env(tree), inst)
+  }
+}
+
+fn is_running_cmd(
+  inst: Instance(host_node),
+  cmd_name: String,
+  group_opt: Option(String),
+) -> Bool {
+  ffi.call_cmd_is_running(inst, cmd_name, group_opt)
+}
+
+fn make_sub_env(tree: Tree(host_node)) -> SubEnv(Instance(host_node)) {
+  SubEnv(
+    tree_disposed: tree.disposed,
+    send_erased: fn(inst, msg) { send_erased(tree, inst, msg) },
+    fail_instance: fn(inst, phase, err) {
+      fail_instance(tree, inst, phase, err)
+    },
+    log_started: fn(inst, fk) {
+      log_inst_event(tree, inst, LogSubscriptionStarted, fk)
+    },
+    log_stopped: fn(inst, fk) {
+      log_inst_event(tree, inst, LogSubscriptionStopped, fk)
+    },
+  )
+}
+
+fn reconcile_subscriptions(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+) -> Nil {
+  case tree.opts.is_server || kernel.inst_flag(inst, kernel.f_disposed) {
+    True -> Nil
+    False -> {
+      let subs_opt = case kernel.inst_flag(inst, kernel.f_is_headless) {
+        False -> {
+          let comp: ErasedComponent =
+            ffi.unsafe_coerce(kernel.inst_comp_def(inst))
+          comp.subscriptions
+        }
+        True -> {
+          let comp: ErasedHeadless =
+            ffi.unsafe_coerce(kernel.inst_comp_def(inst))
+          comp.subscriptions
+        }
+      }
+      case subs_opt {
+        None -> Nil
+        Some(subs_fn) ->
+          case
+            ffi.try_call2(
+              subs_fn,
+              kernel.inst_model(inst),
+              kernel.inst_props(inst),
+            )
+          {
+            Error(err) -> fail_instance(tree, inst, "subscriptions", err)
+            Ok(sub_tree) ->
+              ffi.call_sub_reconcile(make_sub_env(tree), inst, sub_tree)
+          }
+      }
+    }
+  }
+}
+
+fn stop_all_subscriptions(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+) -> Nil {
+  case kernel.inst_has_coll(inst, "activeSubs") {
+    False -> Nil
+    True -> ffi.call_sub_stop_all(make_sub_env(tree), inst)
+  }
+}
+
+// --- Head Folding Engine (O(active head nodes) via `head_subtree_count`, Tree-Shakeable!) ---
+
+fn sync_head(tree: Tree(host_node)) -> Nil {
+  case ffi.get_ref(tree.head_dirty) {
+    False -> Nil
+    True -> {
+      ffi.set_ref(tree.head_dirty, False)
+      case ffi.get_ref(tree.has_head_count) <= 0 {
+        True ->
+          case ffi.get_ref(tree.last_head_sig) {
+            "" -> Nil
+            _ -> {
+              let empty = head.empty_resolved()
+              ffi.set_ref(tree.last_head, empty)
+              ffi.set_ref(tree.last_head_sig, "")
+              tree.host.apply_head(empty)
+              case tree.opts.on_head_change {
+                Some(cb) -> cb(empty)
+                None -> Nil
+              }
+            }
+          }
+        False -> {
+          let resolved = compute_current_head(tree)
+          let sig = ffi.call_head_sig(resolved)
+          case sig == ffi.get_ref(tree.last_head_sig) {
+            True -> Nil
+            False -> {
+              ffi.set_ref(tree.last_head, resolved)
+              ffi.set_ref(tree.last_head_sig, sig)
+              tree.host.apply_head(resolved)
+              case tree.opts.on_head_change {
+                Some(cb) -> cb(resolved)
+                None -> Nil
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn compute_current_head(tree: Tree(host_node)) -> ResolvedHead {
+  case ffi.get_ref(tree.has_head_count) <= 0, ffi.get_ref(tree.root) {
+    True, _ | _, None -> head.empty_resolved()
+    False, Some(root_inst) ->
+      case build_head_node(root_inst) {
+        None -> head.empty_resolved()
+        Some(hn) -> {
+          let empty = head.empty_resolved()
+          case ffi.try_call2(ffi.call_head_fold, hn, empty) {
+            Ok(resolved) -> resolved
+            Error(_) -> empty
+          }
+        }
+      }
+  }
+}
+
+fn build_head_node(inst: Instance(host_node)) -> Option(HeadNode) {
+  let subtree_count = kernel.inst_head_subtree_count(inst)
+  case
+    subtree_count <= 0
+    || kernel.inst_flag(inst, kernel.f_disposed)
+    || kernel.inst_flag(inst, kernel.f_parked)
+    || kernel.inst_flag(inst, kernel.f_deferred)
+  {
+    True -> None
+    False -> {
+      let own_active = case kernel.inst_flag(inst, kernel.f_has_head) {
+        True -> 1
+        False -> 0
+      }
+      // O(active head subtrees): skip ALL children when no descendant declares `head`!
+      let child_nodes = case
+        subtree_count > own_active && kernel.inst_has_coll(inst, "children")
+      {
+        False -> []
+        True -> {
+          let children_vec = kernel.inst_coll_values_vec(inst, "children")
+          collect_head_children(
+            children_vec,
+            0,
+            ffi.vec_length(children_vec),
+            [],
+          )
+        }
+      }
+      let path = kernel.inst_path(inst)
+      case kernel.inst_extra_has(inst, "failed") {
+        True ->
+          Some(HeadNode(
+            path: path,
+            entries: [],
+            reducer: None,
+            children: child_nodes,
+          ))
+        False ->
+          case own_active == 0 {
+            True ->
+              Some(HeadNode(
+                path: path,
+                entries: [],
+                reducer: None,
+                children: child_nodes,
+              ))
+            False -> {
+              let model = kernel.inst_model(inst)
+              let props = kernel.inst_props(inst)
+              let #(entries, reducer) = case
+                kernel.inst_flag(inst, kernel.f_is_headless)
+              {
+                False -> {
+                  let comp: ErasedComponent =
+                    ffi.unsafe_coerce(kernel.inst_comp_def(inst))
+                  let es = case comp.head {
+                    None -> []
+                    Some(f) ->
+                      case ffi.try_call2(f, model, props) {
+                        Ok(xs) -> xs
+                        Error(_) -> []
+                      }
+                  }
+                  let red = case comp.head_reducer {
+                    None -> None
+                    Some(r) -> Some(fn(rh) { r(model, props, rh) })
+                  }
+                  #(es, red)
+                }
+                True -> {
+                  let comp: ErasedHeadless =
+                    ffi.unsafe_coerce(kernel.inst_comp_def(inst))
+                  let es = case comp.head {
+                    None -> []
+                    Some(f) ->
+                      case ffi.try_call2(f, model, props) {
+                        Ok(xs) -> xs
+                        Error(_) -> []
+                      }
+                  }
+                  let red = case comp.head_reducer {
+                    None -> None
+                    Some(r) -> Some(fn(rh) { r(model, props, rh) })
+                  }
+                  #(es, red)
+                }
+              }
+              Some(HeadNode(
+                path: path,
+                entries: entries,
+                reducer: reducer,
+                children: child_nodes,
+              ))
+            }
+          }
+      }
+    }
+  }
+}
+
+fn collect_head_children(
+  vec: Vec(Instance(host_node)),
+  idx: Int,
+  len: Int,
+  acc: List(HeadNode),
+) -> List(HeadNode) {
+  case idx >= len {
+    True -> acc
+    False -> {
+      let child = ffi.vec_get(vec, idx)
+      let next_acc = case kernel.inst_head_subtree_count(child) > 0 {
+        False -> acc
+        True ->
+          case build_head_node(child) {
+            Some(hn) -> [hn, ..acc]
+            None -> acc
+          }
+      }
+      collect_head_children(vec, idx + 1, len, next_acc)
+    }
+  }
+}
+
+// --- Logging (Silent No-Op in Production, Enabled in `play`) ---
+
+fn log_event(
+  tree: Tree(host_node),
+  path: String,
+  kind: LogKind,
+  detail: String,
+) -> Nil {
+  case tree.log_enabled {
+    False -> Nil
+    True -> {
+      let seq = ffi.get_ref(tree.log_seq) + 1
+      ffi.set_ref(tree.log_seq, seq)
+      ffi.vec_push(
+        tree.log,
+        LogEntry(seq: seq, path: path, kind: kind, detail: detail),
+      )
+    }
+  }
+}
+
+fn log_inst_event(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+  kind: LogKind,
+  detail: String,
+) -> Nil {
+  case tree.log_enabled {
+    False -> Nil
+    True -> log_event(tree, kernel.inst_path(inst), kind, detail)
+  }
+}
