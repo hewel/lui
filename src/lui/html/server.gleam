@@ -456,6 +456,77 @@ fn always_false_cmd(_a: a, _b: b) -> Bool {
   False
 }
 
+type PreparedEval {
+  PreparedEval(
+    model: Erased,
+    instance_id: Int,
+    next_shared: Dict(String, Erased),
+    read_shared: fn(String) -> Option(Erased),
+    head_entries: List(HeadEntry),
+    head_reducer: Option(fn(ResolvedHead) -> ResolvedHead),
+  )
+}
+
+fn prepare_eval(
+  st: RenderState,
+  logic: component.LogicData(Erased, Erased, Erased, Erased),
+  props: Erased,
+  path: String,
+  shared_env: Dict(String, Erased),
+) -> Result(PreparedEval, String) {
+  case validate_reads(logic.reads, shared_env) {
+    Error(err) -> Error(err)
+    Ok(Nil) ->
+      case ffi.try_call1(logic.init, props) {
+        Error(err) -> Error(err)
+        Ok(init_step) -> {
+          let model = init_step.model
+          encode_state_if_present(
+            st,
+            path,
+            logic.restore,
+            logic.state_codec,
+            model,
+          )
+          case extend_shared(shared_env, logic.shares, model, props) {
+            Error(err) -> Error(err)
+            Ok(next_shared) -> {
+              let read_shared = fn(key_id) {
+                case dict.get(shared_env, key_id) {
+                  Ok(v) -> Some(v)
+                  Error(_) -> None
+                }
+              }
+              // Keep ID allocation ahead of user head code, which can render again.
+              let instance_id = ffi.next_uid()
+              let entries = case logic.head {
+                None -> Ok([])
+                Some(h) -> ffi.try_call2(h, model, props)
+              }
+              case entries {
+                Error(err) -> Error(err)
+                Ok(head_entries) -> {
+                  let head_reducer = case logic.head_reducer {
+                    None -> None
+                    Some(r) -> Some(fn(resolved) { r(model, props, resolved) })
+                  }
+                  Ok(PreparedEval(
+                    model:,
+                    instance_id:,
+                    next_shared:,
+                    read_shared:,
+                    head_entries:,
+                    head_reducer:,
+                  ))
+                }
+              }
+            }
+          }
+        }
+      }
+  }
+}
+
 fn eval_component(
   st: RenderState,
   comp: Component(Erased, Erased, Erased, Erased),
@@ -471,88 +542,49 @@ fn eval_component(
   let cp = checkpoint(st.journal)
   let logic = component.component_logic_data(comp)
 
-  let res = case validate_reads(logic.reads, shared_env) {
+  let res = case prepare_eval(st, logic, props, path, shared_env) {
     Error(err) -> Error(err)
-    Ok(Nil) ->
-      case ffi.try_call1(logic.init, props) {
+    Ok(prepared) -> {
+      let ctx =
+        view.make_context(
+          prepared.instance_id,
+          fn() { path },
+          prepared.read_shared,
+          always_false_cmd,
+        )
+      case
+        ffi.try_call3(
+          component.component_view_fn(comp),
+          ctx,
+          prepared.model,
+          props,
+        )
+      {
         Error(err) -> Error(err)
-        Ok(init_step) -> {
-          let model = init_step.model
-          encode_state_if_present(
-            st,
-            path,
-            logic.restore,
-            logic.state_codec,
-            model,
-          )
-
-          case extend_shared(shared_env, logic.shares, model, props) {
+        Ok(root_node) ->
+          case
+            render_node(
+              st,
+              root_node,
+              path,
+              depth,
+              ns,
+              prepared.next_shared,
+              incoming_slots,
+            )
+          {
             Error(err) -> Error(err)
-            Ok(next_shared) -> {
-              let read_shared = fn(key_id) {
-                case dict.get(shared_env, key_id) {
-                  Ok(v) -> Some(v)
-                  Error(_) -> None
-                }
-              }
-              let ctx =
-                view.make_context(
-                  ffi.next_uid(),
-                  fn() { path },
-                  read_shared,
-                  always_false_cmd,
-                )
-
-              let head_entries_res = case logic.head {
-                None -> Ok([])
-                Some(h) -> ffi.try_call2(h, model, props)
-              }
-              case head_entries_res {
-                Error(err) -> Error(err)
-                Ok(head_entries) -> {
-                  let head_reducer = case logic.head_reducer {
-                    None -> None
-                    Some(r) -> Some(fn(resolved) { r(model, props, resolved) })
-                  }
-
-                  case
-                    ffi.try_call3(
-                      component.component_view_fn(comp),
-                      ctx,
-                      model,
-                      props,
-                    )
-                  {
-                    Error(err) -> Error(err)
-                    Ok(root_node) ->
-                      case
-                        render_node(
-                          st,
-                          root_node,
-                          path,
-                          depth,
-                          ns,
-                          next_shared,
-                          incoming_slots,
-                        )
-                      {
-                        Error(err) -> Error(err)
-                        Ok(_) ->
-                          Ok(take_heads_since(
-                            st.journal,
-                            cp,
-                            path,
-                            head_entries,
-                            head_reducer,
-                          ))
-                      }
-                  }
-                }
-              }
-            }
+            Ok(_) ->
+              Ok(take_heads_since(
+                st.journal,
+                cp,
+                path,
+                prepared.head_entries,
+                prepared.head_reducer,
+              ))
           }
-        }
       }
+    }
   }
 
   case res {
@@ -595,100 +627,61 @@ fn eval_headless(
   let props = view.headless_props(spec)
   let render_fn = view.headless_render(spec)
 
-  let res = case validate_reads(logic.reads, shared_env) {
+  let res = case prepare_eval(st, logic, props, child_path, shared_env) {
     Error(err) -> Error(err)
-    Ok(Nil) ->
-      case ffi.try_call1(logic.init, props) {
+    Ok(prepared) -> {
+      let part_ctx =
+        component.make_part_context(
+          prepared.instance_id,
+          depth + 1,
+          fn() { child_path },
+          prepared.read_shared,
+          always_false_cmd,
+        )
+      case
+        ffi.try_call3(
+          component.headless_parts_fn(hcomp),
+          part_ctx,
+          prepared.model,
+          props,
+        )
+      {
         Error(err) -> Error(err)
-        Ok(init_step) -> {
-          let model = init_step.model
-          encode_state_if_present(
-            st,
-            child_path,
-            logic.restore,
-            logic.state_codec,
-            model,
-          )
-
-          case extend_shared(shared_env, logic.shares, model, props) {
+        Ok(parts) ->
+          case ffi.try_call1(render_fn, parts) {
             Error(err) -> Error(err)
-            Ok(next_shared) -> {
-              let read_shared = fn(key_id) {
-                case dict.get(shared_env, key_id) {
-                  Ok(v) -> Some(v)
-                  Error(_) -> None
-                }
-              }
-              let part_ctx =
-                component.make_part_context(
-                  ffi.next_uid(),
+            Ok(rendered_node) ->
+              case
+                render_node(
+                  st,
+                  rendered_node,
+                  child_path,
                   depth + 1,
-                  fn() { child_path },
-                  read_shared,
-                  always_false_cmd,
+                  ns,
+                  prepared.next_shared,
+                  parent_slots,
                 )
-
-              let head_entries_res = case logic.head {
-                None -> Ok([])
-                Some(h) -> ffi.try_call2(h, model, props)
-              }
-              case head_entries_res {
+              {
                 Error(err) -> Error(err)
-                Ok(head_entries) -> {
-                  let head_reducer = case logic.head_reducer {
-                    None -> None
-                    Some(r) -> Some(fn(resolved) { r(model, props, resolved) })
-                  }
-
+                Ok(_) -> {
                   case
-                    ffi.try_call3(
-                      component.headless_parts_fn(hcomp),
-                      part_ctx,
-                      model,
-                      props,
+                    take_heads_since(
+                      st.journal,
+                      cp,
+                      child_path,
+                      prepared.head_entries,
+                      prepared.head_reducer,
                     )
                   {
-                    Error(err) -> Error(err)
-                    Ok(parts) ->
-                      case ffi.try_call1(render_fn, parts) {
-                        Error(err) -> Error(err)
-                        Ok(rendered_node) ->
-                          case
-                            render_node(
-                              st,
-                              rendered_node,
-                              child_path,
-                              depth + 1,
-                              ns,
-                              next_shared,
-                              parent_slots,
-                            )
-                          {
-                            Error(err) -> Error(err)
-                            Ok(_) -> {
-                              case
-                                take_heads_since(
-                                  st.journal,
-                                  cp,
-                                  child_path,
-                                  head_entries,
-                                  head_reducer,
-                                )
-                              {
-                                Some(hn) -> push_head(st.journal, hn)
-                                None -> Nil
-                              }
-                              render_ok
-                            }
-                          }
-                      }
+                    Some(hn) -> push_head(st.journal, hn)
+                    None -> Nil
                   }
+                  render_ok
                 }
               }
-            }
           }
-        }
       }
+    }
   }
 
   case res {
@@ -774,83 +767,75 @@ fn render_fallback_node_safe(
   }
 }
 
-fn render_node(
+fn render_element_node(
   st: RenderState,
-  node: Node(Erased),
   owner_path: String,
   depth: Int,
   ns: Namespace,
   shared_env: Dict(String, Erased),
   slots: Dict(String, SlotBinding),
+  tag: String,
+  _key: Option(String),
+  class_name: String,
+  attrs: List(Attr),
+  styles: List(#(String, String)),
+  _events: List(view.EventHandler(Erased)),
+  _mounts: List(view.MountHook(Erased)),
+  kids: List(Node(Erased)),
 ) -> Result(Nil, String) {
-  case view.node_kind(node) {
-    ElementKind -> {
-      let tag = view.element_tag(node)
-      let el_ns = path_ns.resolve_element_namespace(ns, tag)
-      case attribute.valid_tag_name(el_ns, tag) {
-        False -> Error("Invalid tag name: " <> tag)
-        True -> {
-          let class_name = view.element_class(node)
-          let attrs = view.element_attrs(node)
-          let styles = view.element_styles(node)
-          let kids = view.element_children(node)
+  let el_ns = path_ns.resolve_element_namespace(ns, tag)
+  case attribute.valid_tag_name(el_ns, tag) {
+    False -> Error("Invalid tag name: " <> tag)
+    True -> {
+      write_html(st.journal, "<")
+      write_html(st.journal, tag)
 
-          write_html(st.journal, "<")
-          write_html(st.journal, tag)
+      let effective_class = resolve_effective_class(el_ns, class_name, attrs)
+      case effective_class {
+        "" -> Nil
+        _ -> {
+          write_html(st.journal, " class=\"")
+          write_html(st.journal, policy.escape_attr(effective_class))
+          write_html(st.journal, "\"")
+        }
+      }
 
-          let effective_class =
-            resolve_effective_class(el_ns, class_name, attrs)
-          case effective_class {
-            "" -> Nil
-            _ -> {
-              write_html(st.journal, " class=\"")
-              write_html(st.journal, policy.escape_attr(effective_class))
-              write_html(st.journal, "\"")
+      let textarea_value = render_attrs(st.journal, el_ns, tag, attrs)
+      render_styles(st.journal, styles)
+      write_html(st.journal, ">")
+
+      case el_ns == Html && view.is_void_tag(tag) {
+        True -> render_ok
+        False -> {
+          let normalized = view.normalize_children(kids)
+          case el_ns == Html && tag == "textarea", normalized, textarea_value {
+            True, [], Some(val) -> {
+              case val {
+                "" -> Nil
+                _ -> write_html(st.journal, policy.escape_text(val))
+              }
+              write_html(st.journal, "</textarea>")
+              render_ok
             }
-          }
-
-          let textarea_value = render_attrs(st.journal, el_ns, tag, attrs)
-          render_styles(st.journal, styles)
-          write_html(st.journal, ">")
-
-          case el_ns == Html && view.is_void_tag(tag) {
-            True -> render_ok
-            False -> {
-              let normalized = view.normalize_children(kids)
+            _, _, _ -> {
+              let child_ns = path_ns.child_namespace_for(el_ns, tag)
               case
-                el_ns == Html && tag == "textarea",
-                normalized,
-                textarea_value
+                render_children(
+                  st,
+                  normalized,
+                  owner_path,
+                  depth,
+                  child_ns,
+                  shared_env,
+                  slots,
+                )
               {
-                True, [], Some(val) -> {
-                  case val {
-                    "" -> Nil
-                    _ -> write_html(st.journal, policy.escape_text(val))
-                  }
-                  write_html(st.journal, "</textarea>")
+                Error(err) -> Error(err)
+                Ok(_) -> {
+                  write_html(st.journal, "</")
+                  write_html(st.journal, tag)
+                  write_html(st.journal, ">")
                   render_ok
-                }
-                _, _, _ -> {
-                  let child_ns = path_ns.child_namespace_for(el_ns, tag)
-                  case
-                    render_children(
-                      st,
-                      normalized,
-                      owner_path,
-                      depth,
-                      child_ns,
-                      shared_env,
-                      slots,
-                    )
-                  {
-                    Error(err) -> Error(err)
-                    Ok(_) -> {
-                      write_html(st.journal, "</")
-                      write_html(st.journal, tag)
-                      write_html(st.journal, ">")
-                      render_ok
-                    }
-                  }
                 }
               }
             }
@@ -858,44 +843,73 @@ fn render_node(
         }
       }
     }
+  }
+}
 
-    TextKind -> {
-      let content = view.text_content(node)
-      case content {
-        "" -> Nil
-        _ -> write_html(st.journal, policy.escape_text(content))
+fn render_child_node(
+  st: RenderState,
+  owner_path: String,
+  depth: Int,
+  ns: Namespace,
+  shared_env: Dict(String, Erased),
+  slots: Dict(String, SlotBinding),
+  spec: view.ChildSpec(Erased),
+) -> Result(Nil, String) {
+  let child_path =
+    owner_path
+    <> "/"
+    <> path_ns.child_segment(view.child_name(spec), view.child_key(spec))
+  let child_slots = case view.child_slots(spec) {
+    [] -> dict.new()
+    spec_slots ->
+      list.fold(spec_slots, dict.new(), fn(acc, pair) {
+        dict.insert(
+          acc,
+          pair.0,
+          SlotBinding(node: pair.1, provider_slots: slots),
+        )
+      })
+  }
+  let child_props = view.child_props(spec)
+  let child_fallback = view.child_fallback(spec)
+  let child_loading = view.child_loading_fallback(spec)
+  case view.child_kind(spec) {
+    NormalChildKind | ProvidedSyncKind -> {
+      let child_comp: Component(Erased, Erased, Erased, Erased) =
+        ffi.unsafe_coerce(view.child_kind_payload(spec))
+      case
+        eval_component(
+          st,
+          child_comp,
+          child_props,
+          child_path,
+          depth + 1,
+          ns,
+          shared_env,
+          slots,
+          child_slots,
+          child_fallback,
+        )
+      {
+        Ok(Some(hn)) -> {
+          push_head(st.journal, hn)
+          render_ok
+        }
+        Ok(None) -> render_ok
+        Error(err) -> Error(err)
       }
-      render_ok
     }
 
-    ChildKindNode -> {
-      let spec = view.child_spec(node)
-      let child_path =
-        owner_path
-        <> "/"
-        <> path_ns.child_segment(view.child_name(spec), view.child_key(spec))
-      let child_slots = case view.child_slots(spec) {
-        [] -> dict.new()
-        spec_slots ->
-          list.fold(spec_slots, dict.new(), fn(acc, pair) {
-            dict.insert(
-              acc,
-              pair.0,
-              SlotBinding(node: pair.1, provider_slots: slots),
-            )
-          })
-      }
-      let child_props = view.child_props(spec)
-      let child_fallback = view.child_fallback(spec)
-      let child_loading = view.child_loading_fallback(spec)
-      case view.child_kind(spec) {
-        NormalChildKind | ProvidedSyncKind -> {
-          let child_comp: Component(Erased, Erased, Erased, Erased) =
-            ffi.unsafe_coerce(view.child_kind_payload(spec))
+    FeatureChildKind -> {
+      let feature_id = view.child_kind_feature_id(spec)
+      case dict.get(st.features, feature_id) {
+        Ok(raw_comp) -> {
+          let feat_comp: Component(Erased, Erased, Erased, Erased) =
+            ffi.unsafe_coerce(raw_comp)
           case
             eval_component(
               st,
-              child_comp,
+              feat_comp,
               child_props,
               child_path,
               depth + 1,
@@ -914,124 +928,154 @@ fn render_node(
             Error(err) -> Error(err)
           }
         }
-
-        FeatureChildKind -> {
-          let feature_id = view.child_kind_feature_id(spec)
-          case dict.get(st.features, feature_id) {
-            Ok(raw_comp) -> {
-              let feat_comp: Component(Erased, Erased, Erased, Erased) =
-                ffi.unsafe_coerce(raw_comp)
-              case
-                eval_component(
-                  st,
-                  feat_comp,
-                  child_props,
-                  child_path,
-                  depth + 1,
-                  ns,
-                  shared_env,
-                  slots,
-                  child_slots,
-                  child_fallback,
-                )
-              {
-                Ok(Some(hn)) -> {
-                  push_head(st.journal, hn)
-                  render_ok
-                }
-                Ok(None) -> render_ok
-                Error(err) -> Error(err)
-              }
-            }
-            Error(_) -> {
-              push_deferred(st.journal, child_path)
-              case child_loading {
-                Some(loading) ->
-                  render_fallback_node_safe(
-                    st,
-                    loading,
-                    child_path,
-                    depth + 1,
-                    ns,
-                    shared_env,
-                    child_slots,
-                  )
-                None -> render_ok
-              }
-            }
-          }
-        }
-
-        LazyChildKind | ProvidedLazyKind -> {
-          let handle: LazyComponent(Erased, Erased, Erased, Erased) =
-            ffi.unsafe_coerce(view.child_kind_payload(spec))
-          case component.lazy_state(handle) {
-            LazyLoaded(loaded_comp) ->
-              case
-                eval_component(
-                  st,
-                  loaded_comp,
-                  child_props,
-                  child_path,
-                  depth + 1,
-                  ns,
-                  shared_env,
-                  slots,
-                  child_slots,
-                  child_fallback,
-                )
-              {
-                Ok(Some(hn)) -> {
-                  push_head(st.journal, hn)
-                  render_ok
-                }
-                Ok(None) -> render_ok
-                Error(err) -> Error(err)
-              }
-            LazyFailed(err) ->
-              case child_fallback {
-                Some(fb) ->
-                  render_fallback_node_safe(
-                    st,
-                    fn() { fb(err) },
-                    child_path,
-                    depth,
-                    ns,
-                    shared_env,
-                    slots,
-                  )
-                None -> render_ok
-              }
-            LazyIdle | LazyLoading(_) -> {
-              push_deferred(st.journal, child_path)
-              case child_loading {
-                Some(loading) ->
-                  render_fallback_node_safe(
-                    st,
-                    loading,
-                    child_path,
-                    depth + 1,
-                    ns,
-                    shared_env,
-                    child_slots,
-                  )
-                None -> render_ok
-              }
-            }
+        Error(_) -> {
+          push_deferred(st.journal, child_path)
+          case child_loading {
+            Some(loading) ->
+              render_fallback_node_safe(
+                st,
+                loading,
+                child_path,
+                depth + 1,
+                ns,
+                shared_env,
+                child_slots,
+              )
+            None -> render_ok
           }
         }
       }
     }
 
-    HeadlessKind ->
-      eval_headless(
+    LazyChildKind | ProvidedLazyKind -> {
+      let handle: LazyComponent(Erased, Erased, Erased, Erased) =
+        ffi.unsafe_coerce(view.child_kind_payload(spec))
+      case component.lazy_state(handle) {
+        LazyLoaded(loaded_comp) ->
+          case
+            eval_component(
+              st,
+              loaded_comp,
+              child_props,
+              child_path,
+              depth + 1,
+              ns,
+              shared_env,
+              slots,
+              child_slots,
+              child_fallback,
+            )
+          {
+            Ok(Some(hn)) -> {
+              push_head(st.journal, hn)
+              render_ok
+            }
+            Ok(None) -> render_ok
+            Error(err) -> Error(err)
+          }
+        LazyFailed(err) ->
+          case child_fallback {
+            Some(fb) ->
+              render_fallback_node_safe(
+                st,
+                fn() { fb(err) },
+                child_path,
+                depth,
+                ns,
+                shared_env,
+                slots,
+              )
+            None -> render_ok
+          }
+        LazyIdle | LazyLoading(_) -> {
+          push_deferred(st.journal, child_path)
+          case child_loading {
+            Some(loading) ->
+              render_fallback_node_safe(
+                st,
+                loading,
+                child_path,
+                depth + 1,
+                ns,
+                shared_env,
+                child_slots,
+              )
+            None -> render_ok
+          }
+        }
+      }
+    }
+  }
+}
+
+fn render_headless_node(
+  st: RenderState,
+  owner_path: String,
+  depth: Int,
+  ns: Namespace,
+  shared_env: Dict(String, Erased),
+  slots: Dict(String, SlotBinding),
+  spec: view.HeadlessSpec(Erased),
+) -> Result(Nil, String) {
+  eval_headless(st, spec, owner_path, depth, ns, shared_env, slots)
+}
+
+fn render_node(
+  st: RenderState,
+  node: Node(Erased),
+  owner_path: String,
+  depth: Int,
+  ns: Namespace,
+  shared_env: Dict(String, Erased),
+  slots: Dict(String, SlotBinding),
+) -> Result(Nil, String) {
+  case view.node_kind(node) {
+    ElementKind ->
+      view.with_element6(
+        node,
         st,
-        view.headless_spec(node),
         owner_path,
         depth,
         ns,
         shared_env,
         slots,
+        render_element_node,
+        render_ok,
+      )
+
+    TextKind -> {
+      let content = view.text_content(node)
+      case content {
+        "" -> Nil
+        _ -> write_html(st.journal, policy.escape_text(content))
+      }
+      render_ok
+    }
+
+    ChildKindNode ->
+      view.with_child_spec6(
+        node,
+        st,
+        owner_path,
+        depth,
+        ns,
+        shared_env,
+        slots,
+        render_child_node,
+        render_ok,
+      )
+
+    HeadlessKind ->
+      view.with_headless_spec6(
+        node,
+        st,
+        owner_path,
+        depth,
+        ns,
+        shared_env,
+        slots,
+        render_headless_node,
+        render_ok,
       )
 
     LazyKind ->

@@ -246,7 +246,7 @@ fn sync_shares_loop(
         Error(err) -> env.fail_instance(inst, "shares", err)
         Ok(next_val) -> {
           let old_val = ffi.get_ref(ch.value)
-          let same_res = case ffi.identical_erased(old_val, next_val) {
+          let same_res = case ffi.identical(old_val, next_val) {
             True -> eq_true
             False ->
               case ch.spec.value_equal {

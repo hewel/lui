@@ -54,15 +54,8 @@ pub fn ctx_instance_path(instance: ContextInstance) -> String
 @external(javascript, "../../lui_ffi.mjs", "identical")
 pub fn identical(a: a, b: a) -> Bool
 
-@external(javascript, "../../lui_ffi.mjs", "identical")
-pub fn identical_erased(a: Erased, b: Erased) -> Bool
-
 pub fn fast_equal(a: a, b: a) -> Bool {
   identical(a, b) || a == b
-}
-
-pub fn fast_equal_erased(a: Erased, b: Erased) -> Bool {
-  identical_erased(a, b) || a == b
 }
 
 @external(javascript, "../../lui_ffi.mjs", "next_uid")

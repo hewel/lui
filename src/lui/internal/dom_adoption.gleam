@@ -65,7 +65,7 @@ fn ffi_matches_element(
 pub fn browser(container: DomNode) -> AdoptionAdapter(DomNode) {
   let state = browser_host.create_host_state(container)
   ffi_set_host_hydrating(state)
-  let host = browser_host.build_host(state, None)
+  let host = browser_host.build_live_host(state)
   let live_ops = browser_host.build_browser_ops(state)
   AdoptionAdapter(
     host: host,

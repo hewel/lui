@@ -186,12 +186,29 @@ pub fn get_document_body() -> Option(DomNode)
 @external(javascript, "../../lui_dom_ffi.mjs", "set_title")
 pub fn set_title(title: String) -> Nil
 
+fn noop_set_event(
+  _node: DomNode,
+  _event: String,
+  _options: EventOptions,
+  _handler: fn(EventPayload) -> EventDispatchResult,
+) -> Nil {
+  Nil
+}
+
+fn noop_remove_event(_node: DomNode, _event: String) -> Nil {
+  Nil
+}
+
 /// Construct a browser `Host(DomNode)` scoped to `container` with container-level
 /// delegated event dispatch, controlled property preservation, and managed head sync.
 pub fn make_host(container: DomNode) -> Host(DomNode) {
   let state = ffi_create_host_state(container)
-  build_host(
+  build_host_with_events(
     state,
+    fn(node, event, opts, handler) {
+      ffi_set_event(state, node, event, opts, handler)
+    },
+    fn(node, event) { ffi_remove_event(state, node, event) },
     Some(fn(node, rec, is_first) {
       ffi_set_event_record(state, node, rec, is_first)
     }),
@@ -219,9 +236,22 @@ pub fn build_browser_ops(state: HostState) -> kernel.BrowserOps(DomNode) {
   )
 }
 
+/// Build an internal live-event browser host for `mount_with` and `dom_adoption.browser`
+/// without referencing generic `host_set_event` / `host_remove_event` / `host_set_event_record`.
 @internal
-pub fn build_host(
+pub fn build_live_host(state: HostState) -> Host(DomNode) {
+  build_host_with_events(state, noop_set_event, noop_remove_event, None)
+}
+
+fn build_host_with_events(
   state: HostState,
+  set_event: fn(
+    DomNode,
+    String,
+    EventOptions,
+    fn(EventPayload) -> EventDispatchResult,
+  ) -> Nil,
+  remove_event: fn(DomNode, String) -> Nil,
   set_event_record: Option(fn(DomNode, Option(HostEventRecord), Bool) -> Nil),
 ) -> Host(DomNode) {
   let head_enabled = ffi.new_ref(False)
@@ -240,10 +270,8 @@ pub fn build_host(
       remove_style: ffi_remove_style,
       set_prop: fn(node, name, value) { ffi_set_prop(state, node, name, value) },
       remove_prop: fn(node, name) { ffi_remove_prop(state, node, name) },
-      set_event: fn(node, event, opts, handler) {
-        ffi_set_event(state, node, event, opts, handler)
-      },
-      remove_event: fn(node, event) { ffi_remove_event(state, node, event) },
+      set_event: set_event,
+      remove_event: remove_event,
       clear_events: fn(node) { ffi_clear_events(state, node) },
       set_event_record: set_event_record,
       insert_before: ffi_insert_before,
@@ -293,7 +321,7 @@ pub fn mount_with(
   opts: MountOptions,
 ) -> MountedRoot(msg) {
   let state = ffi_create_host_state(container)
-  let host = build_host(state, None)
+  let host = build_live_host(state)
   let ops = build_browser_ops(state)
   let root_ns =
     path_ns.child_namespace_for(

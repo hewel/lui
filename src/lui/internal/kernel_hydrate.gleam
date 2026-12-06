@@ -120,6 +120,26 @@ pub fn hydrate_node(
   }
 }
 
+fn hydrate_child_direct(
+  scope: RenderScope(host_node),
+  parent_dom: host_node,
+  anchor: Option(host_node),
+  cursor: HydrationCursor(host_node),
+  spec: view.ChildSpec(Erased),
+) -> MountedNode(host_node) {
+  scope.tree.hooks.mount_child(scope, spec, parent_dom, anchor, Some(cursor))
+}
+
+fn hydrate_headless_direct(
+  scope: RenderScope(host_node),
+  parent_dom: host_node,
+  anchor: Option(host_node),
+  cursor: HydrationCursor(host_node),
+  spec: view.HeadlessSpec(Erased),
+) -> MountedNode(host_node) {
+  scope.tree.hooks.mount_headless(scope, spec, parent_dom, anchor, Some(cursor))
+}
+
 fn hydrate_node_tagged(
   scope: RenderScope(host_node),
   node: Node(Erased),
@@ -132,19 +152,14 @@ fn hydrate_node_tagged(
   let host = tree.host
   case kind {
     ElementKind ->
-      hydrate_element(
+      view.with_element4(
+        node,
         scope,
-        view.element_tag(node),
-        view.element_key(node),
-        view.element_class(node),
-        view.element_attrs(node),
-        view.element_styles(node),
-        view.element_events(node),
-        view.element_mounts(node),
-        view.element_children(node),
         parent_dom,
         anchor,
         cursor,
+        hydrate_element,
+        MountedEmpty,
       )
 
     TextKind -> {
@@ -218,21 +233,25 @@ fn hydrate_node_tagged(
     }
 
     ChildKindNode ->
-      tree.hooks.mount_child(
+      view.with_child_spec4(
+        node,
         scope,
-        view.child_spec(node),
         parent_dom,
         anchor,
-        Some(cursor),
+        cursor,
+        hydrate_child_direct,
+        MountedEmpty,
       )
 
     HeadlessKind ->
-      tree.hooks.mount_headless(
+      view.with_headless_spec4(
+        node,
         scope,
-        view.headless_spec(node),
         parent_dom,
         anchor,
-        Some(cursor),
+        cursor,
+        hydrate_headless_direct,
+        MountedEmpty,
       )
 
     LazyKind ->
@@ -298,6 +317,9 @@ fn hydrate_node_tagged(
 
 fn hydrate_element(
   scope: RenderScope(host_node),
+  parent_dom: host_node,
+  anchor: Option(host_node),
+  cursor: HydrationCursor(host_node),
   tag: String,
   key: Option(String),
   class_name: String,
@@ -306,9 +328,6 @@ fn hydrate_element(
   events: List(EventHandler(Erased)),
   mounts: List(MountHook(Erased)),
   children: List(Node(Erased)),
-  parent_dom: host_node,
-  anchor: Option(host_node),
-  cursor: HydrationCursor(host_node),
 ) -> MountedNode(host_node) {
   let el_ns = path_ns.resolve_element_namespace(scope.namespace, tag)
   case attribute.valid_tag_name(el_ns, tag) {

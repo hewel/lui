@@ -98,6 +98,7 @@ import {
   ElementCreation$InvalidTag,
   live_event_names,
   live_event_options,
+  live_event_needs_payload,
   dispatch_live_event,
 } from "./lui/internal/kernel.mjs";
 import {
@@ -113,6 +114,8 @@ import {
   allow_head_link_attr,
   register_browser_node,
   is_browser_node,
+  formatError,
+  perf_now,
 } from "./lui_ffi.mjs";
 
 export const HTML_NS = "http://www.w3.org/1999/xhtml";
@@ -129,10 +132,6 @@ function safeInt32(value) {
   const n = Number(value);
   return Number.isFinite(n) && n >= -2147483648 && n <= 2147483647 ? n | 0 : 0;
 }
-
-const EV_MODE_MAP = 0;
-const EV_MODE_RECORD = 1;
-const EV_MODE_LIVE = 2;
 
 const POINTER_EVENTS = /*#__PURE__*/ new Set([
   "click",
@@ -203,27 +202,6 @@ export function unwrapPropValue(propValue) {
   if (PropValue$isModalProp(propValue)) return MODAL_SENTINEL;
   if (PropValue$isDynamicProp(propValue)) return PropValue$DynamicProp$0(propValue);
   return propValue;
-}
-
-function perfNow() {
-  if (
-    globalThis.performance &&
-    typeof globalThis.performance.now === "function"
-  ) {
-    return globalThis.performance.now();
-  }
-  return Date.now();
-}
-
-function formatError(err) {
-  try {
-    if (err instanceof Error) {
-      return err.message || String(err);
-    }
-    return String(err);
-  } catch (_) {
-    return "Unknown error";
-  }
 }
 
 // =============================================================================
@@ -953,23 +931,24 @@ function writeControlledValue(node, nextVal) {
 }
 
 function scheduleControlledRestore(state, node) {
-  if (state.pendingRestore.has(node)) return;
-  state.pendingRestore.add(node);
+  const pending = (state.pendingRestore ??= new Set());
+  if (pending.has(node)) return;
+  pending.add(node);
   if (state.restoreScheduled) return;
   state.restoreScheduled = true;
   const run = () => {
     state.restoreScheduled = false;
     if (state.disposed) {
-      state.pendingRestore.clear();
+      pending.clear();
       return;
     }
     // Wait one more microtask after runtime flush microtask
     queueMicro(() => {
       if (state.disposed) {
-        state.pendingRestore.clear();
+        pending.clear();
         return;
       }
-      for (const target of state.pendingRestore) {
+      for (const target of pending) {
         if (
           !target.isConnected ||
           !target.__lui_ctrl ||
@@ -991,7 +970,7 @@ function scheduleControlledRestore(state, node) {
           if (target.selected !== desired) target.selected = desired;
         }
       }
-      state.pendingRestore.clear();
+      pending.clear();
     });
   };
   queueMicro(run);
@@ -1138,29 +1117,7 @@ function applyDispatchOutcome(node, evType, domEvent, res) {
   return handled;
 }
 
-function invokeNodeHandler(state, node, evType, domEvent) {
-  if (node.__lui_ev_owner !== state) return false;
-  const evStore = node.__lui_ev;
-  if (!evStore) return false;
-
-  const mode = node.__lui_ev_mode;
-  let opts;
-  let dispatch;
-  if (mode === EV_MODE_MAP) {
-    const entry = evStore[evType];
-    if (!entry) return false;
-    opts = entry.options;
-    dispatch = entry.handler;
-  } else if (mode === EV_MODE_RECORD || mode === EV_MODE_LIVE) {
-    const options = mode === EV_MODE_LIVE
-      ? live_event_options(evStore, evType)
-      : HostEventRecord$HostEventRecord$options_for(evStore)(evType);
-    if (!Option$isSome(options)) return false;
-    opts = Option$Some$0(options);
-  } else {
-    return false;
-  }
-
+function applyDispatchOptions(evType, domEvent, opts) {
   if (
     opts &&
     PreventDefault$isPreventAlways(
@@ -1170,13 +1127,37 @@ function invokeNodeHandler(state, node, evType, domEvent) {
     domEvent.preventDefault();
   }
   applyDragDropOptions(evType, domEvent, opts);
+}
 
+function invokeLiveNodeHandler(_state, node, evType, domEvent) {
+  const evStore = node.__lui_ev;
+  const options = live_event_options(evStore, evType);
+  if (!Option$isSome(options)) return false;
+  applyDispatchOptions(evType, domEvent, Option$Some$0(options));
+  const payload = live_event_needs_payload(evStore, evType)
+    ? extract_event_payload(evType, domEvent, node)
+    : EventPayload$EmptyPayload();
+  const result = dispatch_live_event(evStore, evType, payload);
+  return applyDispatchOutcome(node, evType, domEvent, result);
+}
+
+function invokeRecordNodeHandler(_state, node, evType, domEvent) {
+  const evStore = node.__lui_ev;
+  const options = HostEventRecord$HostEventRecord$options_for(evStore)(evType);
+  if (!Option$isSome(options)) return false;
+  applyDispatchOptions(evType, domEvent, Option$Some$0(options));
   const payload = extract_event_payload(evType, domEvent, node);
-  const result = mode === EV_MODE_LIVE
-    ? dispatch_live_event(evStore, evType, payload)
-    : mode === EV_MODE_RECORD
-      ? HostEventRecord$HostEventRecord$dispatch(evStore)(evType, payload)
-      : dispatch(payload);
+  const result = HostEventRecord$HostEventRecord$dispatch(evStore)(evType, payload);
+  return applyDispatchOutcome(node, evType, domEvent, result);
+}
+
+function invokeMapNodeHandler(_state, node, evType, domEvent) {
+  const evStore = node.__lui_ev;
+  const entry = evStore[evType];
+  if (!entry) return false;
+  const { options, handler } = entry;
+  applyDispatchOptions(evType, domEvent, options);
+  const result = handler(extract_event_payload(evType, domEvent, node));
   return applyDispatchOutcome(node, evType, domEvent, result);
 }
 
@@ -1197,8 +1178,8 @@ function dispatchDelegatedEvent(state, evType, domEvent) {
     const path = domEvent.composedPath();
     for (let i = 0; i < path.length; i++) {
       const node = path[i];
-      if (node && node.__lui_ev && node.__lui_ev_owner === state) {
-        if (invokeNodeHandler(state, node, evType, domEvent)) {
+      if (node && node.__lui_ev_owner === state && node.__lui_ev_invoke) {
+        if (node.__lui_ev_invoke(state, node, evType, domEvent)) {
           return;
         }
       }
@@ -1210,8 +1191,8 @@ function dispatchDelegatedEvent(state, evType, domEvent) {
   // Zero-allocation walk from target up to container, ignoring nodes owned by nested roots.
   let cur = target;
   while (cur) {
-    if (cur.__lui_ev && cur.__lui_ev_owner === state) {
-      if (invokeNodeHandler(state, cur, evType, domEvent)) {
+    if (cur.__lui_ev_owner === state && cur.__lui_ev_invoke) {
+      if (cur.__lui_ev_invoke(state, cur, evType, domEvent)) {
         return;
       }
     }
@@ -1221,15 +1202,13 @@ function dispatchDelegatedEvent(state, evType, domEvent) {
 }
 
 function ensureDelegated(state, evType) {
-  if (state.listening.has(evType)) return;
+  if (state.delegatedListeners.has(evType)) return;
   if (
     !state.container ||
     typeof state.container.addEventListener !== "function"
   ) {
     return;
   }
-  state.listening.add(evType);
-
   let listener;
   if (evType === "pointermove") {
     listener = (domEvent) => {
@@ -1276,14 +1255,15 @@ function attachDirectListener(state, node, evType) {
   if (map.has(evType)) return;
   const listener = (domEvent) => {
     if (state && state.disposed) return;
-    if (node.__lui_ev_owner !== state) return;
-    invokeNodeHandler(state, node, evType, domEvent);
+    if (node.__lui_ev_owner === state && node.__lui_ev_invoke) {
+      node.__lui_ev_invoke(state, node, evType, domEvent);
+    }
   };
   map.set(evType, listener);
   // Native options are fixed; dispatch reads the current Gleam options.
   node.addEventListener(evType, listener, false);
   if (state) {
-    state.directNodes.add(node);
+    (state.directNodes ??= new Set()).add(node);
   }
 }
 
@@ -1301,7 +1281,7 @@ function detachDirectListener(state, node, evType) {
       const owner = node.__lui_direct_owner || state || null;
       node.__lui_direct = null;
       node.__lui_direct_owner = null;
-      if (owner) owner.directNodes.delete(node);
+      if (owner && owner.directNodes !== null) owner.directNodes.delete(node);
     }
   }
 }
@@ -1320,7 +1300,7 @@ function clearDirectListenersOnNode(state, node) {
     map.clear();
     node.__lui_direct = null;
     node.__lui_direct_owner = null;
-    if (owner) owner.directNodes.delete(node);
+    if (owner && owner.directNodes !== null) owner.directNodes.delete(node);
   }
 }
 
@@ -1350,17 +1330,30 @@ export function enable_dom_head() {
   return apply_document_head;
 }
 
+function captureHeadBaseline() {
+  const htmlEl = document.documentElement;
+  return {
+    title: document.title,
+    lang: htmlEl ? htmlEl.getAttribute("lang") : null,
+    dir: htmlEl ? htmlEl.getAttribute("dir") : null,
+  };
+}
+
 function retainHeadBaseline() {
   if (typeof document === "undefined") return;
-  if (headMountCount === 0) {
-    const htmlEl = document.documentElement;
-    headBaseline = {
-      title: document.title,
-      lang: htmlEl ? htmlEl.getAttribute("lang") : null,
-      dir: htmlEl ? htmlEl.getAttribute("dir") : null,
-    };
-  }
+  if (headMountCount === 0) headBaseline = captureHeadBaseline();
   headMountCount += 1;
+}
+
+function restoreElementClassesAndData(el, managedClasses, managedData) {
+  if (!el) return;
+  for (const cls of managedClasses) {
+    el.classList.remove(cls);
+  }
+  for (const [k, prev] of managedData) {
+    if (prev === null) el.removeAttribute(k);
+    else el.setAttribute(k, prev);
+  }
 }
 
 function releaseHeadBaseline() {
@@ -1374,24 +1367,9 @@ function releaseHeadBaseline() {
       else htmlEl.setAttribute("lang", headBaseline.lang);
       if (headBaseline.dir === null) htmlEl.removeAttribute("dir");
       else htmlEl.setAttribute("dir", headBaseline.dir);
-      for (const cls of managedHtmlClasses) {
-        htmlEl.classList.remove(cls);
-      }
-      for (const [k, prev] of managedHtmlData.entries()) {
-        if (prev === null) htmlEl.removeAttribute(k);
-        else htmlEl.setAttribute(k, prev);
-      }
     }
-    const bodyEl = document.body;
-    if (bodyEl) {
-      for (const cls of managedBodyClasses) {
-        bodyEl.classList.remove(cls);
-      }
-      for (const [k, prev] of managedBodyData.entries()) {
-        if (prev === null) bodyEl.removeAttribute(k);
-        else bodyEl.setAttribute(k, prev);
-      }
-    }
+    restoreElementClassesAndData(htmlEl, managedHtmlClasses, managedHtmlData);
+    restoreElementClassesAndData(document.body, managedBodyClasses, managedBodyData);
     managedHtmlClasses.clear();
     managedBodyClasses.clear();
     managedHtmlData.clear();
@@ -1406,16 +1384,56 @@ function releaseHeadBaseline() {
   }
 }
 
+function reconcileElementClassesAndData(
+  el,
+  classesList,
+  dataList,
+  managedClasses,
+  managedData,
+  adoptExistingSsrClasses,
+) {
+  // Preserve pre-existing shell classes unless adopted on initial hydration.
+  const nextClasses = new Set();
+  for (let cur = classesList; List$isNonEmpty(cur); cur = List$NonEmpty$rest(cur)) {
+    nextClasses.add(List$NonEmpty$first(cur));
+  }
+  for (const cls of managedClasses) {
+    if (!nextClasses.has(cls)) {
+      el.classList.remove(cls);
+      managedClasses.delete(cls);
+    }
+  }
+  for (const cls of nextClasses) {
+    if (!cls) continue;
+    if (!el.classList.contains(cls)) {
+      el.classList.add(cls);
+      managedClasses.add(cls);
+    } else if (adoptExistingSsrClasses) {
+      managedClasses.add(cls);
+    }
+  }
+
+  const nextData = new Map();
+  for (let cur = dataList; List$isNonEmpty(cur); cur = List$NonEmpty$rest(cur)) {
+    const [k, v] = List$NonEmpty$first(cur);
+    if (valid_data_attribute_js(k)) nextData.set(ascii_lower(k), v);
+  }
+  for (const [k, prev] of managedData) {
+    if (!nextData.has(k)) {
+      if (prev === null) el.removeAttribute(k);
+      else el.setAttribute(k, prev);
+      managedData.delete(k);
+    }
+  }
+  for (const [k, v] of nextData) {
+    if (!managedData.has(k)) managedData.set(k, el.getAttribute(k));
+    el.setAttribute(k, v);
+  }
+}
+
 function applyDocumentHeadImpl(head, adoptExistingSsrClasses) {
   if (typeof document === "undefined" || !head) return undefined;
-  if (headBaseline === null) {
-    const htmlEl = document.documentElement;
-    headBaseline = {
-      title: document.title,
-      lang: htmlEl ? htmlEl.getAttribute("lang") : null,
-      dir: htmlEl ? htmlEl.getAttribute("dir") : null,
-    };
-  }
+  if (headBaseline === null) headBaseline = captureHeadBaseline();
 
   // Title
   const titleOpt = ResolvedHead$ResolvedHead$title(head);
@@ -1450,92 +1468,27 @@ function applyDocumentHeadImpl(head, adoptExistingSsrClasses) {
       else htmlEl.setAttribute("dir", headBaseline.dir);
     }
 
-    // html classes: only mark classes as managed when lui added them (or adopted
-    // from initial SSR head on a hydrating host), preserving pre-existing shell classes.
-    const nextHtmlClasses = new Set(
-      listToArray(ResolvedHead$ResolvedHead$html_classes(head)),
+    reconcileElementClassesAndData(
+      htmlEl,
+      ResolvedHead$ResolvedHead$html_classes(head),
+      ResolvedHead$ResolvedHead$html_data(head),
+      managedHtmlClasses,
+      managedHtmlData,
+      adoptExistingSsrClasses,
     );
-    for (const cls of managedHtmlClasses) {
-      if (!nextHtmlClasses.has(cls)) {
-        htmlEl.classList.remove(cls);
-        managedHtmlClasses.delete(cls);
-      }
-    }
-    for (const cls of nextHtmlClasses) {
-      if (!cls) continue;
-      if (!htmlEl.classList.contains(cls)) {
-        htmlEl.classList.add(cls);
-        managedHtmlClasses.add(cls);
-      } else if (adoptExistingSsrClasses) {
-        managedHtmlClasses.add(cls);
-      }
-    }
-
-    // html data-*
-    const rawHtmlData = listToArray(ResolvedHead$ResolvedHead$html_data(head));
-    const nextHtmlData = new Map();
-    for (let i = 0; i < rawHtmlData.length; i++) {
-      const [k, v] = rawHtmlData[i];
-      if (!valid_data_attribute_js(k)) continue;
-      nextHtmlData.set(ascii_lower(k), v);
-    }
-    for (const [k, prev] of managedHtmlData.entries()) {
-      if (!nextHtmlData.has(k)) {
-        if (prev === null) htmlEl.removeAttribute(k);
-        else htmlEl.setAttribute(k, prev);
-        managedHtmlData.delete(k);
-      }
-    }
-    for (const [k, v] of nextHtmlData.entries()) {
-      if (!managedHtmlData.has(k)) {
-        managedHtmlData.set(k, htmlEl.getAttribute(k));
-      }
-      htmlEl.setAttribute(k, v);
-    }
   }
 
   // body classes & data-*
   const bodyEl = document.body;
   if (bodyEl) {
-    const nextBodyClasses = new Set(
-      listToArray(ResolvedHead$ResolvedHead$body_classes(head)),
+    reconcileElementClassesAndData(
+      bodyEl,
+      ResolvedHead$ResolvedHead$body_classes(head),
+      ResolvedHead$ResolvedHead$body_data(head),
+      managedBodyClasses,
+      managedBodyData,
+      adoptExistingSsrClasses,
     );
-    for (const cls of managedBodyClasses) {
-      if (!nextBodyClasses.has(cls)) {
-        bodyEl.classList.remove(cls);
-        managedBodyClasses.delete(cls);
-      }
-    }
-    for (const cls of nextBodyClasses) {
-      if (!cls) continue;
-      if (!bodyEl.classList.contains(cls)) {
-        bodyEl.classList.add(cls);
-        managedBodyClasses.add(cls);
-      } else if (adoptExistingSsrClasses) {
-        managedBodyClasses.add(cls);
-      }
-    }
-
-    const rawBodyData = listToArray(ResolvedHead$ResolvedHead$body_data(head));
-    const nextBodyData = new Map();
-    for (let i = 0; i < rawBodyData.length; i++) {
-      const [k, v] = rawBodyData[i];
-      if (!valid_data_attribute_js(k)) continue;
-      nextBodyData.set(ascii_lower(k), v);
-    }
-    for (const [k, prev] of managedBodyData.entries()) {
-      if (!nextBodyData.has(k)) {
-        if (prev === null) bodyEl.removeAttribute(k);
-        else bodyEl.setAttribute(k, prev);
-        managedBodyData.delete(k);
-      }
-    }
-    for (const [k, v] of nextBodyData.entries()) {
-      if (!managedBodyData.has(k)) {
-        managedBodyData.set(k, bodyEl.getAttribute(k));
-      }
-      bodyEl.setAttribute(k, v);
-    }
   }
 
   // Reconcile managed <meta>, <link>, <script type="application/ld+json"> in document.head
@@ -1667,12 +1620,11 @@ export function create_host_state(container) {
     container,
     hydrating: false,
     headApplied: false,
-    listening: new Set(),
     delegatedListeners: new Map(),
-    directNodes: new Set(),
-    openDialogs: new Set(),
-    pendingTopLayer: new Map(),
-    pendingRestore: new Set(),
+    directNodes: null,
+    openDialogs: null,
+    pendingTopLayer: null,
+    pendingRestore: null,
     restoreScheduled: false,
     controlledAttached: false,
     controlledCleanup: null,
@@ -1738,23 +1690,16 @@ export function host_set_prop(state, node, name, propValue) {
     }
     if (name === "open") {
       if (node.tagName === "DIALOG") {
-        if (raw === MODAL_SENTINEL) {
-          state.pendingTopLayer.set(node, {
+        if (raw) {
+          (state.pendingTopLayer ??= new Map()).set(node, {
             kind: "dialog",
-            modal: true,
+            modal: raw === MODAL_SENTINEL,
             open: true,
           });
-          state.openDialogs.add(node);
-        } else if (Boolean(raw)) {
-          state.pendingTopLayer.set(node, {
-            kind: "dialog",
-            modal: false,
-            open: true,
-          });
-          state.openDialogs.add(node);
+          (state.openDialogs ??= new Set()).add(node);
         } else {
-          state.pendingTopLayer.delete(node);
-          state.openDialogs.delete(node);
+          if (state.pendingTopLayer !== null) state.pendingTopLayer.delete(node);
+          if (state.openDialogs !== null) state.openDialogs.delete(node);
           if (node.open && typeof node.close === "function") {
             node.close();
           } else {
@@ -1768,7 +1713,7 @@ export function host_set_prop(state, node, name, propValue) {
       return undefined;
     }
     if (name === "popoverOpen") {
-      state.pendingTopLayer.set(node, {
+      (state.pendingTopLayer ??= new Map()).set(node, {
         kind: "popover",
         open: Boolean(raw),
       });
@@ -1781,11 +1726,11 @@ export function host_set_prop(state, node, name, propValue) {
 }
 
 export function host_remove_prop(state, node, name) {
-  if (name === "open") {
-    state.pendingTopLayer.delete(node);
-    state.openDialogs.delete(node);
-  } else if (name === "popoverOpen") {
-    state.pendingTopLayer.delete(node);
+  if (name === "open" || name === "popoverOpen") {
+    if (state.pendingTopLayer !== null) state.pendingTopLayer.delete(node);
+    if (name === "open" && state.openDialogs !== null) {
+      state.openDialogs.delete(node);
+    }
   }
   return remove_prop(node, name);
 }
@@ -1794,19 +1739,19 @@ export function host_set_event(state, node, evType, options, handler) {
   let evStore = node.__lui_ev;
   if (
     !evStore ||
-    node.__lui_ev_mode !== EV_MODE_MAP ||
+    node.__lui_ev_invoke !== invokeMapNodeHandler ||
     node.__lui_ev_owner !== state
   ) {
     clearDirectListenersOnNode(null, node);
     evStore = Object.create(null);
     node.__lui_ev = evStore;
-    node.__lui_ev_mode = EV_MODE_MAP;
+    node.__lui_ev_invoke = invokeMapNodeHandler;
     node.__lui_ev_owner = state;
   }
   evStore[evType] = { options, handler };
   if (is_direct_event(evType)) {
     attachDirectListener(state, node, evType);
-  } else if (!state.listening.has(evType)) {
+  } else if (!state.delegatedListeners.has(evType)) {
     ensureDelegated(state, evType);
   }
   return undefined;
@@ -1815,12 +1760,12 @@ export function host_set_event(state, node, evType, options, handler) {
 export function host_remove_event(state, node, evType) {
   if (node.__lui_ev_owner === state) {
     const evStore = node.__lui_ev;
-    if (evStore && node.__lui_ev_mode === EV_MODE_MAP) {
+    if (evStore && node.__lui_ev_invoke === invokeMapNodeHandler) {
       delete evStore[evType];
+      if (is_direct_event(evType)) {
+        detachDirectListener(state, node, evType);
+      }
     }
-  }
-  if (is_direct_event(evType)) {
-    detachDirectListener(state, node, evType);
   }
   return undefined;
 }
@@ -1829,7 +1774,7 @@ export function host_clear_events(state, node) {
   if (!node) return undefined;
   if (node.__lui_ev_owner === state || state === null) {
     node.__lui_ev = null;
-    node.__lui_ev_mode = EV_MODE_MAP;
+    node.__lui_ev_invoke = null;
     node.__lui_ev_owner = null;
   }
   clearDirectListenersOnNode(state, node);
@@ -1842,7 +1787,7 @@ export function host_set_event_record(state, node, optRecord, _isFirst) {
   const prevOwner = node.__lui_ev_owner;
   if (prevOwner && prevOwner !== state) clearDirectListenersOnNode(prevOwner, node);
   node.__lui_ev = rec;
-  node.__lui_ev_mode = EV_MODE_RECORD;
+  node.__lui_ev_invoke = invokeRecordNodeHandler;
   node.__lui_ev_owner = state;
 
   reconcileEventListeners(
@@ -1858,14 +1803,14 @@ export function host_bind_live_events(state, node, binding, namesChanged) {
   if (
     !namesChanged &&
     prevOwner === state &&
-    node.__lui_ev_mode === EV_MODE_LIVE
+    node.__lui_ev_invoke === invokeLiveNodeHandler
   ) {
     node.__lui_ev = binding;
     return undefined;
   }
   if (prevOwner && prevOwner !== state) clearDirectListenersOnNode(prevOwner, node);
   node.__lui_ev = binding;
-  node.__lui_ev_mode = EV_MODE_LIVE;
+  node.__lui_ev_invoke = invokeLiveNodeHandler;
   node.__lui_ev_owner = state;
   reconcileEventListeners(state, node, live_event_names(binding));
   return undefined;
@@ -1880,7 +1825,7 @@ function reconcileEventListeners(state, node, names) {
       if (directNeeded === null) directNeeded = new Set();
       directNeeded.add(evType);
       attachDirectListener(state, node, evType);
-    } else if (!state.listening.has(evType)) {
+    } else if (!state.delegatedListeners.has(evType)) {
       ensureDelegated(state, evType);
     }
     cur = List$NonEmpty$rest(cur);
@@ -1901,7 +1846,7 @@ export function host_remove_node(state, parent, node) {
   if (!node) return undefined;
   if (parent && node.parentNode !== parent) return undefined;
   // O(1) direct per-node cleanup (subtree direct listeners & open dialogs are released via kernel.release_node)
-  if (state.openDialogs.has(node)) {
+  if (state.openDialogs !== null && state.openDialogs.has(node)) {
     if (node.open && typeof node.close === "function") {
       try {
         node.close();
@@ -1910,12 +1855,10 @@ export function host_remove_node(state, parent, node) {
       }
     }
     state.openDialogs.delete(node);
-    state.pendingTopLayer.delete(node);
   }
+  if (state.pendingTopLayer !== null) state.pendingTopLayer.delete(node);
   host_clear_events(state, node);
-  if (state.pendingRestore.size > 0) {
-    state.pendingRestore.delete(node);
-  }
+  if (state.pendingRestore !== null) state.pendingRestore.delete(node);
   if (parent) {
     parent.removeChild(node);
   } else if (node.parentNode) {
@@ -1927,7 +1870,7 @@ export function host_remove_node(state, parent, node) {
 export function host_clear_children(state, parent) {
   if (!parent) return undefined;
   if (parent === state.container) {
-    if (state.openDialogs.size > 0) {
+    if (state.openDialogs !== null && state.openDialogs.size > 0) {
       for (const dlg of state.openDialogs) {
         if (dlg.open && typeof dlg.close === "function") {
           try {
@@ -1938,27 +1881,28 @@ export function host_clear_children(state, parent) {
         }
       }
       state.openDialogs.clear();
-      state.pendingTopLayer.clear();
     }
-    if (state.directNodes.size > 0) {
+    if (state.pendingTopLayer !== null) state.pendingTopLayer.clear();
+    if (state.directNodes !== null) {
       for (const dn of state.directNodes) {
         host_clear_events(state, dn);
       }
       state.directNodes.clear();
     }
-    state.pendingRestore.clear();
+    if (state.pendingRestore !== null) state.pendingRestore.clear();
   }
   parent.textContent = "";
   return undefined;
 }
 
 export function host_commit(state) {
-  if (state.pendingTopLayer.size === 0) return undefined;
+  const pending = state.pendingTopLayer;
+  if (pending === null || pending.size === 0) return undefined;
   const scrollX = typeof window !== "undefined" ? window.scrollX || 0 : 0;
   const scrollY = typeof window !== "undefined" ? window.scrollY || 0 : 0;
 
-  const entries = Array.from(state.pendingTopLayer.entries());
-  state.pendingTopLayer.clear();
+  const entries = Array.from(pending.entries());
+  pending.clear();
   if (entries.length > 1) {
     entries.sort(([a], [b]) => {
       if (a === b) return 0;
@@ -2045,25 +1989,28 @@ export function host_dispose(state) {
     }
   }
   state.delegatedListeners.clear();
-  state.listening.clear();
 
-  for (const node of state.directNodes) {
-    host_clear_events(state, node);
+  if (state.directNodes !== null) {
+    for (const node of state.directNodes) {
+      host_clear_events(state, node);
+    }
+    state.directNodes.clear();
   }
-  state.directNodes.clear();
 
-  for (const dlg of state.openDialogs) {
-    if (dlg.open && typeof dlg.close === "function") {
-      try {
-        dlg.close();
-      } catch (_) {
-        // Ignore
+  if (state.openDialogs !== null) {
+    for (const dlg of state.openDialogs) {
+      if (dlg.open && typeof dlg.close === "function") {
+        try {
+          dlg.close();
+        } catch (_) {
+          // Ignore
+        }
       }
     }
+    state.openDialogs.clear();
   }
-  state.openDialogs.clear();
-  state.pendingTopLayer.clear();
-  state.pendingRestore.clear();
+  if (state.pendingTopLayer !== null) state.pendingTopLayer.clear();
+  if (state.pendingRestore !== null) state.pendingRestore.clear();
 
   if (state.controlledCleanup) {
     state.controlledCleanup();
@@ -2125,14 +2072,14 @@ export function on_animation_frame(callback) {
     if (useRaf) {
       handle = globalThis.requestAnimationFrame(tick);
     } else {
-      handle = globalThis.setTimeout(() => tick(perfNow()), 16);
+      handle = globalThis.setTimeout(() => tick(perf_now()), 16);
     }
   }
 
   if (useRaf) {
     handle = globalThis.requestAnimationFrame(tick);
   } else {
-    handle = globalThis.setTimeout(() => tick(perfNow()), 16);
+    handle = globalThis.setTimeout(() => tick(perf_now()), 16);
   }
 
   return () => {

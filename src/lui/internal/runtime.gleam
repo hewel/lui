@@ -14,10 +14,10 @@ import lui/internal/ffi.{type Erased, type Vec}
 import lui/internal/instance.{type Instance}
 import lui/internal/kernel.{
   type AdoptionAdapter, type ErasedComponent, type ErasedHeadless,
-  type ErasedLazy, type HydrationCursor, type KeptEntry, type MountedNode,
-  type PendingOnChange, type RenderScope, type RestoreSaved, type Tree,
-  MountedChild, MountedElement, MountedEmpty, MountedHeadless, PendingOnChange,
-  RenderScope, RuntimeHooks, Tree,
+  type ErasedLazy, type EventOps, type HydrationCursor, type KeptEntry,
+  type MountedNode, type PendingOnChange, type RenderScope, type RestoreSaved,
+  type Tree, LogBuffer, MountedChild, MountedElement, MountedEmpty,
+  MountedHeadless, PendingOnChange, RenderScope, RuntimeHooks, Tree,
 }
 import lui/internal/path_ns
 import lui/internal/share_engine.{
@@ -60,7 +60,17 @@ pub fn mount_root(
   props: props,
   opts: MountOptions,
 ) -> MountedRoot(msg) {
-  mount_root_internal(host, container, comp, props, opts, False, Html, None)
+  mount_root_internal(
+    host,
+    container,
+    comp,
+    props,
+    opts,
+    False,
+    Html,
+    kernel.generic_event_ops(host),
+    None,
+  )
 }
 
 /// Mount root with an explicit container namespace (e.g. mounting directly into an SVG element).
@@ -80,6 +90,7 @@ pub fn mount_root_with_namespace(
     opts,
     False,
     root_namespace,
+    kernel.generic_event_ops(host),
     None,
   )
 }
@@ -102,6 +113,7 @@ pub fn mount_root_with_browser_ops(
     opts,
     False,
     root_namespace,
+    kernel.browser_event_ops(ops.bind_events),
     Some(ops),
   )
 }
@@ -114,7 +126,17 @@ pub fn mount_root_logged(
   props: props,
   opts: MountOptions,
 ) -> MountedRoot(msg) {
-  mount_root_internal(host, container, comp, props, opts, True, Html, None)
+  mount_root_internal(
+    host,
+    container,
+    comp,
+    props,
+    opts,
+    True,
+    Html,
+    kernel.generic_event_ops(host),
+    None,
+  )
 }
 
 fn mount_root_internal(
@@ -125,6 +147,7 @@ fn mount_root_internal(
   opts: MountOptions,
   log_enabled: Bool,
   root_namespace: Namespace,
+  event_ops: EventOps(host_node),
   browser_ops: Option(kernel.BrowserOps(host_node)),
 ) -> MountedRoot(msg) {
   let tree =
@@ -134,6 +157,7 @@ fn mount_root_internal(
       root_namespace,
       opts,
       log_enabled,
+      event_ops,
       browser_ops,
       None,
       None,
@@ -277,6 +301,10 @@ fn hydrate_root_internal(
   }
   let root_namespace =
     path_ns.child_namespace_for(container_ns, host.tag_name(container))
+  let event_ops = case adapter.live_ops {
+    Some(ops) -> kernel.browser_event_ops(ops.bind_events)
+    None -> kernel.generic_event_ops(host)
+  }
   let tree =
     create_tree(
       host,
@@ -284,6 +312,7 @@ fn hydrate_root_internal(
       root_namespace,
       opts,
       log_enabled,
+      event_ops,
       adapter.live_ops,
       Some(adapter),
       Some(hydrate_node_fn),
@@ -478,12 +507,18 @@ pub fn set_root_props(root: MountedRoot(msg), props: props) -> Nil {
 
 pub fn get_emitted(root: MountedRoot(msg)) -> List(Erased) {
   let tree: Tree(Erased) = ffi.unsafe_coerce(renderer.mounted_root_tree(root))
-  ffi.vec_to_list(tree.emitted_root)
+  case tree.log_buffer {
+    None -> []
+    Some(buf) -> ffi.vec_to_list(buf.emitted_root)
+  }
 }
 
 pub fn get_log(root: MountedRoot(msg)) -> List(LogEntry) {
   let tree: Tree(Erased) = ffi.unsafe_coerce(renderer.mounted_root_tree(root))
-  ffi.vec_to_list(tree.log)
+  case tree.log_buffer {
+    None -> []
+    Some(buf) -> ffi.vec_to_list(buf.entries)
+  }
 }
 
 pub fn get_pending_commands(
@@ -530,6 +565,7 @@ fn create_tree(
   root_namespace: Namespace,
   opts: MountOptions,
   log_enabled: Bool,
+  event_ops: EventOps(host_node),
   browser_ops: Option(kernel.BrowserOps(host_node)),
   adoption: Option(AdoptionAdapter(host_node)),
   hydrate_node_fn: Option(
@@ -571,12 +607,23 @@ fn create_tree(
       leave: leave,
     )
 
+  let log_buffer = case log_enabled {
+    False -> None
+    True ->
+      Some(LogBuffer(
+        entries: ffi.vec_new(),
+        seq: ffi.new_ref(0),
+        emitted_root: ffi.vec_new(),
+      ))
+  }
+
   Tree(
     host: host,
     container: container,
     root_namespace: root_namespace,
     opts: opts,
     hooks: hooks,
+    event_ops: event_ops,
     browser_ops: browser_ops,
     adoption: adoption,
     hydrate_node_fn: hydrate_node_fn,
@@ -605,10 +652,7 @@ fn create_tree(
     deferred_paths: deferred_paths,
     restore_saved: restore_saved,
     features: features,
-    emitted_root: ffi.vec_new(),
-    log_enabled: log_enabled,
-    log: ffi.vec_new(),
-    log_seq: ffi.new_ref(0),
+    log_buffer: log_buffer,
     shared_rounds: ffi.new_ref(0),
     disposed: ffi.new_ref(False),
   )
@@ -667,7 +711,10 @@ fn dispose_tree(tree: Tree(host_node)) -> Nil {
       ffi.vec_clear(tree.before_commit_mounts)
       ffi.vec_clear(tree.after_commit_mounts)
       ffi.vec_clear(tree.adopted_waiters)
-      ffi.vec_clear(tree.emitted_root)
+      case tree.log_buffer {
+        Some(buf) -> ffi.vec_clear(buf.emitted_root)
+        None -> Nil
+      }
       ffi.map_clear(tree.instances_by_id)
       ffi.set_clear(tree.cmd_instances)
       tree.host.dispose_host()
@@ -863,14 +910,7 @@ fn mount_normal_instance(
     tree,
     inst,
     False,
-    ld.name,
-    ld.reads,
-    ld.shares,
-    ld.init,
-    ld.restore,
-    ld.state_codec,
-    option.is_some(ld.subscriptions),
-    ld.observers,
+    ld,
     props,
     inst,
     None,
@@ -932,14 +972,7 @@ fn mount_headless_instance(
     tree,
     inst,
     True,
-    ld.name,
-    ld.reads,
-    ld.shares,
-    ld.init,
-    ld.restore,
-    ld.state_codec,
-    option.is_some(ld.subscriptions),
-    ld.observers,
+    ld,
     props,
     consumer_scope,
     Some(render),
@@ -953,14 +986,7 @@ fn mount_instance_body(
   tree: Tree(host_node),
   inst: Instance(host_node),
   is_headless: Bool,
-  comp_name: String,
-  reads: List(ReadSpec(Erased)),
-  shares: List(ShareSpec(Erased, Erased, Erased)),
-  init_fn: fn(Erased) -> Step(Erased, Erased, Erased),
-  restore: Bool,
-  state_codec: Option(Codec(Erased)),
-  has_subs: Bool,
-  observers: List(fn(Erased, Erased) -> Observer),
+  ld: LogicData(Erased, Erased, Erased, Erased),
   props: Erased,
   dispatch_scope: Instance(host_node),
   headless_render: Option(fn(Erased) -> Node(Erased)),
@@ -968,12 +994,12 @@ fn mount_instance_body(
   anchor: Option(host_node),
   cursor: Option(HydrationCursor(host_node)),
 ) -> Instance(host_node) {
-  log_inst_event(tree, inst, LogMounted, comp_name)
+  log_inst_event(tree, inst, LogMounted, ld.name)
 
   // Bind shared-state reads first (errors if a required read has no enclosing owner)
-  let reads_ok = case reads {
+  let reads_ok = case ld.reads {
     [] -> Ok(Nil)
-    _ -> bind_reads(inst, reads)
+    reads -> bind_reads(inst, reads)
   }
   case reads_ok {
     Error(err) -> {
@@ -981,10 +1007,12 @@ fn mount_instance_body(
       inst
     }
     Ok(Nil) -> {
-      let init_res = case try_restore_state(tree, inst, restore, state_codec) {
+      let init_res = case
+        try_restore_state(tree, inst, ld.restore, ld.state_codec)
+      {
         Some(restored_model) -> Ok(#(restored_model, None))
         None ->
-          case ffi.try_call1(init_fn, props) {
+          case ffi.try_call1(ld.init, props) {
             Ok(init_step) -> Ok(#(init_step.model, Some(init_step)))
             Error(err) -> Error(err)
           }
@@ -996,9 +1024,9 @@ fn mount_instance_body(
         }
         Ok(#(initial_model, opt_step)) -> {
           instance.set_model(inst, initial_model)
-          let shares_ok = case shares {
+          let shares_ok = case ld.shares {
             [] -> Ok(Nil)
-            _ -> init_shares(inst, shares, initial_model, props)
+            shares -> init_shares(inst, shares, initial_model, props)
           }
           case shares_ok {
             Error(err) -> {
@@ -1010,7 +1038,7 @@ fn mount_instance_body(
               let outcome =
                 ffi.try_finally(
                   fn() {
-                    let obs_res = case observers {
+                    let obs_res = case ld.observers {
                       [] -> Ok([])
                       fns ->
                         case renderer.mount_is_server(tree.opts) {
@@ -1135,7 +1163,7 @@ fn mount_instance_body(
                 }
                 Ok(None) -> inst
                 Ok(Some(captured_obs)) -> {
-                  log_inst_event(tree, inst, LogDrawn, comp_name)
+                  log_inst_event(tree, inst, LogDrawn, ld.name)
                   case captured_obs {
                     [] -> Nil
                     _ -> queue_pending_observers(tree, inst, captured_obs)
@@ -1144,7 +1172,7 @@ fn mount_instance_body(
                     Some(st) -> apply_step(tree, inst, st)
                     None -> Nil
                   }
-                  case has_subs {
+                  case option.is_some(ld.subscriptions) {
                     True -> mark_subs_dirty(tree, inst)
                     False -> Nil
                   }
@@ -1904,7 +1932,7 @@ fn props_equal(
   old_props: Erased,
   new_props: Erased,
 ) -> Result(Bool, String) {
-  case ffi.identical_erased(old_props, new_props) {
+  case ffi.identical(old_props, new_props) {
     True -> eq_true
     False ->
       case custom {
@@ -1919,6 +1947,31 @@ fn props_equal(
 }
 
 // --- Instance Re-Rendering ---
+
+fn resolve_rerender_anchor(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+  old_mounted: MountedNode(host_node),
+  vnode: Node(Erased),
+  inst_ns: Namespace,
+) -> Option(host_node) {
+  case old_mounted, view.node_kind(vnode) {
+    MountedElement(tag: ot, namespace: ons, ..), ElementKind -> {
+      let nt = view.element_tag(vnode)
+      case
+        ot == nt
+        && path_ns.same_namespace(
+          ons,
+          path_ns.resolve_element_namespace(inst_ns, nt),
+        )
+      {
+        True -> None
+        False -> kernel.resolve_anchor_after_instance(tree, inst)
+      }
+    }
+    _, _ -> kernel.resolve_anchor_after_instance(tree, inst)
+  }
+}
 
 fn render_instance_now(
   tree: Tree(host_node),
@@ -1975,26 +2028,14 @@ fn render_instance_now(
                           )
                         let parent_dom = instance.parent_dom(inst)
                         let old_mounted = instance.mounted(inst)
-                        let anchor = case old_mounted, view.node_kind(vnode) {
-                          MountedElement(tag: ot, namespace: ons, ..),
-                            ElementKind
-                          -> {
-                            let nt = view.element_tag(vnode)
-                            case
-                              ot == nt
-                              && path_ns.same_namespace(
-                                ons,
-                                path_ns.resolve_element_namespace(inst_ns, nt),
-                              )
-                            {
-                              True -> None
-                              False ->
-                                kernel.resolve_anchor_after_instance(tree, inst)
-                            }
-                          }
-                          _, _ ->
-                            kernel.resolve_anchor_after_instance(tree, inst)
-                        }
+                        let anchor =
+                          resolve_rerender_anchor(
+                            tree,
+                            inst,
+                            old_mounted,
+                            vnode,
+                            inst_ns,
+                          )
                         let next_mounted =
                           kernel.patch_node(
                             scope,
@@ -2123,22 +2164,8 @@ fn render_headless_with_parts(
               )
             let parent_dom = instance.parent_dom(inst)
             let old_mounted = instance.mounted(inst)
-            let anchor = case old_mounted, view.node_kind(vnode) {
-              MountedElement(tag: ot, namespace: ons, ..), ElementKind -> {
-                let nt = view.element_tag(vnode)
-                case
-                  ot == nt
-                  && path_ns.same_namespace(
-                    ons,
-                    path_ns.resolve_element_namespace(inst_ns, nt),
-                  )
-                {
-                  True -> None
-                  False -> kernel.resolve_anchor_after_instance(tree, inst)
-                }
-              }
-              _, _ -> kernel.resolve_anchor_after_instance(tree, inst)
-            }
+            let anchor =
+              resolve_rerender_anchor(tree, inst, old_mounted, vnode, inst_ns)
             let next_mounted =
               kernel.patch_node(scope, old_mounted, vnode, parent_dom, anchor)
             case instance.is_failed(inst) {
@@ -2843,8 +2870,7 @@ fn send_erased(
               case ffi.try_call3(ld.update, uctx, old_model, msg) {
                 Error(err) -> fail_instance(tree, inst, "update", err)
                 Ok(next_step) -> {
-                  let model_changed =
-                    !ffi.identical_erased(old_model, next_step.model)
+                  let model_changed = !ffi.identical(old_model, next_step.model)
                   case model_changed {
                     True -> {
                       instance.set_model(inst, next_step.model)
@@ -2892,9 +2918,9 @@ fn apply_step(
             log_inst_event(tree, inst, LogEmitted, instance.name(inst))
             case instance.declarer(inst) {
               None ->
-                case tree.log_enabled {
-                  True -> ffi.vec_push(tree.emitted_root, ev)
-                  False -> Nil
+                case tree.log_buffer {
+                  Some(buf) -> ffi.vec_push(buf.emitted_root, ev)
+                  None -> Nil
                 }
               Some(parent) ->
                 case instance.on_emit(inst) {
@@ -2930,14 +2956,11 @@ fn apply_step(
       }
 
       // 4. Commands (`Normal` -> starts, `OnWork` -> work, `OnCommit` -> committed)
+      // Hand each command tree directly to `cmd_engine` (which already handles `None`
+      // and recursive `Batch` in FIFO order), avoiding `command.flatten` in the runtime.
       case commands {
         [] -> Nil
-        cmds ->
-          list.each(cmds, fn(cmd) {
-            list.each(command.flatten(cmd), fn(leaf) {
-              enqueue_command(tree, inst, leaf)
-            })
-          })
+        cmds -> list.each(cmds, fn(cmd) { enqueue_command(tree, inst, cmd) })
       }
     }
   }
@@ -3247,7 +3270,7 @@ fn make_cmd_env(tree: Tree(host_node)) -> CmdEnv(host_node) {
   CmdEnv(
     is_server: renderer.mount_is_server(tree.opts),
     tree_disposed: tree.disposed,
-    log_enabled: tree.log_enabled,
+    log_enabled: option.is_some(tree.log_buffer),
     on_invalidate: renderer.mount_on_invalidate(tree.opts),
     starts: tree.starts,
     work: tree.work,
@@ -3634,13 +3657,13 @@ fn log_event(
   kind: LogKind,
   detail: String,
 ) -> Nil {
-  case tree.log_enabled {
-    False -> Nil
-    True -> {
-      let seq = ffi.get_ref(tree.log_seq) + 1
-      ffi.set_ref(tree.log_seq, seq)
+  case tree.log_buffer {
+    None -> Nil
+    Some(buf) -> {
+      let seq = ffi.get_ref(buf.seq) + 1
+      ffi.set_ref(buf.seq, seq)
       ffi.vec_push(
-        tree.log,
+        buf.entries,
         LogEntry(seq: seq, path: path, kind: kind, detail: detail),
       )
     }
@@ -3653,8 +3676,8 @@ fn log_inst_event(
   kind: LogKind,
   detail: String,
 ) -> Nil {
-  case tree.log_enabled {
-    False -> Nil
-    True -> log_event(tree, instance.path(inst), kind, detail)
+  case tree.log_buffer {
+    None -> Nil
+    Some(_) -> log_event(tree, instance.path(inst), kind, detail)
   }
 }

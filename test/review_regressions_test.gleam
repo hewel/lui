@@ -1065,6 +1065,120 @@ pub fn nested_roots_dispatch_delegated_clicks_only_to_the_owning_root_test() {
   lui.dispose(outer_root)
 }
 
+pub fn browser_host_event_modes_replace_handlers_and_clear_direct_listeners_test() {
+  let container = install_document("", "", "", "")
+  let host = browser_host.make_host(container)
+  let assert Some(set_record) = host.set_event_record
+  let node = host.create_element("button")
+  host.append_child(container, node)
+  let calls = ffi.vec_new()
+  let opts = view.default_event_options()
+  let handled = renderer.EventDispatchResult(True, view.NeverPrevent, False)
+  let log = fn(label) {
+    ffi.vec_push(calls, label)
+    handled
+  }
+  host.set_event(node, "click", opts, fn(_) { log("map click") })
+  host.set_event(node, "scroll", opts, fn(_) { log("map scroll") })
+  let _ = click(node)
+  scroll(node)
+
+  set_record(
+    node,
+    Some(
+      renderer.HostEventRecord(
+        event_names: ["click", "scroll"],
+        dispatch: fn(name, _) { log("record " <> name) },
+        options_for: fn(name) {
+          case name {
+            "click" | "scroll" -> Some(opts)
+            _ -> None
+          }
+        },
+      ),
+    ),
+    False,
+  )
+  // Stale map-mode remove_event must not detach a record-owned direct listener.
+  host.remove_event(node, "scroll")
+  listener_count(node, "scroll") |> should.equal(1)
+  let _ = click(node)
+  scroll(node)
+
+  set_record(
+    node,
+    Some(
+      renderer.HostEventRecord(
+        event_names: ["click"],
+        dispatch: fn(_, _) { log("record click only") },
+        options_for: fn(name) {
+          case name {
+            "click" -> Some(opts)
+            _ -> None
+          }
+        },
+      ),
+    ),
+    False,
+  )
+  listener_count(node, "scroll") |> should.equal(0)
+  let _ = click(node)
+  scroll(node)
+
+  host.set_event(node, "scroll", opts, fn(_) { log("new map scroll") })
+  let _ = click(node)
+  scroll(node)
+  host.set_event(node, "click", opts, fn(_) { log("new map click") })
+  let _ = click(node)
+  host.clear_events(node)
+  listener_count(node, "scroll") |> should.equal(0)
+  let _ = click(node)
+  scroll(node)
+  ffi.vec_to_list(calls)
+  |> should.equal([
+    "map click",
+    "map scroll",
+    "record click",
+    "record scroll",
+    "record click only",
+    "new map scroll",
+    "new map click",
+  ])
+  host.dispose_host()
+}
+
+pub fn live_click_dispatches_static_then_payload_dependent_handler_test() {
+  let app =
+    component.simple(
+      name: "LiveClick",
+      init: fn() { step.stay("ready") },
+      update: fn(_, msg) { step.stay(msg) },
+      view: fn(_, model) {
+        let button = html.button([html.text(model)]) |> html.id("live-click")
+        case model {
+          "ready" -> html.on_click(button, "static")
+          _ ->
+            html.on_click_with(button, fn(payload) {
+              case payload {
+                view.PointerPayload(..) -> Some("dynamic")
+                _ -> None
+              }
+            })
+        }
+      },
+    )
+  let container = install_document("", "", "", "")
+  let root = lui.mount_with(app, Nil, container, lui.default_mount_options())
+  let button = by_id("live-click")
+  let _ = click(button)
+  lui.flush_sync(root)
+  browser_host.text_content(button) |> should.equal("static")
+  let _ = click(button)
+  lui.flush_sync(root)
+  browser_host.text_content(button) |> should.equal("dynamic")
+  lui.dispose(root)
+}
+
 type ScrollMsg {
   Scrolled
   RemoveScroller
@@ -1614,29 +1728,34 @@ pub fn v3_validator_ascii_and_non_ascii_edge_cases_test() {
   |> should.be_false
   attribute.valid_attribute_name(attribute.Html, "x\u{2fffe}")
   |> should.be_false
+  attribute.valid_attribute_name(attribute.Svg, "") |> should.be_false
+  attribute.valid_attribute_name(attribute.Svg, ":a") |> should.be_false
+  attribute.valid_attribute_name(attribute.Svg, "a:") |> should.be_false
+  attribute.valid_attribute_name(attribute.Svg, "a::b") |> should.be_false
   attribute.valid_attribute_name(attribute.Svg, "xlink:href") |> should.be_true
   attribute.valid_attribute_name(attribute.Svg, "_a:_b") |> should.be_true
   attribute.valid_attribute_name(attribute.Svg, "aé") |> should.be_true
   attribute.valid_attribute_name(attribute.Svg, "éa") |> should.be_false
   attribute.valid_attribute_name(attribute.Svg, "a:b:c") |> should.be_false
   attribute.valid_attribute_name(attribute.Svg, "a:1b") |> should.be_false
+  attribute.valid_attribute_name(attribute.Svg, "data-eui") |> should.be_false
 
-  // Data attributes: grapheme-exact length > 5 after `data-` (combining mark collapses with `-`).
+  // Data attributes require a literal `data-` prefix and a non-empty suffix.
   attribute.valid_data_attribute("data-x") |> should.be_true
   attribute.valid_data_attribute("DATA-X") |> should.be_true
   attribute.valid_data_attribute("data-é") |> should.be_true
   attribute.valid_data_attribute("data-😀") |> should.be_true
   attribute.valid_data_attribute("data-") |> should.be_false
-  attribute.valid_data_attribute("data-\u{0301}") |> should.be_false
+  attribute.valid_data_attribute("data-\u{0301}") |> should.be_true
   attribute.valid_data_attribute("DATA-EUI") |> should.be_false
 
-  // Style names: standard, vendor-prefixed, and custom `--*` grapheme boundaries.
+  // Custom style names require a literal `--` prefix and a non-empty suffix.
   attribute.valid_style_name("color") |> should.be_true
   attribute.valid_style_name("-webkit-transform") |> should.be_true
   attribute.valid_style_name("-") |> should.be_false
   attribute.valid_style_name("-1a") |> should.be_false
   attribute.valid_style_name("--") |> should.be_false
-  attribute.valid_style_name("--\u{0301}") |> should.be_false
+  attribute.valid_style_name("--\u{0301}") |> should.be_true
   attribute.valid_style_name("--é") |> should.be_true
   attribute.valid_style_name("--bad;x") |> should.be_false
   attribute.valid_style_name("--\u{2028}") |> should.be_false

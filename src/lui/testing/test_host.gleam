@@ -824,50 +824,68 @@ fn project_into(
         child_specs,
         dispatched,
       )
-    ChildKindNode -> {
-      let spec = view.child_spec(node)
-      ffi.vec_push(child_specs, #(view.child_name(spec), view.child_key(spec)))
-    }
-    HeadlessKind -> {
-      let spec = view.headless_spec(node)
-      ffi.vec_push(child_specs, #(
-        view.headless_name(spec),
-        view.headless_key(spec),
-      ))
-    }
-    ElementKind -> {
-      let tag = view.element_tag(node)
-      let el_ns = path_ns.resolve_element_namespace(parent_ns, tag)
-      let is_svg = case el_ns {
-        Svg -> True
-        Html -> False
-      }
-      let element =
-        new_node(TestElement(tag, is_svg), view.element_key(node), "")
-      let initial_class = view.element_class(node)
-      ffi.set_ref(element.class_name, initial_class)
-      list.each(view.element_attrs(node), fn(attr) {
-        case attr {
-          Attribute("class", value) ->
-            case initial_class == "" {
-              True -> ffi.set_ref(element.class_name, value)
-              False -> Nil
+    ChildKindNode ->
+      view.with_child_spec0(
+        node,
+        fn(spec) {
+          ffi.vec_push(child_specs, #(
+            view.child_name(spec),
+            view.child_key(spec),
+          ))
+        },
+        Nil,
+      )
+    HeadlessKind ->
+      view.with_headless_spec0(
+        node,
+        fn(spec) {
+          ffi.vec_push(child_specs, #(
+            view.headless_name(spec),
+            view.headless_key(spec),
+          ))
+        },
+        Nil,
+      )
+    ElementKind ->
+      view.with_element0(
+        node,
+        fn(tag, key, initial_class, attrs, styles, events, _mounts, children) {
+          let el_ns = path_ns.resolve_element_namespace(parent_ns, tag)
+          let is_svg = case el_ns {
+            Svg -> True
+            Html -> False
+          }
+          let element = new_node(TestElement(tag, is_svg), key, "")
+          ffi.set_ref(element.class_name, initial_class)
+          list.each(attrs, fn(attr) {
+            case attr {
+              Attribute("class", value) ->
+                case initial_class == "" {
+                  True -> ffi.set_ref(element.class_name, value)
+                  False -> Nil
+                }
+              Attribute(name, value) -> set_node_attr(element, name, value)
+              Property(name, value) -> set_node_prop(element, name, value)
+              RefKey(_) -> Nil
             }
-          Attribute(name, value) -> set_node_attr(element, name, value)
-          Property(name, value) -> set_node_prop(element, name, value)
-          RefKey(_) -> Nil
-        }
-      })
-      list.each(view.element_styles(node), fn(pair) {
-        set_node_style(element, pair.0, pair.1)
-      })
-      attach_scene_events(element, view.element_events(node), dispatched)
-      insert_single_before(parent, element, None)
-      let child_ns = path_ns.child_namespace_for(el_ns, tag)
-      list.each(view.element_children(node), fn(child) {
-        project_into(element, child_ns, child, slots, child_specs, dispatched)
-      })
-    }
+          })
+          list.each(styles, fn(pair) { set_node_style(element, pair.0, pair.1) })
+          attach_scene_events(element, events, dispatched)
+          insert_single_before(parent, element, None)
+          let child_ns = path_ns.child_namespace_for(el_ns, tag)
+          list.each(children, fn(child) {
+            project_into(
+              element,
+              child_ns,
+              child,
+              slots,
+              child_specs,
+              dispatched,
+            )
+          })
+        },
+        Nil,
+      )
     SlotKind ->
       case dict.get(slots, view.slot_name(node)) {
         Ok(slot_node) ->

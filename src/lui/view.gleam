@@ -1013,6 +1013,160 @@ pub fn node_kind(node: Node(msg)) -> NodeKind {
 }
 
 @internal
+pub fn with_element0(
+  node: Node(msg),
+  on_element: fn(
+    String,
+    Option(String),
+    String,
+    List(Attr),
+    List(#(String, String)),
+    List(EventHandler(msg)),
+    List(MountHook(msg)),
+    List(Node(msg)),
+  ) -> r,
+  fallback: r,
+) -> r {
+  case node {
+    Element(tag, key, class_name, attrs, styles, events, mounts, children) ->
+      on_element(tag, key, class_name, attrs, styles, events, mounts, children)
+    _ -> fallback
+  }
+}
+
+@internal
+pub fn with_element3(
+  node: Node(msg),
+  a: a,
+  b: b,
+  c: c,
+  on_element: fn(
+    a,
+    b,
+    c,
+    String,
+    Option(String),
+    String,
+    List(Attr),
+    List(#(String, String)),
+    List(EventHandler(msg)),
+    List(MountHook(msg)),
+    List(Node(msg)),
+  ) -> r,
+  fallback: r,
+) -> r {
+  case node {
+    Element(tag, key, class_name, attrs, styles, events, mounts, children) ->
+      on_element(
+        a,
+        b,
+        c,
+        tag,
+        key,
+        class_name,
+        attrs,
+        styles,
+        events,
+        mounts,
+        children,
+      )
+    _ -> fallback
+  }
+}
+
+@internal
+pub fn with_element4(
+  node: Node(msg),
+  a: a,
+  b: b,
+  c: c,
+  d: d,
+  on_element: fn(
+    a,
+    b,
+    c,
+    d,
+    String,
+    Option(String),
+    String,
+    List(Attr),
+    List(#(String, String)),
+    List(EventHandler(msg)),
+    List(MountHook(msg)),
+    List(Node(msg)),
+  ) -> r,
+  fallback: r,
+) -> r {
+  case node {
+    Element(tag, key, class_name, attrs, styles, events, mounts, children) ->
+      on_element(
+        a,
+        b,
+        c,
+        d,
+        tag,
+        key,
+        class_name,
+        attrs,
+        styles,
+        events,
+        mounts,
+        children,
+      )
+    _ -> fallback
+  }
+}
+
+@internal
+pub fn with_element6(
+  node: Node(msg),
+  a: a,
+  b: b,
+  c: c,
+  d: d,
+  e: e,
+  f: f,
+  on_element: fn(
+    a,
+    b,
+    c,
+    d,
+    e,
+    f,
+    String,
+    Option(String),
+    String,
+    List(Attr),
+    List(#(String, String)),
+    List(EventHandler(msg)),
+    List(MountHook(msg)),
+    List(Node(msg)),
+  ) -> r,
+  fallback: r,
+) -> r {
+  case node {
+    Element(tag, key, class_name, attrs, styles, events, mounts, children) ->
+      on_element(
+        a,
+        b,
+        c,
+        d,
+        e,
+        f,
+        tag,
+        key,
+        class_name,
+        attrs,
+        styles,
+        events,
+        mounts,
+        children,
+      )
+    _ -> fallback
+  }
+}
+
+@internal
 pub fn element_tag(node: Node(msg)) -> String {
   case node {
     Element(tag:, ..) -> tag
@@ -1025,54 +1179,6 @@ pub fn element_key(node: Node(msg)) -> Option(String) {
   case node {
     Element(key:, ..) -> key
     _ -> None
-  }
-}
-
-@internal
-pub fn element_class(node: Node(msg)) -> String {
-  case node {
-    Element(class_name:, ..) -> class_name
-    _ -> ""
-  }
-}
-
-@internal
-pub fn element_attrs(node: Node(msg)) -> List(Attr) {
-  case node {
-    Element(attrs:, ..) -> attrs
-    _ -> []
-  }
-}
-
-@internal
-pub fn element_styles(node: Node(msg)) -> List(#(String, String)) {
-  case node {
-    Element(styles:, ..) -> styles
-    _ -> []
-  }
-}
-
-@internal
-pub fn element_events(node: Node(msg)) -> List(EventHandler(msg)) {
-  case node {
-    Element(events:, ..) -> events
-    _ -> []
-  }
-}
-
-@internal
-pub fn element_mounts(node: Node(msg)) -> List(MountHook(msg)) {
-  case node {
-    Element(mounts:, ..) -> mounts
-    _ -> []
-  }
-}
-
-@internal
-pub fn element_children(node: Node(msg)) -> List(Node(msg)) {
-  case node {
-    Element(children:, ..) -> children
-    _ -> []
   }
 }
 
@@ -1140,47 +1246,155 @@ pub fn lazy_arity(node: Node(msg)) -> Int {
   }
 }
 
-fn empty_child_spec() -> ChildSpec(msg) {
-  ChildSpec(
-    kind: FeatureChild("", 0),
-    component_name: "",
-    key: "",
-    props: ffi.unsafe_coerce(Nil),
-    on_emit: None,
-    slots: [],
-    loading_fallback: None,
-    fallback: None,
-    on_failure: None,
-  )
-}
-
-fn empty_headless_spec() -> HeadlessSpec(msg) {
-  HeadlessSpec(
-    component: ffi.unsafe_coerce(Nil),
-    def_id: 0,
-    component_name: "",
-    key: "",
-    props: ffi.unsafe_coerce(Nil),
-    on_emit: None,
-    render: fn(_) { Empty },
-    fallback: None,
-    on_failure: None,
-  )
-}
-
 @internal
-pub fn child_spec(node: Node(msg)) -> ChildSpec(msg) {
+pub fn child_identity_matches(
+  node: Node(msg),
+  key: String,
+  name: String,
+  token: Int,
+) -> Bool {
   case node {
-    Child(spec) -> spec
-    _ -> empty_child_spec()
+    Child(spec) ->
+      spec.key == key
+      && spec.component_name == name
+      && child_kind_token(spec) == token
+    _ -> False
   }
 }
 
 @internal
-pub fn headless_spec(node: Node(msg)) -> HeadlessSpec(msg) {
+pub fn headless_identity_matches(
+  node: Node(msg),
+  key: String,
+  name: String,
+  def_id: Int,
+) -> Bool {
   case node {
-    Headless(spec) -> spec
-    _ -> empty_headless_spec()
+    Headless(spec) ->
+      spec.key == key && spec.component_name == name && spec.def_id == def_id
+    _ -> False
+  }
+}
+
+@internal
+pub fn with_child_spec0(
+  node: Node(msg),
+  on_child: fn(ChildSpec(msg)) -> r,
+  fallback: r,
+) -> r {
+  case node {
+    Child(spec) -> on_child(spec)
+    _ -> fallback
+  }
+}
+
+@internal
+pub fn with_child_spec3(
+  node: Node(msg),
+  a: a,
+  b: b,
+  c: c,
+  on_child: fn(a, b, c, ChildSpec(msg)) -> r,
+  fallback: r,
+) -> r {
+  case node {
+    Child(spec) -> on_child(a, b, c, spec)
+    _ -> fallback
+  }
+}
+
+@internal
+pub fn with_child_spec4(
+  node: Node(msg),
+  a: a,
+  b: b,
+  c: c,
+  d: d,
+  on_child: fn(a, b, c, d, ChildSpec(msg)) -> r,
+  fallback: r,
+) -> r {
+  case node {
+    Child(spec) -> on_child(a, b, c, d, spec)
+    _ -> fallback
+  }
+}
+
+@internal
+pub fn with_child_spec6(
+  node: Node(msg),
+  a: a,
+  b: b,
+  c: c,
+  d: d,
+  e: e,
+  f: f,
+  on_child: fn(a, b, c, d, e, f, ChildSpec(msg)) -> r,
+  fallback: r,
+) -> r {
+  case node {
+    Child(spec) -> on_child(a, b, c, d, e, f, spec)
+    _ -> fallback
+  }
+}
+
+@internal
+pub fn with_headless_spec0(
+  node: Node(msg),
+  on_headless: fn(HeadlessSpec(msg)) -> r,
+  fallback: r,
+) -> r {
+  case node {
+    Headless(spec) -> on_headless(spec)
+    _ -> fallback
+  }
+}
+
+@internal
+pub fn with_headless_spec3(
+  node: Node(msg),
+  a: a,
+  b: b,
+  c: c,
+  on_headless: fn(a, b, c, HeadlessSpec(msg)) -> r,
+  fallback: r,
+) -> r {
+  case node {
+    Headless(spec) -> on_headless(a, b, c, spec)
+    _ -> fallback
+  }
+}
+
+@internal
+pub fn with_headless_spec4(
+  node: Node(msg),
+  a: a,
+  b: b,
+  c: c,
+  d: d,
+  on_headless: fn(a, b, c, d, HeadlessSpec(msg)) -> r,
+  fallback: r,
+) -> r {
+  case node {
+    Headless(spec) -> on_headless(a, b, c, d, spec)
+    _ -> fallback
+  }
+}
+
+@internal
+pub fn with_headless_spec6(
+  node: Node(msg),
+  a: a,
+  b: b,
+  c: c,
+  d: d,
+  e: e,
+  f: f,
+  on_headless: fn(a, b, c, d, e, f, HeadlessSpec(msg)) -> r,
+  fallback: r,
+) -> r {
+  case node {
+    Headless(spec) -> on_headless(a, b, c, d, e, f, spec)
+    _ -> fallback
   }
 }
 
@@ -1364,6 +1578,30 @@ pub fn headless_on_failure(
 
 // --- Package-Internal Child / Headless / KeepAlive Node Constructors ---
 
+fn make_child_node(
+  kind: ChildKind,
+  name: String,
+  key: String,
+  props: Erased,
+  on_emit: Option(fn(Erased) -> Option(msg)),
+  slots: List(#(String, Node(msg))),
+  loading_fallback: Option(fn() -> Node(msg)),
+  fallback: Option(fn(String) -> Node(msg)),
+  on_failure: Option(fn(String) -> Option(msg)),
+) -> Node(msg) {
+  Child(ChildSpec(
+    kind: kind,
+    component_name: name,
+    key: key,
+    props: props,
+    on_emit: on_emit,
+    slots: slots,
+    loading_fallback: loading_fallback,
+    fallback: fallback,
+    on_failure: on_failure,
+  ))
+}
+
 @internal
 pub fn normal_child_node(
   comp: Erased,
@@ -1376,17 +1614,17 @@ pub fn normal_child_node(
   fallback: Option(fn(String) -> Node(msg)),
   on_failure: Option(fn(String) -> Option(msg)),
 ) -> Node(msg) {
-  Child(ChildSpec(
-    kind: NormalChild(comp, def_id),
-    component_name: name,
-    key: key,
-    props: props,
-    on_emit: on_emit,
-    slots: slots,
-    loading_fallback: None,
-    fallback: fallback,
-    on_failure: on_failure,
-  ))
+  make_child_node(
+    NormalChild(comp, def_id),
+    name,
+    key,
+    props,
+    on_emit,
+    slots,
+    None,
+    fallback,
+    on_failure,
+  )
 }
 
 @internal
@@ -1402,17 +1640,17 @@ pub fn lazy_child_node(
   fallback: Option(fn(String) -> Node(msg)),
   on_failure: Option(fn(String) -> Option(msg)),
 ) -> Node(msg) {
-  Child(ChildSpec(
-    kind: LazyChild(handle, def_id),
-    component_name: name,
-    key: key,
-    props: props,
-    on_emit: on_emit,
-    slots: slots,
-    loading_fallback: loading_fallback,
-    fallback: fallback,
-    on_failure: on_failure,
-  ))
+  make_child_node(
+    LazyChild(handle, def_id),
+    name,
+    key,
+    props,
+    on_emit,
+    slots,
+    loading_fallback,
+    fallback,
+    on_failure,
+  )
 }
 
 @internal
@@ -1428,17 +1666,17 @@ pub fn feature_child_node(
   fallback: Option(fn(String) -> Node(msg)),
   on_failure: Option(fn(String) -> Option(msg)),
 ) -> Node(msg) {
-  Child(ChildSpec(
-    kind: FeatureChild(feature_id, token),
-    component_name: name,
-    key: key,
-    props: props,
-    on_emit: on_emit,
-    slots: slots,
-    loading_fallback: loading_fallback,
-    fallback: fallback,
-    on_failure: on_failure,
-  ))
+  make_child_node(
+    FeatureChild(feature_id, token),
+    name,
+    key,
+    props,
+    on_emit,
+    slots,
+    loading_fallback,
+    fallback,
+    on_failure,
+  )
 }
 
 @internal
@@ -1454,17 +1692,17 @@ pub fn provided_sync_child_node(
   fallback: Option(fn(String) -> Node(msg)),
   on_failure: Option(fn(String) -> Option(msg)),
 ) -> Node(msg) {
-  Child(ChildSpec(
-    kind: ProvidedSyncFeature(token, comp),
-    component_name: name,
-    key: key,
-    props: props,
-    on_emit: on_emit,
-    slots: slots,
-    loading_fallback: loading_fallback,
-    fallback: fallback,
-    on_failure: on_failure,
-  ))
+  make_child_node(
+    ProvidedSyncFeature(token, comp),
+    name,
+    key,
+    props,
+    on_emit,
+    slots,
+    loading_fallback,
+    fallback,
+    on_failure,
+  )
 }
 
 @internal
@@ -1480,17 +1718,17 @@ pub fn provided_lazy_child_node(
   fallback: Option(fn(String) -> Node(msg)),
   on_failure: Option(fn(String) -> Option(msg)),
 ) -> Node(msg) {
-  Child(ChildSpec(
-    kind: ProvidedLazyFeature(token, handle),
-    component_name: name,
-    key: key,
-    props: props,
-    on_emit: on_emit,
-    slots: slots,
-    loading_fallback: loading_fallback,
-    fallback: fallback,
-    on_failure: on_failure,
-  ))
+  make_child_node(
+    ProvidedLazyFeature(token, handle),
+    name,
+    key,
+    props,
+    on_emit,
+    slots,
+    loading_fallback,
+    fallback,
+    on_failure,
+  )
 }
 
 @internal

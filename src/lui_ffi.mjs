@@ -13,10 +13,6 @@ import {
   Option$isSome,
   Option$Some$0,
 } from "../gleam_stdlib/gleam/option.mjs";
-import {
-  length as graphemeLength,
-  drop_start as dropGraphemes,
-} from "../gleam_stdlib/gleam/string.mjs";
 
 const EMPTY_VEC = /*#__PURE__*/ Object.freeze([]);
 const HAS_OWN = Object.prototype.hasOwnProperty;
@@ -126,7 +122,7 @@ export function is_browser_node(node) {
   return node !== null && typeof node === "object" && BROWSER_NODE_BRANDS.has(node);
 }
 
-function formatError(err) {
+export function formatError(err) {
   try {
     if (err instanceof Error) {
       return err.message || String(err);
@@ -1207,7 +1203,6 @@ export function valid_attribute_name_js(svg, name) {
   }
   let expectSegmentStart = true;
   let seenColon = false;
-  let prevWasColon = false;
   for (let i = 0; i < len; i++) {
     const c = name.charCodeAt(i);
     if (c < 0x80) {
@@ -1216,50 +1211,30 @@ export function valid_attribute_name_js(svg, name) {
         if (expectSegmentStart || seenColon) return false;
         expectSegmentStart = true;
         seenColon = true;
-        prevWasColon = true;
       } else if (expectSegmentStart) {
         if (!isAsciiAlpha(c) && c !== 95) return false;
         expectSegmentStart = false;
-        prevWasColon = false;
-      } else {
-        prevWasColon = false;
       }
     } else {
       if (expectSegmentStart) return false;
       const cp = name.codePointAt(i);
       if (cp > 0xffff) i++;
       if (isForbiddenAttrNonAscii(cp)) return false;
-      prevWasColon = false;
     }
   }
-  return !prevWasColon;
+  return !expectSegmentStart;
 }
 
 export function valid_style_name_js(name) {
   const len = name.length;
   if (len === 0) return false;
   const c0 = name.charCodeAt(0);
-  if (c0 === 45) {
-    if (len < 2) return false;
-    const c1 = name.charCodeAt(1);
-    if (c1 === 45) {
-      if (len === 2) return false;
-      if (name.charCodeAt(2) < 0x80) {
-        return validCustomStyleFrom(name, 2);
-      }
-      const rest = dropGraphemes(name, 2);
-      if (rest.length === 0) return false;
-      return validCustomStyleFrom(rest, 0);
-    }
-    if (!isAsciiAlpha(c1)) return false;
-    for (let i = 2; i < len; i++) {
-      const c = name.charCodeAt(i);
-      if (!(isAsciiAlpha(c) || isAsciiDigit(c) || c === 45)) return false;
-    }
-    return true;
+  if (c0 === 45 && name.charCodeAt(1) === 45) {
+    return len > 2 && validCustomStyleFrom(name, 2);
   }
-  if (!isAsciiAlpha(c0)) return false;
-  for (let i = 1; i < len; i++) {
+  const start = c0 === 45 ? 1 : 0;
+  if (!isAsciiAlpha(name.charCodeAt(start))) return false;
+  for (let i = start + 1; i < len; i++) {
     const c = name.charCodeAt(i);
     if (!(isAsciiAlpha(c) || isAsciiDigit(c) || c === 45)) return false;
   }
@@ -1275,9 +1250,6 @@ export function valid_data_attribute_js(name) {
     (name.charCodeAt(3) | 32) !== 97 ||
     name.charCodeAt(4) !== 45
   ) {
-    return false;
-  }
-  if (name.charCodeAt(5) >= 0x80 && graphemeLength(name) <= 5) {
     return false;
   }
   return valid_attribute_name_js(false, name);
