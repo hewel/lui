@@ -214,7 +214,12 @@ pub fn set_title(title: String) -> Nil
 /// delegated event dispatch, controlled property preservation, and managed head sync.
 pub fn make_host(container: DomNode) -> Host(DomNode) {
   let state = ffi_create_host_state(container)
-  build_host(state)
+  build_host(
+    state,
+    Some(fn(node, rec, is_first) {
+      ffi_set_event_record(state, node, rec, is_first)
+    }),
+  )
 }
 
 /// Construct a browser `Host(DomNode)` configured for SSR hydration together with
@@ -224,7 +229,15 @@ pub fn make_hydration_host(
   container: DomNode,
 ) -> #(Host(DomNode), HydrationDomHooks(DomNode)) {
   let state = make_hydrating_state(container)
-  #(build_host(state), build_hydration_hooks(state))
+  #(
+    build_host(
+      state,
+      Some(fn(node, rec, is_first) {
+        ffi_set_event_record(state, node, rec, is_first)
+      }),
+    ),
+    build_hydration_hooks(state),
+  )
 }
 
 /// Construct a browser hydration host and its fast paths using one root state.
@@ -238,7 +251,7 @@ pub fn make_browser_adoption(
 ) {
   let state = make_hydrating_state(container)
   #(
-    build_host(state),
+    build_host(state, None),
     build_hydration_hooks(state),
     build_browser_ops(state),
     build_adoption_ops(),
@@ -280,7 +293,10 @@ fn build_adoption_ops() -> kernel.AdoptionOps(DomNode) {
   )
 }
 
-fn build_host(state: HostState) -> Host(DomNode) {
+fn build_host(
+  state: HostState,
+  set_event_record: Option(fn(DomNode, Option(HostEventRecord), Bool) -> Nil),
+) -> Host(DomNode) {
   let head_enabled = ffi.new_ref(False)
   Host(
     create_element: ffi_create_element,
@@ -301,9 +317,7 @@ fn build_host(state: HostState) -> Host(DomNode) {
     },
     remove_event: fn(node, event) { ffi_remove_event(state, node, event) },
     clear_events: fn(node) { ffi_clear_events(state, node) },
-    set_event_record: Some(fn(node, rec, is_first) {
-      ffi_set_event_record(state, node, rec, is_first)
-    }),
+    set_event_record: set_event_record,
     insert_before: ffi_insert_before,
     append_child: ffi_append_child,
     remove_node: fn(parent, node) { ffi_remove_node(state, parent, node) },
@@ -350,7 +364,7 @@ pub fn mount_with(
   opts: MountOptions,
 ) -> MountedRoot(msg) {
   let state = ffi_create_host_state(container)
-  let host = build_host(state)
+  let host = build_host(state, None)
   let ops = build_browser_ops(state)
   let root_ns =
     kernel.child_namespace_for(

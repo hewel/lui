@@ -110,17 +110,69 @@ pub type ElementCreation(h) {
   InvalidTag
 }
 
-/// Immutable per-element event binding stored on `MountedElement.events`.
-pub opaque type ElementEvents(h) {
-  NoEvents
-  BrowserEvents(
-    tree: Tree(h),
-    owner: Instance(h),
-    handlers: List(EventHandler(Erased)),
-  )
-  RecordEvents(handlers: List(EventHandler(Erased)), state: EventRecordState(h))
-  IndividualEvents(handlers: List(EventHandler(Erased)))
-}
+/// Opaque per-element event binding stored on `MountedElement.events`.
+/// Backed by a monomorphic 3-field JS binding in `src/lui_ffi.mjs` so live
+/// browser updates mutate `owner` and `handlers` in place with zero allocations
+/// and zero DOM wrapper touches when event names are unchanged.
+pub type ElementEvents(host_node)
+
+@external(javascript, "../../lui_ffi.mjs", "ev_none")
+fn ev_none() -> ElementEvents(host_node)
+
+@external(javascript, "../../lui_ffi.mjs", "ev_is_none")
+fn ev_is_none(ev: ElementEvents(host_node)) -> Bool
+
+@external(javascript, "../../lui_ffi.mjs", "ev_new_browser")
+fn ev_new_browser(
+  tree: Tree(host_node),
+  owner: Instance(host_node),
+  handlers: List(EventHandler(Erased)),
+) -> ElementEvents(host_node)
+
+@external(javascript, "../../lui_ffi.mjs", "ev_is_browser")
+fn ev_is_browser(ev: ElementEvents(host_node)) -> Bool
+
+@external(javascript, "../../lui_ffi.mjs", "ev_update_browser")
+fn ev_update_browser(
+  ev: ElementEvents(host_node),
+  owner: Instance(host_node),
+  handlers: List(EventHandler(Erased)),
+) -> Nil
+
+@external(javascript, "../../lui_ffi.mjs", "ev_browser_tree")
+fn ev_browser_tree(ev: ElementEvents(host_node)) -> Tree(host_node)
+
+@external(javascript, "../../lui_ffi.mjs", "ev_browser_owner")
+fn ev_browser_owner(ev: ElementEvents(host_node)) -> Instance(host_node)
+
+@external(javascript, "../../lui_ffi.mjs", "ev_handlers")
+fn ev_handlers(ev: ElementEvents(host_node)) -> List(EventHandler(Erased))
+
+@external(javascript, "../../lui_ffi.mjs", "ev_new_record")
+fn ev_new_record(
+  handlers: List(EventHandler(Erased)),
+  state: EventRecordState(host_node),
+) -> ElementEvents(host_node)
+
+@external(javascript, "../../lui_ffi.mjs", "ev_is_record")
+fn ev_is_record(ev: ElementEvents(host_node)) -> Bool
+
+@external(javascript, "../../lui_ffi.mjs", "ev_record_state")
+fn ev_record_state(ev: ElementEvents(host_node)) -> EventRecordState(host_node)
+
+@external(javascript, "../../lui_ffi.mjs", "ev_set_handlers")
+fn ev_set_handlers(
+  ev: ElementEvents(host_node),
+  handlers: List(EventHandler(Erased)),
+) -> Nil
+
+@external(javascript, "../../lui_ffi.mjs", "ev_new_individual")
+fn ev_new_individual(
+  handlers: List(EventHandler(Erased)),
+) -> ElementEvents(host_node)
+
+@external(javascript, "../../lui_ffi.mjs", "ev_is_individual")
+fn ev_is_individual(ev: ElementEvents(host_node)) -> Bool
 
 /// Per-root browser fast-path ops record (single checked writer + zero-closure live events).
 pub type BrowserOps(h) {
@@ -385,9 +437,6 @@ pub fn inst_update_callbacks(
 @external(javascript, "../../lui_ffi.mjs", "inst_extra_opt")
 pub fn inst_extra_opt(inst: Instance(host_node), field: String) -> Option(a)
 
-@external(javascript, "../../lui_ffi.mjs", "inst_extra_has")
-pub fn inst_extra_has(inst: Instance(host_node), field: String) -> Bool
-
 @external(javascript, "../../lui_ffi.mjs", "inst_set_extra_opt")
 pub fn inst_set_extra_opt(
   inst: Instance(host_node),
@@ -578,18 +627,6 @@ fn option_to_element_key(key: Option(String)) -> ElementKey {
   case key {
     None -> NoKey
     Some(value) -> Keyed(value: value)
-  }
-}
-
-fn element_keys_equal(
-  mounted_key: ElementKey,
-  vnode_key: Option(String),
-) -> Bool {
-  case mounted_key, vnode_key {
-    NoKey, None -> True
-    Keyed(ok), Some(nk) -> ok == nk
-    NoKey, Some(_) -> False
-    Keyed(_), None -> False
   }
 }
 
@@ -1263,28 +1300,6 @@ fn apply_initial_attrs(
   el_ns: Namespace,
   attrs: List(Attr),
   ref_owner: Instance(host_node),
-) -> #(List(String), Bool) {
-  case tree.browser_ops {
-    Some(ops) ->
-      apply_initial_attrs_browser(ops, dom, attrs, ref_owner, [], False)
-    None ->
-      apply_initial_attrs_generic(
-        tree.host,
-        dom,
-        el_ns,
-        attrs,
-        ref_owner,
-        [],
-        False,
-      )
-  }
-}
-
-fn apply_initial_attrs_browser(
-  ops: BrowserOps(host_node),
-  dom: host_node,
-  attrs: List(Attr),
-  ref_owner: Instance(host_node),
   refs_rev: List(String),
   has_prop: Bool,
 ) -> #(List(String), Bool) {
@@ -1295,74 +1310,16 @@ fn apply_initial_attrs_browser(
         _ -> #(list.reverse(refs_rev), has_prop)
       }
     [Attribute(name, value), ..rest] -> {
-      ops.write_attr(dom, name, value, False)
-      apply_initial_attrs_browser(ops, dom, rest, ref_owner, refs_rev, has_prop)
+      write_runtime_attr(tree, dom, el_ns, name, value, False)
+      apply_initial_attrs(tree, dom, el_ns, rest, ref_owner, refs_rev, has_prop)
     }
     [Property(_, _), ..rest] ->
       // Properties are applied after children mount (critical for <select> / controlled controls).
-      apply_initial_attrs_browser(ops, dom, rest, ref_owner, refs_rev, True)
+      apply_initial_attrs(tree, dom, el_ns, rest, ref_owner, refs_rev, True)
     [RefKey(name), ..rest] -> {
       ffi.map_set(inst_map_or_new(ref_owner, "refs"), name, dom)
-      apply_initial_attrs_browser(
-        ops,
-        dom,
-        rest,
-        ref_owner,
-        [name, ..refs_rev],
-        has_prop,
-      )
-    }
-  }
-}
-
-fn apply_initial_attrs_generic(
-  host: Host(host_node),
-  dom: host_node,
-  el_ns: Namespace,
-  attrs: List(Attr),
-  ref_owner: Instance(host_node),
-  refs_rev: List(String),
-  has_prop: Bool,
-) -> #(List(String), Bool) {
-  case attrs {
-    [] ->
-      case refs_rev {
-        [] -> #([], has_prop)
-        _ -> #(list.reverse(refs_rev), has_prop)
-      }
-    [Attribute(name, value), ..rest] -> {
-      case
-        !attribute.valid_attribute_name(el_ns, name)
-        || { attribute.url_attribute(el_ns, name) && ffi.is_blocked_url(value) }
-      {
-        True -> Nil
-        False -> host.set_attr(dom, name, value)
-      }
-      apply_initial_attrs_generic(
-        host,
-        dom,
-        el_ns,
-        rest,
-        ref_owner,
-        refs_rev,
-        has_prop,
-      )
-    }
-    [Property(_, _), ..rest] ->
-      // Properties are applied after children mount (critical for <select> / controlled controls).
-      apply_initial_attrs_generic(
-        host,
-        dom,
-        el_ns,
-        rest,
-        ref_owner,
-        refs_rev,
-        True,
-      )
-    [RefKey(name), ..rest] -> {
-      ffi.map_set(inst_map_or_new(ref_owner, "refs"), name, dom)
-      apply_initial_attrs_generic(
-        host,
+      apply_initial_attrs(
+        tree,
         dom,
         el_ns,
         rest,
@@ -1818,39 +1775,11 @@ fn apply_initial_styles(
   dom: host_node,
   styles: List(#(String, String)),
 ) -> Nil {
-  case tree.browser_ops {
-    Some(_) -> apply_initial_styles_browser(tree.host, dom, styles)
-    None -> apply_initial_styles_generic(tree.host, dom, styles)
-  }
-}
-
-fn apply_initial_styles_browser(
-  host: Host(host_node),
-  dom: host_node,
-  styles: List(#(String, String)),
-) -> Nil {
   case styles {
     [] -> Nil
     [#(name, value), ..rest] -> {
-      host.set_style(dom, name, value)
-      apply_initial_styles_browser(host, dom, rest)
-    }
-  }
-}
-
-fn apply_initial_styles_generic(
-  host: Host(host_node),
-  dom: host_node,
-  styles: List(#(String, String)),
-) -> Nil {
-  case styles {
-    [] -> Nil
-    [#(name, value), ..rest] -> {
-      case attribute.valid_style_name(name) {
-        True -> host.set_style(dom, name, value)
-        False -> Nil
-      }
-      apply_initial_styles_generic(host, dom, rest)
+      set_runtime_style(tree, dom, name, value)
+      apply_initial_styles(tree, dom, rest)
     }
   }
 }
@@ -2363,14 +2292,14 @@ fn options_for_events_live(
 }
 
 pub fn live_event_names(binding: ElementEvents(h)) -> List(String) {
-  case binding {
-    BrowserEvents(handlers: handlers, ..) ->
-      case handlers {
+  case ev_is_browser(binding) {
+    False -> []
+    True ->
+      case ev_handlers(binding) {
         [] -> []
         [h] -> ffi.single_event_names(event_handler_name(h))
-        _ -> collect_event_names(handlers, [])
+        handlers -> collect_event_names(handlers, [])
       }
-    NoEvents | RecordEvents(_, _) | IndividualEvents(_) -> []
   }
 }
 
@@ -2378,10 +2307,9 @@ pub fn live_event_options(
   binding: ElementEvents(h),
   name: String,
 ) -> Option(EventOptions) {
-  case binding {
-    BrowserEvents(handlers: handlers, ..) ->
-      options_for_events_live(handlers, name)
-    NoEvents | RecordEvents(_, _) | IndividualEvents(_) -> None
+  case ev_is_browser(binding) {
+    False -> None
+    True -> options_for_events_live(ev_handlers(binding), name)
   }
 }
 
@@ -2390,11 +2318,16 @@ pub fn dispatch_live_event(
   name: String,
   payload: EventPayload,
 ) -> EventDispatchResult {
-  case binding {
-    BrowserEvents(tree: tree, owner: owner, handlers: handlers) ->
-      dispatch_events_live(tree, owner, handlers, name, payload)
-    NoEvents | RecordEvents(_, _) | IndividualEvents(_) ->
-      unhandled_event_result
+  case ev_is_browser(binding) {
+    False -> unhandled_event_result
+    True ->
+      dispatch_events_live(
+        ev_browser_tree(binding),
+        ev_browser_owner(binding),
+        ev_handlers(binding),
+        name,
+        payload,
+      )
   }
 }
 
@@ -2420,6 +2353,19 @@ fn build_host_event_record(
   )
 }
 
+fn attach_record_events(
+  tree: Tree(host_node),
+  dispatch_scope: Instance(host_node),
+  dom: host_node,
+  set_rec: fn(host_node, Option(HostEventRecord), Bool) -> Nil,
+  events: List(EventHandler(Erased)),
+) -> ElementEvents(host_node) {
+  let ev_ref = ffi.new_ref(#(dispatch_scope, events))
+  let rec = build_host_event_record(tree, ev_ref, events)
+  set_rec(dom, Some(rec), True)
+  ev_new_record(events, ev_ref)
+}
+
 fn attach_events_to_mounted(
   tree: Tree(host_node),
   dispatch_scope: Instance(host_node),
@@ -2427,23 +2373,18 @@ fn attach_events_to_mounted(
   events: List(EventHandler(Erased)),
 ) -> ElementEvents(host_node) {
   case events {
-    [] -> NoEvents
+    [] -> ev_none()
     _ ->
       case tree.browser_ops {
         Some(ops) -> {
-          let binding =
-            BrowserEvents(tree: tree, owner: dispatch_scope, handlers: events)
+          let binding = ev_new_browser(tree, dispatch_scope, events)
           ops.bind_events(dom, binding, True)
           binding
         }
         None ->
           case tree.host.set_event_record {
-            Some(set_rec) -> {
-              let ev_ref = ffi.new_ref(#(dispatch_scope, events))
-              let rec = build_host_event_record(tree, ev_ref, events)
-              set_rec(dom, Some(rec), True)
-              RecordEvents(handlers: events, state: ev_ref)
-            }
+            Some(set_rec) ->
+              attach_record_events(tree, dispatch_scope, dom, set_rec, events)
             None -> {
               let names = collect_event_names(events, [])
               list.each(names, fn(name) {
@@ -2457,7 +2398,7 @@ fn attach_events_to_mounted(
                   dispatch_handlers(tree, dispatch_scope, hs, payload)
                 })
               })
-              IndividualEvents(handlers: events)
+              ev_new_individual(events)
             }
           }
       }
@@ -2471,88 +2412,82 @@ fn patch_events_on_mounted(
   old_binding: ElementEvents(host_node),
   new_events: List(EventHandler(Erased)),
 ) -> ElementEvents(host_node) {
-  case old_binding, new_events {
-    NoEvents, [] -> NoEvents
-    _, _ ->
+  case new_events {
+    [] ->
+      case ev_is_none(old_binding) {
+        True -> old_binding
+        False -> {
+          case tree.browser_ops, tree.host.set_event_record {
+            Some(_), _ -> tree.host.clear_events(dom)
+            None, Some(set_rec) -> set_rec(dom, None, False)
+            None, None ->
+              list.each(
+                collect_event_names(ev_handlers(old_binding), []),
+                fn(name) { tree.host.remove_event(dom, name) },
+              )
+          }
+          ev_none()
+        }
+      }
+    _ ->
       case tree.browser_ops {
         Some(ops) ->
-          case new_events {
-            [] -> {
-              tree.host.clear_events(dom)
-              NoEvents
-            }
-            _ ->
-              case old_binding {
-                BrowserEvents(owner: old_owner, handlers: old_handlers, ..) ->
-                  case
-                    ffi.identical(old_owner, dispatch_scope)
-                    && ffi.identical(old_handlers, new_events)
-                  {
+          case ev_is_browser(old_binding) {
+            True -> {
+              let old_handlers = ev_handlers(old_binding)
+              case
+                ffi.identical(ev_browser_owner(old_binding), dispatch_scope)
+                && ffi.identical(old_handlers, new_events)
+              {
+                True -> old_binding
+                False -> {
+                  ev_update_browser(old_binding, dispatch_scope, new_events)
+                  case same_event_names(old_handlers, new_events) {
                     True -> old_binding
                     False -> {
-                      let binding =
-                        BrowserEvents(
-                          tree: tree,
-                          owner: dispatch_scope,
-                          handlers: new_events,
-                        )
-                      let names_changed =
-                        !same_event_names(old_handlers, new_events)
-                      ops.bind_events(dom, binding, names_changed)
-                      binding
+                      ops.bind_events(dom, old_binding, True)
+                      old_binding
                     }
                   }
-                NoEvents | RecordEvents(_, _) | IndividualEvents(_) -> {
-                  let binding =
-                    BrowserEvents(
-                      tree: tree,
-                      owner: dispatch_scope,
-                      handlers: new_events,
-                    )
-                  ops.bind_events(dom, binding, True)
-                  binding
                 }
               }
+            }
+            False -> {
+              let binding = ev_new_browser(tree, dispatch_scope, new_events)
+              ops.bind_events(dom, binding, True)
+              binding
+            }
           }
         None ->
           case tree.host.set_event_record {
             Some(set_rec) ->
-              case new_events {
-                [] -> {
-                  set_rec(dom, None, False)
-                  NoEvents
-                }
-                _ ->
-                  case old_binding {
-                    RecordEvents(handlers: old_handlers, state: ev_ref) -> {
-                      ffi.set_ref(ev_ref, #(dispatch_scope, new_events))
-                      case same_event_names(old_handlers, new_events) {
-                        True ->
-                          RecordEvents(handlers: new_events, state: ev_ref)
-                        False -> {
-                          let rec =
-                            build_host_event_record(tree, ev_ref, new_events)
-                          set_rec(dom, Some(rec), False)
-                          RecordEvents(handlers: new_events, state: ev_ref)
-                        }
-                      }
-                    }
-                    NoEvents | BrowserEvents(..) | IndividualEvents(_) -> {
-                      let ev_ref = ffi.new_ref(#(dispatch_scope, new_events))
+              case ev_is_record(old_binding) {
+                True -> {
+                  let old_handlers = ev_handlers(old_binding)
+                  let ev_ref = ev_record_state(old_binding)
+                  ffi.set_ref(ev_ref, #(dispatch_scope, new_events))
+                  ev_set_handlers(old_binding, new_events)
+                  case same_event_names(old_handlers, new_events) {
+                    True -> old_binding
+                    False -> {
                       let rec =
                         build_host_event_record(tree, ev_ref, new_events)
-                      set_rec(dom, Some(rec), True)
-                      RecordEvents(handlers: new_events, state: ev_ref)
+                      set_rec(dom, Some(rec), False)
+                      old_binding
                     }
                   }
+                }
+                False ->
+                  attach_record_events(
+                    tree,
+                    dispatch_scope,
+                    dom,
+                    set_rec,
+                    new_events,
+                  )
               }
             None -> {
-              let old_events = case old_binding {
-                IndividualEvents(handlers) -> handlers
-                RecordEvents(handlers, _) -> handlers
-                BrowserEvents(handlers: handlers, ..) -> handlers
-                NoEvents -> []
-              }
+              let old_events = ev_handlers(old_binding)
               case ffi.identical(old_events, new_events) {
                 True -> old_binding
                 False -> {
@@ -2575,10 +2510,7 @@ fn patch_events_on_mounted(
                       dispatch_handlers(tree, dispatch_scope, hs, payload)
                     })
                   })
-                  case new_events {
-                    [] -> NoEvents
-                    _ -> IndividualEvents(handlers: new_events)
-                  }
+                  ev_new_individual(new_events)
                 }
               }
             }
@@ -3038,7 +2970,7 @@ fn finish_mount_element(
 
   let active_mounts = attach_mounts(tree, scope.dispatch_scope, dom, mounts)
   let bound_events = case events {
-    [] -> NoEvents
+    [] -> ev_none()
     _ -> attach_events_to_mounted(tree, scope.dispatch_scope, dom, events)
   }
   let own_live =
@@ -3095,7 +3027,16 @@ fn mount_element(
       }
       let #(refs, has_prop) = case attrs {
         [] -> #([], False)
-        _ -> apply_initial_attrs(tree, dom, el_ns, attrs, scope.dispatch_scope)
+        _ ->
+          apply_initial_attrs(
+            tree,
+            dom,
+            el_ns,
+            attrs,
+            scope.dispatch_scope,
+            [],
+            False,
+          )
       }
       case styles {
         [] -> Nil
@@ -3606,6 +3547,8 @@ fn hydrate_element(
                     el_ns,
                     attrs,
                     scope.dispatch_scope,
+                    [],
+                    False,
                   )
               }
               case styles {
@@ -3624,7 +3567,15 @@ fn hydrate_element(
           let res = case attrs {
             [] -> #([], False)
             _ ->
-              apply_initial_attrs(tree, dom, el_ns, attrs, scope.dispatch_scope)
+              apply_initial_attrs(
+                tree,
+                dom,
+                el_ns,
+                attrs,
+                scope.dispatch_scope,
+                [],
+                False,
+              )
           }
           case styles {
             [] -> Nil
@@ -3966,19 +3917,13 @@ fn element_own_live(
   active_mounts: Option(Vec(ActiveMount(host_node))),
   refs: List(String),
 ) -> Int {
-  let e_live = case events {
-    NoEvents -> 0
-    BrowserEvents(handlers: handlers, ..) ->
-      case has_direct_event(handlers) {
+  let e_live = case ev_is_none(events) {
+    True -> 0
+    False ->
+      case ev_is_individual(events) || has_direct_event(ev_handlers(events)) {
         True -> 1
         False -> 0
       }
-    RecordEvents(handlers: handlers, ..) ->
-      case has_direct_event(handlers) {
-        True -> 1
-        False -> 0
-      }
-    IndividualEvents(_) -> 1
   }
   let is_open_dialog = case attrs {
     [] -> False
@@ -4313,139 +4258,6 @@ fn replace_mounted_node(
   next
 }
 
-fn patch_element_children_fast(
-  scope: RenderScope(host_node),
-  dom: host_node,
-  old_children: Vec(MountedNode(host_node)),
-  new_children: List(Node(Erased)),
-  whole: Bool,
-) -> #(Vec(MountedNode(host_node)), Int) {
-  let old_len = ffi.vec_length(old_children)
-  case new_children {
-    [] if old_len == 0 -> #(old_children, 0)
-    [Text(new_text)] if old_len == 1 && new_text != "" ->
-      case ffi.vec_get(old_children, 0) {
-        MountedText(tdom, old_text) -> {
-          case old_text == new_text {
-            True -> Nil
-            False -> {
-              scope.tree.host.set_text(tdom, new_text)
-              ffi.vec_set(
-                old_children,
-                0,
-                MountedText(dom: tdom, content: new_text),
-              )
-            }
-          }
-          #(old_children, 0)
-        }
-        _ ->
-          patch_list(scope, dom, old_children, new_children, whole, None, None)
-      }
-    _ -> patch_list(scope, dom, old_children, new_children, whole, None, None)
-  }
-}
-
-fn patch_matched_element(
-  scope: RenderScope(host_node),
-  dom: host_node,
-  old_tag: String,
-  el_ns: Namespace,
-  old_key: ElementKey,
-  new_key: Option(String),
-  old_class: String,
-  new_class: String,
-  old_attrs: List(Attr),
-  new_attrs: List(Attr),
-  old_styles: List(#(String, String)),
-  new_styles: List(#(String, String)),
-  old_events: ElementEvents(host_node),
-  new_events: List(EventHandler(Erased)),
-  old_mounts: Option(Vec(ActiveMount(host_node))),
-  new_mounts: List(MountHook(Erased)),
-  old_refs: List(String),
-  ref_owner: Instance(host_node),
-  old_children: Vec(MountedNode(host_node)),
-  new_children: List(Node(Erased)),
-) -> MountedNode(host_node) {
-  let tree = scope.tree
-  let host = tree.host
-  case old_class == new_class {
-    True -> Nil
-    False -> host.set_class(dom, new_class)
-  }
-  let #(next_refs, has_prop) =
-    patch_attrs_and_refs(
-      tree,
-      dom,
-      el_ns,
-      old_attrs,
-      new_attrs,
-      old_refs,
-      ref_owner,
-    )
-  patch_styles(tree, dom, old_styles, new_styles)
-
-  let child_ns = child_namespace_for(el_ns, old_tag)
-  let child_scope = case same_namespace(child_ns, scope.namespace) {
-    True -> scope
-    False -> RenderScope(..scope, namespace: child_ns)
-  }
-  let whole = !is_html_custom_element(el_ns, old_tag)
-  let #(next_children, child_live) =
-    patch_element_children_fast(
-      child_scope,
-      dom,
-      old_children,
-      new_children,
-      whole,
-    )
-
-  case has_prop {
-    True -> patch_props(host, dom, el_ns, old_attrs, new_attrs)
-    False -> Nil
-  }
-
-  let next_mounts =
-    patch_mounts(tree, scope.dispatch_scope, dom, old_mounts, new_mounts)
-
-  let next_events =
-    patch_events_on_mounted(
-      tree,
-      scope.dispatch_scope,
-      dom,
-      old_events,
-      new_events,
-    )
-
-  let next_live =
-    element_own_live(old_tag, new_attrs, next_events, next_mounts, next_refs)
-    + child_live
-
-  let next_key = case old_key, new_key {
-    NoKey, None -> NoKey
-    Keyed(ok), Some(nk) if ok == nk -> old_key
-    _, Some(nk) -> Keyed(value: nk)
-    _, None -> NoKey
-  }
-
-  MountedElement(
-    dom: dom,
-    tag: old_tag,
-    namespace: el_ns,
-    key: next_key,
-    class_name: new_class,
-    attrs: new_attrs,
-    styles: new_styles,
-    events: next_events,
-    active_mounts: next_mounts,
-    refs: next_refs,
-    ref_owner: scope.dispatch_scope,
-    children: next_children,
-    live: next_live,
-  )
-}
-
 pub fn patch_node(
   scope: RenderScope(host_node),
   old: MountedNode(host_node),
@@ -4498,29 +4310,96 @@ pub fn patch_node(
       let el_ns = resolve_element_namespace(scope.namespace, new_tag)
       case same_namespace(old_ns, el_ns) {
         False -> replace_mounted_node(scope, old, new, parent_dom, anchor)
-        True ->
-          patch_matched_element(
-            scope,
-            dom,
-            old_tag,
-            el_ns,
-            old_key,
-            new_key,
-            old_class,
-            new_class,
-            old_attrs,
-            new_attrs,
-            old_styles,
-            new_styles,
-            old_events,
-            new_events,
-            old_mounts,
-            new_mounts,
-            old_refs,
-            ref_owner,
-            old_children,
-            new_children,
+        True -> {
+          case old_class == new_class {
+            True -> Nil
+            False -> host.set_class(dom, new_class)
+          }
+          let #(next_refs, has_prop) =
+            patch_attrs_and_refs(
+              tree,
+              dom,
+              el_ns,
+              old_attrs,
+              new_attrs,
+              old_refs,
+              ref_owner,
+            )
+          patch_styles(tree, dom, old_styles, new_styles)
+
+          let child_ns = child_namespace_for(el_ns, old_tag)
+          let child_scope = case same_namespace(child_ns, scope.namespace) {
+            True -> scope
+            False -> RenderScope(..scope, namespace: child_ns)
+          }
+          let whole = !is_html_custom_element(el_ns, old_tag)
+          let #(next_children, child_live) =
+            patch_list(
+              child_scope,
+              dom,
+              old_children,
+              new_children,
+              whole,
+              None,
+              None,
+            )
+
+          case has_prop {
+            True -> patch_props(host, dom, el_ns, old_attrs, new_attrs)
+            False -> Nil
+          }
+
+          let next_mounts =
+            patch_mounts(
+              tree,
+              scope.dispatch_scope,
+              dom,
+              old_mounts,
+              new_mounts,
+            )
+
+          let next_events =
+            patch_events_on_mounted(
+              tree,
+              scope.dispatch_scope,
+              dom,
+              old_events,
+              new_events,
+            )
+
+          let next_live =
+            element_own_live(
+              old_tag,
+              new_attrs,
+              next_events,
+              next_mounts,
+              next_refs,
+            )
+            + child_live
+
+          let next_key = case old_key, new_key {
+            NoKey, None -> NoKey
+            Keyed(ok), Some(nk) if ok == nk -> old_key
+            _, Some(nk) -> Keyed(value: nk)
+            _, None -> NoKey
+          }
+
+          MountedElement(
+            dom: dom,
+            tag: old_tag,
+            namespace: el_ns,
+            key: next_key,
+            class_name: new_class,
+            attrs: new_attrs,
+            styles: new_styles,
+            events: next_events,
+            active_mounts: next_mounts,
+            refs: next_refs,
+            ref_owner: scope.dispatch_scope,
+            children: next_children,
+            live: next_live,
           )
+        }
       }
     }
 
@@ -4660,19 +4539,16 @@ pub fn release_node(
             [] -> Nil
             _ -> remove_all_refs(dom, refs, ref_owner)
           }
-          case events {
-            NoEvents -> Nil
-            BrowserEvents(handlers: handlers, ..) ->
-              case has_direct_event(handlers) {
+          case ev_is_none(events) {
+            True -> Nil
+            False ->
+              case
+                ev_is_individual(events)
+                || has_direct_event(ev_handlers(events))
+              {
                 True -> tree.host.clear_events(dom)
                 False -> Nil
               }
-            RecordEvents(handlers: handlers, ..) ->
-              case has_direct_event(handlers) {
-                True -> tree.host.clear_events(dom)
-                False -> Nil
-              }
-            IndividualEvents(_) -> tree.host.clear_events(dom)
           }
           case attrs {
             [] -> Nil
@@ -4920,51 +4796,54 @@ pub fn patch_list(
     }
 
     // Fast Path 3: 1 -> 1 normalized single child (skip normalize_children, zero Vec allocs!)
-    [new0] if old_len == 1 ->
-      case is_fast_single_child(new0) {
-        True -> {
-          let old0 = ffi.vec_get(olds, 0)
-          let patched = case same_key_kind(old0, new0) {
-            True -> patch_node(scope, old0, new0, parent_dom, end_anchor)
+    [new0] if old_len == 1 -> {
+      let old0 = ffi.vec_get(olds, 0)
+      case old0, new0 {
+        MountedText(tdom, old_text), Text(new_text) ->
+          case new_text == "" {
+            True ->
+              patch_list_after_prefix(
+                scope,
+                parent_dom,
+                olds,
+                old_len,
+                raw_news,
+                0,
+                0,
+                whole,
+                end_anchor,
+                up_anchor,
+              )
             False -> {
-              let ins_anchor = case first_dom(old0) {
-                Some(d) -> Some(d)
-                None -> end_anchor
+              case old_text == new_text {
+                True -> Nil
+                False -> {
+                  host.set_text(tdom, new_text)
+                  ffi.vec_set(
+                    olds,
+                    0,
+                    MountedText(dom: tdom, content: new_text),
+                  )
+                }
               }
-              let m = mount_node(scope, new0, parent_dom, ins_anchor)
-              unmount_and_remove(tree, old0, parent_dom, False)
-              m
+              #(olds, 0)
             }
           }
-          case ffi.identical(patched, old0) {
-            True -> Nil
-            False -> ffi.vec_set(olds, 0, patched)
-          }
-          let live_sum = mounted_live(patched)
-          case live_sum > 0 {
-            True ->
-              case !whole || needs_rebind_after_patch(old0, patched) {
-                True -> rebind_parent_vec(patched, olds, up_anchor)
-                False -> Nil
-              }
-            False -> Nil
-          }
-          #(olds, live_sum)
-        }
-        False ->
-          patch_list_after_prefix(
+        _, _ ->
+          patch_single_child(
             scope,
             parent_dom,
             olds,
             old_len,
+            old0,
+            new0,
             raw_news,
-            0,
-            0,
             whole,
             end_anchor,
             up_anchor,
           )
       }
+    }
 
     // Fast Path 4: Streaming in-place prefix scan directly over `raw_news`
     _ ->
@@ -4980,6 +4859,75 @@ pub fn patch_list(
         end_anchor,
         up_anchor,
       )
+  }
+}
+
+fn patch_single_child(
+  scope: RenderScope(host_node),
+  parent_dom: host_node,
+  olds: Vec(MountedNode(host_node)),
+  old_len: Int,
+  old0: MountedNode(host_node),
+  new0: Node(Erased),
+  raw_news: List(Node(Erased)),
+  whole: Bool,
+  end_anchor: Option(host_node),
+  up_anchor: Option(fn() -> Option(host_node)),
+) -> #(Vec(MountedNode(host_node)), Int) {
+  case is_fast_single_child(new0) {
+    True -> {
+      let patched = case same_key_kind(old0, new0) {
+        True -> patch_node(scope, old0, new0, parent_dom, end_anchor)
+        False -> {
+          let ins_anchor = case first_dom(old0) {
+            Some(d) -> Some(d)
+            None -> end_anchor
+          }
+          let m = mount_node(scope, new0, parent_dom, ins_anchor)
+          unmount_and_remove(scope.tree, old0, parent_dom, False)
+          m
+        }
+      }
+      case ffi.identical(patched, old0) {
+        True -> Nil
+        False -> ffi.vec_set(olds, 0, patched)
+      }
+      let live_sum = mounted_live(patched)
+      case live_sum > 0 {
+        True ->
+          case !whole || needs_rebind_after_patch(old0, patched) {
+            True -> rebind_parent_vec(patched, olds, up_anchor)
+            False -> Nil
+          }
+        False -> Nil
+      }
+      #(olds, live_sum)
+    }
+    False ->
+      patch_list_after_prefix(
+        scope,
+        parent_dom,
+        olds,
+        old_len,
+        raw_news,
+        0,
+        0,
+        whole,
+        end_anchor,
+        up_anchor,
+      )
+  }
+}
+
+fn is_streamable_node(node: Node(Erased)) -> Bool {
+  case node {
+    Empty | Text(_) | Fragment(_) -> False
+    Element(..)
+    | Lazy(_, _, _, _, _, _)
+    | Child(_)
+    | Headless(_)
+    | SlotOutlet(_)
+    | KeepAlive(_, _, _) -> True
   }
 }
 
@@ -5041,344 +4989,8 @@ fn stream_prefix_in_place(
     }
 
     [new_item, ..rest] ->
-      case new_item {
-        Element(
-          new_tag,
-          new_key,
-          new_class,
-          new_attrs,
-          new_styles,
-          new_events,
-          new_mounts,
-          new_children,
-        ) -> {
-          let old_item = ffi.vec_get(olds, i)
-          case old_item {
-            MountedElement(
-              dom,
-              old_tag,
-              old_ns,
-              old_key,
-              old_class,
-              old_attrs,
-              old_styles,
-              old_events,
-              old_mounts,
-              old_refs,
-              ref_owner,
-              old_children,
-              _,
-            ) ->
-              case element_keys_equal(old_key, new_key) {
-                False ->
-                  patch_list_after_prefix(
-                    scope,
-                    parent_dom,
-                    olds,
-                    old_len,
-                    cur_list,
-                    i,
-                    live_acc,
-                    whole,
-                    end_anchor,
-                    up_anchor,
-                  )
-                True -> {
-                  let el_ns =
-                    resolve_element_namespace(scope.namespace, new_tag)
-                  let patched = case
-                    old_tag == new_tag && same_namespace(old_ns, el_ns)
-                  {
-                    True ->
-                      patch_matched_element(
-                        scope,
-                        dom,
-                        old_tag,
-                        el_ns,
-                        old_key,
-                        new_key,
-                        old_class,
-                        new_class,
-                        old_attrs,
-                        new_attrs,
-                        old_styles,
-                        new_styles,
-                        old_events,
-                        new_events,
-                        old_mounts,
-                        new_mounts,
-                        old_refs,
-                        ref_owner,
-                        old_children,
-                        new_children,
-                      )
-                    False ->
-                      replace_mounted_node(
-                        scope,
-                        old_item,
-                        new_item,
-                        parent_dom,
-                        None,
-                      )
-                  }
-                  ffi.vec_set(olds, i, patched)
-                  let item_live = mounted_live(patched)
-                  stream_prefix_in_place(
-                    scope,
-                    parent_dom,
-                    olds,
-                    old_len,
-                    rest,
-                    i + 1,
-                    live_acc + item_live,
-                    whole,
-                    end_anchor,
-                    up_anchor,
-                  )
-                }
-              }
-            _ ->
-              case
-                patch_prefix_slow_item(
-                  scope,
-                  parent_dom,
-                  olds,
-                  old_len,
-                  old_item,
-                  new_item,
-                  i,
-                  whole,
-                  end_anchor,
-                )
-              {
-                -1 ->
-                  patch_list_after_prefix(
-                    scope,
-                    parent_dom,
-                    olds,
-                    old_len,
-                    cur_list,
-                    i,
-                    live_acc,
-                    whole,
-                    end_anchor,
-                    up_anchor,
-                  )
-                item_live ->
-                  stream_prefix_in_place(
-                    scope,
-                    parent_dom,
-                    olds,
-                    old_len,
-                    rest,
-                    i + 1,
-                    live_acc + item_live,
-                    whole,
-                    end_anchor,
-                    up_anchor,
-                  )
-              }
-          }
-        }
-
-        Child(spec) -> {
-          let old_item = ffi.vec_get(olds, i)
-          case old_item {
-            MountedChild(ok, on, ot, inst)
-              if ok == spec.key && on == spec.component_name
-            ->
-              case ot == child_spec_token(spec) {
-                False ->
-                  patch_list_after_prefix(
-                    scope,
-                    parent_dom,
-                    olds,
-                    old_len,
-                    cur_list,
-                    i,
-                    live_acc,
-                    whole,
-                    end_anchor,
-                    up_anchor,
-                  )
-                True ->
-                  case inst_flag(inst, f_deferred) {
-                    False -> {
-                      let patched =
-                        scope.tree.hooks.patch_child(
-                          scope,
-                          old_item,
-                          inst,
-                          spec,
-                          parent_dom,
-                          None,
-                        )
-                      case ffi.identical(patched, old_item) {
-                        True -> Nil
-                        False -> {
-                          ffi.vec_set(olds, i, patched)
-                          case whole {
-                            True -> rebind_parent_vec(patched, olds, None)
-                            False -> Nil
-                          }
-                        }
-                      }
-                      stream_prefix_in_place(
-                        scope,
-                        parent_dom,
-                        olds,
-                        old_len,
-                        rest,
-                        i + 1,
-                        live_acc + 1,
-                        whole,
-                        end_anchor,
-                        up_anchor,
-                      )
-                    }
-                    True -> {
-                      let item_live =
-                        patch_prefix_matched_slow_item(
-                          scope,
-                          parent_dom,
-                          olds,
-                          old_len,
-                          old_item,
-                          new_item,
-                          i,
-                          whole,
-                          end_anchor,
-                        )
-                      stream_prefix_in_place(
-                        scope,
-                        parent_dom,
-                        olds,
-                        old_len,
-                        rest,
-                        i + 1,
-                        live_acc + item_live,
-                        whole,
-                        end_anchor,
-                        up_anchor,
-                      )
-                    }
-                  }
-              }
-            _ ->
-              patch_list_after_prefix(
-                scope,
-                parent_dom,
-                olds,
-                old_len,
-                cur_list,
-                i,
-                live_acc,
-                whole,
-                end_anchor,
-                up_anchor,
-              )
-          }
-        }
-
-        Headless(spec) -> {
-          let old_item = ffi.vec_get(olds, i)
-          case old_item {
-            MountedHeadless(ok, on, inst)
-              if ok == spec.key && on == spec.component_name
-            -> {
-              let patched =
-                scope.tree.hooks.patch_headless(
-                  scope,
-                  old_item,
-                  inst,
-                  spec,
-                  parent_dom,
-                  None,
-                )
-              case ffi.identical(patched, old_item) {
-                True -> Nil
-                False -> {
-                  ffi.vec_set(olds, i, patched)
-                  case whole {
-                    True -> rebind_parent_vec(patched, olds, None)
-                    False -> Nil
-                  }
-                }
-              }
-              stream_prefix_in_place(
-                scope,
-                parent_dom,
-                olds,
-                old_len,
-                rest,
-                i + 1,
-                live_acc + 1,
-                whole,
-                end_anchor,
-                up_anchor,
-              )
-            }
-            _ ->
-              patch_list_after_prefix(
-                scope,
-                parent_dom,
-                olds,
-                old_len,
-                cur_list,
-                i,
-                live_acc,
-                whole,
-                end_anchor,
-                up_anchor,
-              )
-          }
-        }
-
-        Lazy(_, _, _, _, _, _) | KeepAlive(_, _, _) | SlotOutlet(_) -> {
-          let old_item = ffi.vec_get(olds, i)
-          case
-            patch_prefix_slow_item(
-              scope,
-              parent_dom,
-              olds,
-              old_len,
-              old_item,
-              new_item,
-              i,
-              whole,
-              end_anchor,
-            )
-          {
-            -1 ->
-              patch_list_after_prefix(
-                scope,
-                parent_dom,
-                olds,
-                old_len,
-                cur_list,
-                i,
-                live_acc,
-                whole,
-                end_anchor,
-                up_anchor,
-              )
-            item_live ->
-              stream_prefix_in_place(
-                scope,
-                parent_dom,
-                olds,
-                old_len,
-                rest,
-                i + 1,
-                live_acc + item_live,
-                whole,
-                end_anchor,
-                up_anchor,
-              )
-          }
-        }
-
-        Text(_) | Empty | Fragment(_) ->
+      case is_streamable_node(new_item) {
+        False ->
           patch_list_after_prefix(
             scope,
             parent_dom,
@@ -5391,74 +5003,64 @@ fn stream_prefix_in_place(
             end_anchor,
             up_anchor,
           )
+        True -> {
+          let old_item = ffi.vec_get(olds, i)
+          case same_key_kind(old_item, new_item) {
+            False ->
+              patch_list_after_prefix(
+                scope,
+                parent_dom,
+                olds,
+                old_len,
+                cur_list,
+                i,
+                live_acc,
+                whole,
+                end_anchor,
+                up_anchor,
+              )
+            True -> {
+              let patched =
+                patch_node_in_vec(
+                  scope,
+                  old_item,
+                  new_item,
+                  parent_dom,
+                  olds,
+                  i + 1,
+                  old_len,
+                  end_anchor,
+                )
+              case ffi.identical(patched, old_item) {
+                True -> Nil
+                False -> ffi.vec_set(olds, i, patched)
+              }
+              let item_live = mounted_live(patched)
+              case whole && item_live > 0 {
+                True ->
+                  case needs_rebind_after_patch(old_item, patched) {
+                    True -> rebind_parent_vec(patched, olds, None)
+                    False -> Nil
+                  }
+                False -> Nil
+              }
+              stream_prefix_in_place(
+                scope,
+                parent_dom,
+                olds,
+                old_len,
+                rest,
+                i + 1,
+                live_acc + item_live,
+                whole,
+                end_anchor,
+                up_anchor,
+              )
+            }
+          }
+        }
       }
   }
-}
-
-fn patch_prefix_slow_item(
-  scope: RenderScope(host_node),
-  parent_dom: host_node,
-  olds: Vec(MountedNode(host_node)),
-  old_len: Int,
-  old_item: MountedNode(host_node),
-  new_item: Node(Erased),
-  i: Int,
-  whole: Bool,
-  end_anchor: Option(host_node),
-) -> Int {
-  case same_key_kind(old_item, new_item) {
-    False -> -1
-    True ->
-      patch_prefix_matched_slow_item(
-        scope,
-        parent_dom,
-        olds,
-        old_len,
-        old_item,
-        new_item,
-        i,
-        whole,
-        end_anchor,
-      )
-  }
-}
-
-fn patch_prefix_matched_slow_item(
-  scope: RenderScope(host_node),
-  parent_dom: host_node,
-  olds: Vec(MountedNode(host_node)),
-  old_len: Int,
-  old_item: MountedNode(host_node),
-  new_item: Node(Erased),
-  i: Int,
-  whole: Bool,
-  end_anchor: Option(host_node),
-) -> Int {
-  let patched =
-    patch_node_in_vec(
-      scope,
-      old_item,
-      new_item,
-      parent_dom,
-      olds,
-      i + 1,
-      old_len,
-      end_anchor,
-    )
-  case ffi.identical(patched, old_item) {
-    True -> Nil
-    False -> ffi.vec_set(olds, i, patched)
-  }
-  let item_live = mounted_live(patched)
-  case whole && item_live > 0 {
-    True ->
-      case needs_rebind_after_patch(old_item, patched) {
-        True -> rebind_parent_vec(patched, olds, None)
-        False -> Nil
-      }
-    False -> Nil
-  }
-  item_live
 }
 
 fn patch_list_after_prefix(

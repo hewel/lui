@@ -45,6 +45,7 @@ export default defineConfig([
     plugins: [testingBarrelPlugin()],
     output: {
       dir: "dist",
+      cleanDir: true,
       format: "esm",
       entryFileNames: "[name].js",
       chunkFileNames: "chunks/[name]-[hash].js",

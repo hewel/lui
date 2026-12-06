@@ -1540,12 +1540,6 @@ export function inst_update_callbacks(inst, onEmitOpt, fallbackOpt, onFailureOpt
 // Presence is tracked explicitly via `ABSENT` / flags / `Map.has` so `Some(Nil)` (`undefined`)
 // is never confused with `None`, and `delete` is never called on `LuiExtra`.
 export function inst_extra_opt(inst, field) {
-  if (field === "failed") {
-    return inst_failure_reason(inst);
-  }
-  if (field === "lastParts") {
-    return inst_last_parts(inst);
-  }
   const e = inst.extra;
   if (e === undefined) return Option$None();
   if (field !== "custom" && HAS_OWN.call(e, field)) {
@@ -1556,39 +1550,7 @@ export function inst_extra_opt(inst, field) {
   if (c === null || !c.has(field)) return Option$None();
   return Option$Some(c.get(field));
 }
-export function inst_extra_has(inst, field) {
-  if (field === "failed") {
-    return (inst.flags & F_FAILED) !== 0;
-  }
-  if (field === "lastParts") {
-    return (inst.flags & F_HAS_LAST_PARTS) !== 0;
-  }
-  const e = inst.extra;
-  if (e === undefined) return false;
-  if (field !== "custom" && HAS_OWN.call(e, field)) {
-    return e[field] !== ABSENT;
-  }
-  return e.custom !== null && e.custom.has(field);
-}
 export function inst_set_extra_opt(inst, field, opt) {
-  if (field === "failed") {
-    if (Option$isSome(opt)) {
-      inst_set_failed(inst, Option$Some$0(opt));
-    } else {
-      inst.flags &= ~F_FAILED;
-      if (inst.extra !== undefined) inst.extra.failureReason = ABSENT;
-    }
-    return undefined;
-  }
-  if (field === "lastParts") {
-    if (Option$isSome(opt)) {
-      inst_set_last_parts(inst, Option$Some$0(opt));
-    } else {
-      inst.flags &= ~F_HAS_LAST_PARTS;
-      if (inst.extra !== undefined) inst.extra.lastParts = undefined;
-    }
-    return undefined;
-  }
   if (Option$isSome(opt)) {
     const e = getExtra(inst);
     const val = Option$Some$0(opt);
@@ -1712,6 +1674,77 @@ export function inst_get_slot(inst, name, emptyNode) {
     return emptyNode;
   }
   return e.slots.has(name) ? e.slots.get(name) : emptyNode;
+}
+
+// --- Opaque ElementEvents (0B empty sentinel, 1-object in-place browser binding) ---
+
+const NO_ELEMENT_EVENTS = /*#__PURE__*/ Object.freeze({});
+
+class LuiBrowserEvents {
+  constructor(tree, owner, handlers) {
+    this.tree = tree;
+    this.owner = owner;
+    this.handlers = handlers;
+  }
+}
+
+class LuiRecordEvents {
+  constructor(handlers, state) {
+    this.handlers = handlers;
+    this.state = state;
+  }
+}
+
+class LuiIndividualEvents {
+  constructor(handlers) {
+    this.handlers = handlers;
+  }
+}
+
+export function ev_none() {
+  return NO_ELEMENT_EVENTS;
+}
+export function ev_is_none(ev) {
+  return ev === NO_ELEMENT_EVENTS;
+}
+export function ev_new_browser(tree, owner, handlers) {
+  return new LuiBrowserEvents(tree, owner, handlers);
+}
+export function ev_is_browser(ev) {
+  return ev instanceof LuiBrowserEvents;
+}
+export function ev_update_browser(ev, owner, handlers) {
+  ev.owner = owner;
+  ev.handlers = handlers;
+  return undefined;
+}
+export function ev_browser_tree(ev) {
+  return ev.tree;
+}
+export function ev_browser_owner(ev) {
+  return ev.owner;
+}
+export function ev_handlers(ev) {
+  return ev === NO_ELEMENT_EVENTS ? List$Empty() : ev.handlers;
+}
+export function ev_new_record(handlers, state) {
+  return new LuiRecordEvents(handlers, state);
+}
+export function ev_is_record(ev) {
+  return ev instanceof LuiRecordEvents;
+}
+export function ev_record_state(ev) {
+  return ev.state;
+}
+export function ev_set_handlers(ev, handlers) {
+  ev.handlers = handlers;
+  return undefined;
+}
+export function ev_new_individual(handlers) {
+  return new LuiIndividualEvents(handlers);
+}
+export function ev_is_individual(ev) {
+  return ev instanceof LuiIndividualEvents;
 }
 
 // --- Cached Single Event Name List & Static Bound Dispatch ---

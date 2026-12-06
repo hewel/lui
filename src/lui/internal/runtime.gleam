@@ -1561,10 +1561,7 @@ fn patch_resolved_child(
 ) -> MountedNode(host_node) {
   let tree = scope.tree
   let comp_erased: Erased = ffi.unsafe_coerce(comp)
-  case ffi.identical_erased(kernel.inst_comp_def(inst), comp_erased) {
-    True -> Nil
-    False -> kernel.inst_set_comp_def(inst, comp_erased)
-  }
+  kernel.inst_set_comp_def(inst, comp_erased)
   let ns_changed = !kernel.same_namespace(inst_namespace(inst), scope.namespace)
   case ns_changed {
     True -> set_inst_namespace(inst, scope.namespace)
@@ -1713,10 +1710,7 @@ fn patch_headless_spec(
 ) -> MountedNode(host_node) {
   let tree = scope.tree
   let comp: ErasedHeadless = ffi.unsafe_coerce(spec.component)
-  case ffi.identical_erased(kernel.inst_comp_def(inst), spec.component) {
-    True -> Nil
-    False -> kernel.inst_set_comp_def(inst, spec.component)
-  }
+  kernel.inst_set_comp_def(inst, spec.component)
   kernel.inst_update_callbacks(
     inst,
     spec.on_emit,

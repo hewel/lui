@@ -2397,15 +2397,19 @@ export function host_set_event_record(state, node, optRecord, _isFirst) {
 
 export function host_bind_live_events(state, node, binding, namesChanged) {
   const prevOwner = node.__lui_ev_owner;
-  const prevMode = node.__lui_ev_mode;
+  if (
+    !namesChanged &&
+    prevOwner === state &&
+    node.__lui_ev_mode === EV_MODE_LIVE
+  ) {
+    node.__lui_ev = binding;
+    return undefined;
+  }
+  if (prevOwner && prevOwner !== state) clearDirectListenersOnNode(prevOwner, node);
   node.__lui_ev = binding;
   node.__lui_ev_mode = EV_MODE_LIVE;
   node.__lui_ev_owner = state;
-
-  if (namesChanged || prevOwner !== state || prevMode !== EV_MODE_LIVE) {
-    if (prevOwner && prevOwner !== state) clearDirectListenersOnNode(prevOwner, node);
-    reconcileEventListeners(state, node, live_event_names(binding));
-  }
+  reconcileEventListeners(state, node, live_event_names(binding));
   return undefined;
 }
 
