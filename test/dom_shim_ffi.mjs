@@ -341,12 +341,63 @@ class ShimElement extends ShimNode {
     else this._attrs.set("class", String(v));
   }
 
+  get options() {
+    if (this.tagName !== "SELECT") return undefined;
+    const out = [];
+    const walk = (n) => {
+      for (const c of n.childNodes) {
+        if (c.nodeType !== 1) continue;
+        if (c.tagName === "OPTION") out.push(c);
+        else if (c.tagName === "OPTGROUP") walk(c);
+      }
+    };
+    walk(this);
+    return out;
+  }
+
+  get multiple() {
+    return this._attrs.has("multiple");
+  }
+
+  get defaultSelected() {
+    return this._attrs.has("selected");
+  }
+
   get value() {
+    if (this.tagName === "SELECT") {
+      const opts = this.options;
+      for (const opt of opts) {
+        if (opt.selected) return opt.value;
+      }
+      return "";
+    }
+    if (this.tagName === "OPTION") {
+      if (this._value !== undefined) return this._value;
+      if (this._attrs.has("value")) return this._attrs.get("value");
+      return this.textContent;
+    }
     if (this._value !== undefined) return this._value;
     if (this.tagName === "TEXTAREA") return this.textContent;
     return this._attrs.get("value") || "";
   }
-  set value(v) { this._value = String(v); }
+  set value(v) {
+    const str = String(v);
+    if (this.tagName === "SELECT") {
+      const opts = this.options;
+      let matched = false;
+      for (const opt of opts) {
+        if (!matched && opt.value === str) {
+          opt._selected = true;
+          matched = true;
+        } else {
+          opt._selected = false;
+        }
+      }
+      this._value = str;
+      return;
+    }
+    this._value = str;
+  }
 
   get checked() {
     if (this._checked !== undefined) return this._checked;
@@ -356,9 +407,40 @@ class ShimElement extends ShimNode {
 
   get selected() {
     if (this._selected !== undefined) return this._selected;
+    if (this.tagName === "OPTION") {
+      let parent = this.parentNode;
+      if (parent && parent.tagName === "OPTGROUP") parent = parent.parentNode;
+      if (parent && parent.tagName === "SELECT" && !parent.multiple) {
+        const sizeAttr = Number.parseInt(parent._attrs.get("size") || "1", 10);
+        const displaySize = Number.isFinite(sizeAttr) && sizeAttr > 0 ? sizeAttr : 1;
+        const opts = parent.options;
+        const anyExplicit = opts.some((o) => o._selected === true);
+        if (anyExplicit) return false;
+        let lastDefault = -1;
+        for (let i = 0; i < opts.length; i++) {
+          if (opts[i]._attrs.has("selected")) lastDefault = i;
+        }
+        if (lastDefault !== -1) return opts[lastDefault] === this;
+        if (displaySize <= 1) {
+          const firstEnabled = opts.find((o) => !o._attrs.has("disabled"));
+          return firstEnabled === this;
+        }
+        return false;
+      }
+    }
     return this._attrs.has("selected");
   }
-  set selected(v) { this._selected = Boolean(v); }
+  set selected(v) {
+    const next = Boolean(v);
+    if (this.tagName === "OPTION" && next) {
+      let parent = this.parentNode;
+      if (parent && parent.tagName === "OPTGROUP") parent = parent.parentNode;
+      if (parent && parent.tagName === "SELECT" && !parent.multiple) {
+        for (const opt of parent.options) opt._selected = false;
+      }
+    }
+    this._selected = next;
+  }
 
   get open() {
     if (this._open !== undefined) return this._open;
@@ -713,6 +795,44 @@ export function get_prop_checked(el) {
   return Boolean(el.checked);
 }
 
+export function get_prop_selected(el) {
+  return Boolean(el.selected);
+}
+
+export function set_option_selected(el, selected) {
+  el.selected = Boolean(selected);
+  return undefined;
+}
+
+export function get_prop_href(el) {
+  return el.href === undefined || el.href === null ? "" : String(el.href);
+}
+
+export function upgrade_custom_element_around(
+  tag,
+  className,
+  prependHtml,
+  betweenHtml,
+  appendHtml,
+) {
+  for (const el of document.querySelectorAll(tag)) {
+    if (className) el.setAttribute("class", className);
+    const first = el.firstChild;
+    for (const child of parseHtmlFragment(prependHtml)) {
+      el.insertBefore(child, first);
+    }
+    if (betweenHtml && el.childNodes.length >= 2) {
+      const secondDeclared = el.childNodes[el.childNodes.length - 1];
+      for (const child of parseHtmlFragment(betweenHtml)) {
+        el.insertBefore(child, secondDeclared);
+      }
+    }
+    for (const child of parseHtmlFragment(appendHtml)) {
+      el.appendChild(child);
+    }
+  }
+}
+
 export function get_attr(el, name) {
   const v = el.getAttribute(name);
   return v === null || v === undefined ? "" : v;
@@ -800,4 +920,19 @@ export function history_turn() {
 
 export function fail_next_history_go() {
   window.history.failNextGo();
+}
+
+export function history_push_foreign(url) {
+  window.history.pushState({ foreign: true }, "", url);
+}
+
+export function history_state_stamp() {
+  const st = window.history.state;
+  const meta = st && typeof st === "object" ? st.__lui_history : null;
+  if (!meta) return "";
+  return `${meta.lineage}|${meta.key}|${meta.index}`;
+}
+
+export function history_current_pathname() {
+  return window.location.pathname;
 }

@@ -162,7 +162,11 @@ pub fn hydrate_root_with_hooks(
   opts: MountOptions,
   hooks: HydrationDomHooks(host_node),
 ) -> MountedRoot(msg) {
-  let root_namespace = hooks.element_namespace(container)
+  let root_namespace =
+    kernel.child_namespace_for(
+      hooks.element_namespace(container),
+      host.tag_name(container),
+    )
   hydrate_root_internal(
     host,
     container,
@@ -206,6 +210,10 @@ fn hydrate_root_internal(
       Some(HydrationCursor(
         parent_dom: container,
         current: ffi.new_ref(host.first_child(container)),
+        preserve_foreign: kernel.is_html_custom_element(
+          root_namespace,
+          host.tag_name(container),
+        ),
       ))
   }
 

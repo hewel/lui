@@ -72,6 +72,9 @@ fn ffi_set_text(node: DomNode, text: String) -> Nil
 @external(javascript, "../../lui_dom_ffi.mjs", "set_class")
 fn ffi_set_class(node: DomNode, class_name: String) -> Nil
 
+@external(javascript, "../../lui_dom_ffi.mjs", "get_attr")
+fn ffi_get_attr(node: DomNode, name: String) -> Option(String)
+
 @external(javascript, "../../lui_dom_ffi.mjs", "set_attr")
 fn ffi_set_attr(node: DomNode, name: String, value: String) -> Nil
 
@@ -188,6 +191,7 @@ pub fn make_hydration_host(
   let hooks =
     HydrationDomHooks(
       element_namespace: ffi_node_namespace,
+      get_attr: ffi_get_attr,
       reconcile_adopted_attrs: ffi_reconcile_adopted_attrs,
       capture_dirty_control: fn(node, tag) {
         ffi_capture_dirty_control(state, node, tag)
@@ -266,14 +270,12 @@ pub fn mount_with(
   opts: MountOptions,
 ) -> MountedRoot(msg) {
   let host = make_host(container)
-  runtime.mount_root_with_namespace(
-    host,
-    container,
-    comp,
-    props,
-    opts,
-    ffi_node_namespace(container),
-  )
+  let root_ns =
+    kernel.child_namespace_for(
+      ffi_node_namespace(container),
+      ffi_tag_name(container),
+    )
+  runtime.mount_root_with_namespace(host, container, comp, props, opts, root_ns)
 }
 
 /// Look up an element by `element_id` and mount `comp` into it.

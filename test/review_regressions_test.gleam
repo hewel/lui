@@ -13,6 +13,7 @@ import lui/html
 import lui/html/browser_host.{type DomNode}
 import lui/html/hydrate
 import lui/html/server
+import lui/internal/attribute
 import lui/internal/ffi
 import lui/query
 import lui/renderer
@@ -85,6 +86,33 @@ fn history_turn() -> Bool
 
 @external(javascript, "./dom_shim_ffi.mjs", "fail_next_history_go")
 fn fail_next_history_go() -> Nil
+
+@external(javascript, "./dom_shim_ffi.mjs", "history_push_foreign")
+fn history_push_foreign(url: String) -> Nil
+
+@external(javascript, "./dom_shim_ffi.mjs", "history_state_stamp")
+fn history_state_stamp() -> String
+
+@external(javascript, "./dom_shim_ffi.mjs", "history_current_pathname")
+fn history_current_pathname() -> String
+
+@external(javascript, "./dom_shim_ffi.mjs", "get_prop_selected")
+fn option_selected(node: DomNode) -> Bool
+
+@external(javascript, "./dom_shim_ffi.mjs", "set_option_selected")
+fn set_option_selected(node: DomNode, selected: Bool) -> Nil
+
+@external(javascript, "./dom_shim_ffi.mjs", "get_prop_href")
+fn prop_href(node: DomNode) -> String
+
+@external(javascript, "./dom_shim_ffi.mjs", "upgrade_custom_element_around")
+fn upgrade_custom_element_around(
+  tag: String,
+  class_name: String,
+  prepend_html: String,
+  between_html: String,
+  append_html: String,
+) -> Nil
 
 fn by_id(id: String) -> DomNode {
   browser_host.get_element_by_id(id) |> should.be_some
@@ -1135,4 +1163,390 @@ pub fn head_distinguishes_empty_and_absent_title_and_preserves_shell_classes_tes
   document_title() |> should.equal("Shell title")
   html_attr("class") |> should.equal("shell-html")
   body_attr("class") |> should.equal("shell-body")
+}
+
+// 9. Joint-review P1 regression tests (history, select, query, custom elements, foreignObject)
+
+pub fn browser_history_foreign_replace_and_push_mint_fresh_lineage_test() {
+  let _ = install_document("", "", "", "")
+  install_history()
+  let r_table = routes()
+  let assert Ok(r) = router.browser(r_table, Home)
+  let _ = router.push(r, Detail(1))
+  let stamped_item = history_state_stamp()
+  // Insert an unstamped foreign entry, then push a stamped page after it.
+  history_push_foreign("/foreign")
+  let assert Ok(router.Navigated) = router.push(r, Detail(2))
+  let stamped_after_foreign = history_state_stamp()
+  // Pushing from an unstamped foreign entry must start a brand-new lineage at index 0.
+  let assert Ok(#(lin1, _)) = string.split_once(stamped_item, on: "|")
+  let assert Ok(#(lin2, _)) = string.split_once(stamped_after_foreign, on: "|")
+  { lin1 != lin2 } |> should.be_true
+  string.ends_with(stamped_after_foreign, "|0") |> should.be_true
+
+  // Navigate back onto the unstamped foreign entry and take ownership via replace:
+  // must mint a fresh lineage and key distinct from every prior stamped entry.
+  let assert Ok(router.Requested) = router.back(r)
+  history_turn() |> should.be_true
+  history_state_stamp() |> should.equal("")
+  let assert Ok(router.Navigated) = router.replace(r, Home)
+  let replaced_stamp = history_state_stamp()
+  { replaced_stamp != "" } |> should.be_true
+  { replaced_stamp != stamped_item } |> should.be_true
+  { replaced_stamp != stamped_after_foreign } |> should.be_true
+  let assert Ok(#(lin3, _)) = string.split_once(replaced_stamp, on: "|")
+  { lin3 != lin1 && lin3 != lin2 } |> should.be_true
+  router.dispose(r)
+}
+
+pub fn blocker_immediate_release_and_retry_keeps_browser_and_memory_synced_test() {
+  // Browser adapter: immediate release + retry inside on_attempt must accept
+  // the already-observed pop without issuing a second back traversal.
+  let _ = install_document("", "", "", "")
+  install_history()
+  let r_table = routes()
+  let assert Ok(br) = router.browser(r_table, Home)
+  let assert Ok(router.Navigated) = router.push(br, Detail(1))
+  let retry_result = ffi.new_ref(None)
+  let release_ref = ffi.new_ref(fn() { Nil })
+  let release =
+    router.block(br, "confirm", fn(attempt) {
+      ffi.get_ref(release_ref)()
+      ffi.set_ref(retry_result, Some(router.retry(br, attempt)))
+    })
+  ffi.set_ref(release_ref, release)
+  let assert Ok(router.Requested) = router.back(br)
+  history_turn() |> should.be_true
+  ffi.get_ref(retry_result) |> should.equal(Some(Ok(router.Navigated)))
+  router.current(br).route |> should.equal(Home)
+  history_current_pathname() |> should.equal("/")
+  // No compensating history.go should remain queued.
+  history_turn() |> should.be_false
+  router.dispose(br)
+
+  // Memory adapter: same immediate release + retry inside on_attempt.
+  let mr = router.memory(r_table, "/", Home)
+  let assert Ok(router.Navigated) = router.push(mr, Detail(1))
+  let mem_retry = ffi.new_ref(None)
+  let mem_release_ref = ffi.new_ref(fn() { Nil })
+  let mem_release =
+    router.block(mr, "confirm", fn(attempt) {
+      ffi.get_ref(mem_release_ref)()
+      ffi.set_ref(mem_retry, Some(router.retry(mr, attempt)))
+    })
+  ffi.set_ref(mem_release_ref, mem_release)
+  router.back(mr) |> should.equal(Ok(router.Navigated))
+  ffi.get_ref(mem_retry) |> should.equal(Some(Ok(router.Navigated)))
+  router.current(mr).route |> should.equal(Home)
+  router.dispose(mr)
+}
+
+pub fn hydration_select_untouched_edited_and_multiple_controls_test() {
+  let picker =
+    component.simple(
+      name: "Picker",
+      init: fn() { step.stay("two") },
+      update: fn(_, next) { step.set(next) },
+      view: fn(_, selected_val) {
+        html.select([
+          html.option([html.text("One")])
+            |> html.id("opt1")
+            |> html.attr("value", "one"),
+          html.option([html.text("Two")])
+            |> html.id("opt2")
+            |> html.attr("value", "two"),
+          html.option([html.text("Three")])
+            |> html.id("opt3")
+            |> html.attr("value", "three"),
+        ])
+        |> html.id("picker")
+        |> html.value(selected_val)
+      },
+    )
+
+  // Case 1: Untouched single-select where browser auto-selects option 1 on parse,
+  // while model controls value = "two". Must hydrate to "two", NOT treat option 1 as dirty.
+  let ssr = server.render_to_html(picker, Nil)
+  let container = install_document("", "", "", ssr.html)
+  let sel = by_id("picker")
+  input_value(sel) |> should.equal("one")
+  option_selected(by_id("opt1")) |> should.be_true
+  let root = hydrate.hydrate(picker, Nil, container, ssr.state_json)
+  same_node(sel, by_id("picker")) |> should.be_true
+  input_value(sel) |> should.equal("two")
+  option_selected(by_id("opt2")) |> should.be_true
+  lui.dispose(root)
+
+  // Case 2: User-edited single-select before hydration must preserve user's choice
+  // across the initial commit, then yield to an explicit model update.
+  let container2 = install_document("", "", "", ssr.html)
+  let sel2 = by_id("picker")
+  set_option_selected(by_id("opt3"), True)
+  input_value(sel2) |> should.equal("three")
+  let root2 = hydrate.hydrate(picker, Nil, container2, ssr.state_json)
+  input_value(sel2) |> should.equal("three")
+  send(root2, "one")
+  input_value(sel2) |> should.equal("one")
+  lui.dispose(root2)
+
+  // Case 3: Multiple-select with pre-hydration user selections preserves both options.
+  let multi =
+    static_view("MultiPicker", fn(_) {
+      html.select([
+        html.option([html.text("A")])
+          |> html.id("ma")
+          |> html.attr("value", "a")
+          |> html.selected(False),
+        html.option([html.text("B")])
+          |> html.id("mb")
+          |> html.attr("value", "b")
+          |> html.selected(False),
+        html.option([html.text("C")])
+          |> html.id("mc")
+          |> html.attr("value", "c")
+          |> html.selected(False),
+      ])
+      |> html.id("multi")
+      |> html.attr("multiple", "")
+    })
+  let ssr_m = server.render_to_html(multi, Nil)
+  let container3 = install_document("", "", "", ssr_m.html)
+  set_option_selected(by_id("ma"), True)
+  set_option_selected(by_id("mc"), True)
+  let root3 = hydrate.hydrate(multi, Nil, container3, ssr_m.state_json)
+  option_selected(by_id("ma")) |> should.be_true
+  option_selected(by_id("mb")) |> should.be_false
+  option_selected(by_id("mc")) |> should.be_true
+  lui.dispose(root3)
+}
+
+pub fn query_redacted_policy_persists_across_hydrate_and_dehydrate_test() {
+  let public_def =
+    query.define("secret_token", fn(id: String) { id }, fn(_, _) {
+      fn() { Nil }
+    })
+  let redacted_def = public_def |> query.with_redacted(True)
+
+  let server_client = query.new_client_with_clock(fn() { 10 })
+  query.register_codec(server_client, public_def, query.string_codec())
+  let _ = query.set_data(server_client, public_def, "u1", "top-secret")
+  let snapshot = query.dehydrate(server_client)
+  string.contains(snapshot, "top-secret") |> should.be_true
+
+  // Pre-registered redacted codec: hydrate then dehydrate must omit secret.
+  let client1 = query.new_client_with_clock(fn() { 20 })
+  query.register_codec(client1, redacted_def, query.string_codec())
+  query.hydrate(client1, snapshot) |> should.equal(Ok(Nil))
+  query.peek(client1, redacted_def, "u1")
+  |> should.equal(query.Success("top-secret", False, 10))
+  query.dehydrate(client1) |> should.equal("{\"v\":2,\"rows\":[]}")
+
+  // Late-registered redacted codec: hydrate first, register codec after, then dehydrate.
+  let client2 = query.new_client_with_clock(fn() { 20 })
+  query.hydrate(client2, snapshot) |> should.equal(Ok(Nil))
+  query.register_codec(client2, redacted_def, query.string_codec())
+  query.peek(client2, redacted_def, "u1")
+  |> should.equal(query.Success("top-secret", False, 10))
+  query.dehydrate(client2) |> should.equal("{\"v\":2,\"rows\":[]}")
+}
+
+pub fn query_throwing_callbacks_never_strand_waiters_or_abort_clear_test() {
+  // 1. Synchronous throw inside def.fetch cancels waiter and resets in-flight state.
+  let should_throw = ffi.new_ref(True)
+  let throwing_def =
+    query.define("flaky", fn(id: String) { id }, fn(_, done) {
+      case ffi.get_ref(should_throw) {
+        True -> ffi.throw_error("transport boom")
+        False -> {
+          done(Ok("recovered"))
+          fn() { Nil }
+        }
+      }
+    })
+  let client = query.new_client_with_clock(fn() { 1 })
+  let outcome = ffi.new_ref(None)
+  let cmd =
+    query.fallible_fetch_command(client, throwing_def, "k")
+    |> command.match(Ok, Error)
+  let app =
+    component.simple(
+      name: "FlakyCmd",
+      init: fn() { step.stay(Nil) |> step.run(cmd) },
+      update: fn(_, res) {
+        ffi.set_ref(outcome, Some(res))
+        step.stay(Nil)
+      },
+      view: fn(_, _) { html.empty() },
+    )
+  let p = play.mount(app, Nil)
+  ffi.get_ref(outcome) |> should.equal(Some(Error(query.FetchCancelled)))
+  play.dispose(p)
+
+  // Subsequent fetch recovers cleanly instead of joining a stuck Starting run.
+  ffi.set_ref(should_throw, False)
+  let recovered = ffi.new_ref(None)
+  let _ =
+    query.fetch(client, throwing_def, "k", fn(res) {
+      ffi.set_ref(recovered, Some(res))
+    })
+  ffi.get_ref(recovered) |> should.equal(Some(Ok("recovered")))
+
+  // 2. Throwing subscriber + throwing waiter #1 still settles waiter #2.
+  let finish = ffi.new_ref(fn(_: Result(String, String)) { Nil })
+  let shared_def =
+    query.define("shared", fn(id: String) { id }, fn(_, done) {
+      ffi.set_ref(finish, done)
+      fn() { Nil }
+    })
+  let _ =
+    query.subscribe(client, shared_def, "s1", fn(_) {
+      ffi.throw_error("sub boom")
+    })
+  let w2 = ffi.new_ref(None)
+  let _ =
+    query.fetch(client, shared_def, "s1", fn(_) {
+      ffi.throw_error("waiter 1 boom")
+    })
+  let _ =
+    query.fetch(client, shared_def, "s1", fn(res) { ffi.set_ref(w2, Some(res)) })
+  ffi.get_ref(finish)(Ok("delivered"))
+  ffi.get_ref(w2) |> should.equal(Some(Ok("delivered")))
+
+  // 3. Throwing transport cancel in entry 1 does not skip entry 2 cleanup during clear().
+  let client2 = query.new_client_with_clock(fn() { 2 })
+  let def1 =
+    query.define("c1", fn(id: String) { id }, fn(_, _) {
+      fn() { ffi.throw_error("cancel 1 boom") }
+    })
+  let cancelled2 = ffi.new_ref(False)
+  let def2 =
+    query.define("c2", fn(id: String) { id }, fn(_, _) {
+      fn() { ffi.set_ref(cancelled2, True) }
+    })
+  let _ = query.fetch(client2, def1, "a", fn(_) { Nil })
+  let _ = query.fetch(client2, def2, "b", fn(_) { Nil })
+  query.clear(client2)
+  ffi.get_ref(cancelled2) |> should.be_true
+}
+
+pub fn hydration_custom_element_preserves_prepended_interleaved_light_dom_and_classes_test() {
+  let widget =
+    static_view("CustomWidgetAround", fn(_) {
+      html.custom_element("my-widget", [
+        html.span([html.text("first")]) |> html.id("declared-1"),
+        html.span([html.text("second")]) |> html.id("declared-2"),
+      ])
+      |> html.id("widget")
+    })
+  let ssr = server.render_to_html(widget, Nil)
+  let container = install_document("", "", "", ssr.html)
+  upgrade_custom_element_around(
+    "my-widget",
+    "widget-ready",
+    "<span class=\"chrome\" id=\"w-before\">before</span>",
+    "<div id=\"w-mid\">mid</div>",
+    "<div id=\"w-after\">after</div>",
+  )
+  let host_el = by_id("widget")
+  let d1 = by_id("declared-1")
+  let d2 = by_id("declared-2")
+  let wb = by_id("w-before")
+  let wm = by_id("w-mid")
+  let wa = by_id("w-after")
+  let root = hydrate.hydrate(widget, Nil, container, ssr.state_json)
+  same_node(host_el, by_id("widget")) |> should.be_true
+  same_node(d1, by_id("declared-1")) |> should.be_true
+  same_node(d2, by_id("declared-2")) |> should.be_true
+  same_node(wb, by_id("w-before")) |> should.be_true
+  same_node(wm, by_id("w-mid")) |> should.be_true
+  same_node(wa, by_id("w-after")) |> should.be_true
+  attr(host_el, "class") |> should.equal("widget-ready")
+  lui.dispose(root)
+}
+
+pub fn root_mounted_and_hydrated_inside_existing_foreign_object_uses_html_namespace_test() {
+  let app =
+    static_view("InsideForeignObject", fn(_) {
+      html.div([html.span([html.text("html child")]) |> html.id("fo-span")])
+      |> html.id("fo-div")
+    })
+
+  // CSR mount directly into an existing SVG <foreignObject>.
+  let _ =
+    install_document(
+      "",
+      "",
+      "",
+      "<svg><foreignObject id=\"fo-root\"></foreignObject></svg>",
+    )
+  let fo_root = by_id("fo-root")
+  namespace_uri(fo_root) |> should.equal("http://www.w3.org/2000/svg")
+  let root = lui.mount(app, Nil, fo_root)
+  namespace_uri(by_id("fo-div")) |> should.equal("http://www.w3.org/1999/xhtml")
+  namespace_uri(by_id("fo-span"))
+  |> should.equal("http://www.w3.org/1999/xhtml")
+  lui.dispose(root)
+
+  // SSR hydration directly inside an existing SVG <foreignObject> adopts HTML nodes in place.
+  let ssr = server.render_to_html(app, Nil)
+  let _ =
+    install_document(
+      "",
+      "",
+      "",
+      "<svg><foreignObject id=\"fo-root\">"
+        <> ssr.html
+        <> "</foreignObject></svg>",
+    )
+  let fo_hydrate_root = by_id("fo-root")
+  let before_div = by_id("fo-div")
+  namespace_uri(before_div) |> should.equal("http://www.w3.org/1999/xhtml")
+  let hroot = hydrate.hydrate(app, Nil, fo_hydrate_root, ssr.state_json)
+  same_node(before_div, by_id("fo-div")) |> should.be_true
+  namespace_uri(by_id("fo-div")) |> should.equal("http://www.w3.org/1999/xhtml")
+  lui.dispose(hroot)
+}
+
+pub fn blocked_url_prop_clears_previous_and_data_eui_nonchars_and_throwing_lazy_loader_test() {
+  // Blocked URL property update clears previous href destination.
+  let link_app =
+    component.simple(
+      name: "PropUrlLink",
+      init: fn() { step.stay("https://safe.example") },
+      update: fn(_, next) { step.set(next) },
+      view: fn(_, url) {
+        html.a([html.text("go")])
+        |> html.id("prop-link")
+        |> html.prop("href", view.StringProp(url))
+        |> html.attr("data-eui", "spoofed")
+      },
+    )
+  let ssr = server.render_to_html(link_app, Nil)
+  string.contains(ssr.html, "data-eui") |> should.be_false
+
+  let container = install_document("", "", "", "")
+  let root = lui.mount(link_app, Nil, container)
+  let anchor = by_id("prop-link")
+  has_attr(anchor, "data-eui") |> should.be_false
+  prop_href(anchor) |> should.equal("https://safe.example")
+  send(root, "javascript:alert(1)")
+  prop_href(anchor) |> should.equal("")
+  lui.dispose(root)
+
+  // Supplementary-plane Unicode noncharacter rejected in HTML tag name.
+  attribute.valid_tag_name(attribute.Html, "x-\u{1fffe}") |> should.be_false
+  attribute.valid_attribute_name(attribute.Html, "DATA-EUI") |> should.be_false
+
+  // Throwing lazy loader transitions to LazyFailed instead of staying LazyLoading.
+  let broken_lazy =
+    component.lazy_load("ThrowingLazy", fn(_, _) {
+      ffi.throw_error("loader crashed")
+    })
+  component.preload(broken_lazy)
+  case component.lazy_state(broken_lazy) {
+    component.LazyFailed(msg) ->
+      string.contains(msg, "loader crashed") |> should.be_true
+    component.LazyIdle | component.LazyLoading(_) | component.LazyLoaded(_) ->
+      should.fail()
+  }
 }

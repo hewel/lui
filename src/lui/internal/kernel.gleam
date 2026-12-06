@@ -92,6 +92,7 @@ pub type RuntimeHooks(host_node) {
 pub type HydrationDomHooks(host_node) {
   HydrationDomHooks(
     element_namespace: fn(host_node) -> Namespace,
+    get_attr: fn(host_node, String) -> Option(String),
     reconcile_adopted_attrs: fn(
       host_node,
       Namespace,
@@ -403,7 +404,11 @@ pub type KeptEntry(host_node) =
   )
 
 pub type HydrationCursor(host_node) {
-  HydrationCursor(parent_dom: host_node, current: Ref(Option(host_node)))
+  HydrationCursor(
+    parent_dom: host_node,
+    current: Ref(Option(host_node)),
+    preserve_foreign: Bool,
+  )
 }
 
 /// Render context threading through VDOM mounting/patching.
@@ -523,7 +528,7 @@ pub fn child_namespace_for(el_ns: Namespace, tag: String) -> Namespace {
   }
 }
 
-fn is_html_custom_element(ns: Namespace, tag: String) -> Bool {
+pub fn is_html_custom_element(ns: Namespace, tag: String) -> Bool {
   case ns {
     Html -> string.contains(tag, "-")
     Svg -> False
@@ -1162,7 +1167,7 @@ fn apply_initial_props(
   case attrs {
     [] -> Nil
     [Property(name, value), ..rest] -> {
-      set_safe_prop(host, dom, el_ns, name, value)
+      set_safe_prop(host, dom, el_ns, name, value, False)
       apply_initial_props(host, dom, el_ns, rest)
     }
     [Attribute(_, _), ..rest] | [RefKey(_), ..rest] ->
@@ -1176,11 +1181,16 @@ fn set_safe_prop(
   el_ns: Namespace,
   name: String,
   value: PropValue,
+  had_old: Bool,
 ) -> Nil {
   case value {
     StringProp(s) ->
       case attribute.url_attribute(el_ns, name) && ffi.is_blocked_url(s) {
-        True -> Nil
+        True ->
+          case had_old {
+            True -> host.remove_prop(dom, name)
+            False -> Nil
+          }
         False -> host.set_prop(dom, name, value)
       }
     _ -> host.set_prop(dom, name, value)
@@ -1470,16 +1480,18 @@ fn set_changed_props(
     [Property(name, value), ..rest] -> {
       let force_controlled =
         host.tracks_controlled && renderer.is_controlled_prop(name)
+      let old_opt = find_prop_value(old_attrs, name)
       let should_set = case force_controlled {
         True -> True
         False ->
-          case find_prop_value(old_attrs, name) {
+          case old_opt {
             Some(old_val) -> !prop_equal(old_val, value)
             None -> True
           }
       }
       case should_set {
-        True -> set_safe_prop(host, dom, el_ns, name, value)
+        True ->
+          set_safe_prop(host, dom, el_ns, name, value, option.is_some(old_opt))
         False -> Nil
       }
       set_changed_props(host, dom, el_ns, old_attrs, rest)
@@ -2622,25 +2634,45 @@ pub fn hydrate_node(
 
     Text(content) -> {
       advance_past_comments(host, cursor)
-      case ffi.get_ref(cursor.current) {
-        Some(existing) ->
-          case host.node_type(existing) {
-            TextNode -> {
+      case cursor.preserve_foreign {
+        True ->
+          case find_matching_text_sibling(host, ffi.get_ref(cursor.current)) {
+            Some(existing) -> {
               ffi.set_ref(cursor.current, host.next_sibling(existing))
               host.set_text(existing, content)
               MountedText(dom: existing, content: content)
             }
-            _ -> {
+            None -> {
               let dom = host.create_text(content)
-              insert_dom(host, parent_dom, dom, Some(existing))
+              let ref_node = case ffi.get_ref(cursor.current) {
+                Some(cur) -> Some(cur)
+                None -> anchor
+              }
+              insert_dom(host, parent_dom, dom, ref_node)
               MountedText(dom: dom, content: content)
             }
           }
-        None -> {
-          let dom = host.create_text(content)
-          insert_dom(host, parent_dom, dom, anchor)
-          MountedText(dom: dom, content: content)
-        }
+        False ->
+          case ffi.get_ref(cursor.current) {
+            Some(existing) ->
+              case host.node_type(existing) {
+                TextNode -> {
+                  ffi.set_ref(cursor.current, host.next_sibling(existing))
+                  host.set_text(existing, content)
+                  MountedText(dom: existing, content: content)
+                }
+                _ -> {
+                  let dom = host.create_text(content)
+                  insert_dom(host, parent_dom, dom, Some(existing))
+                  MountedText(dom: dom, content: content)
+                }
+              }
+            None -> {
+              let dom = host.create_text(content)
+              insert_dom(host, parent_dom, dom, anchor)
+              MountedText(dom: dom, content: content)
+            }
+          }
       }
     }
 
@@ -2747,51 +2779,81 @@ fn hydrate_element(
     True -> {
       let tree = scope.tree
       let host = tree.host
+      let is_custom_el = is_html_custom_element(el_ns, tag)
 
       advance_past_comments(host, cursor)
-      let #(dom, adopted, child_cursor) = case ffi.get_ref(cursor.current) {
-        Some(existing) -> {
-          let is_el = host.node_type(existing) == ElementNode
-          let ns_matches = case is_el, tree.hydration_hooks {
-            False, _ -> False
-            True, Some(hooks) -> hooks.element_namespace(existing) == el_ns
-            True, None -> True
-          }
-          let tag_matches = case is_el && ns_matches {
-            False -> False
-            True ->
-              case el_ns {
-                Svg -> host.tag_name(existing) == tag
-                Html ->
-                  string.lowercase(host.tag_name(existing))
-                  == string.lowercase(tag)
-              }
-          }
-          case tag_matches {
-            True -> {
-              ffi.set_ref(cursor.current, host.next_sibling(existing))
+      let #(dom, adopted, child_cursor) = case cursor.preserve_foreign {
+        True -> {
+          let expected_id = find_attr_value(attrs, "id")
+          case
+            find_matching_element_sibling(
+              host,
+              tree.hydration_hooks,
+              ffi.get_ref(cursor.current),
+              el_ns,
+              tag,
+              expected_id,
+            )
+          {
+            Some(matched) -> {
+              ffi.set_ref(cursor.current, host.next_sibling(matched))
               let cc =
                 HydrationCursor(
-                  parent_dom: existing,
-                  current: ffi.new_ref(host.first_child(existing)),
+                  parent_dom: matched,
+                  current: ffi.new_ref(host.first_child(matched)),
+                  preserve_foreign: is_custom_el,
                 )
-              #(existing, True, Some(cc))
+              #(matched, True, Some(cc))
             }
-            False -> {
-              let next = host.next_sibling(existing)
-              ffi.set_ref(cursor.current, next)
-              host.remove_node(cursor.parent_dom, existing)
+            None -> {
               let created = create_host_element(host, el_ns, tag)
-              insert_dom(host, parent_dom, created, next)
+              let ref_node = case ffi.get_ref(cursor.current) {
+                Some(cur) -> Some(cur)
+                None -> anchor
+              }
+              insert_dom(host, parent_dom, created, ref_node)
               #(created, False, None)
             }
           }
         }
-        None -> {
-          let created = create_host_element(host, el_ns, tag)
-          insert_dom(host, parent_dom, created, anchor)
-          #(created, False, None)
-        }
+        False ->
+          case ffi.get_ref(cursor.current) {
+            Some(existing) ->
+              case
+                element_matches_for_hydration(
+                  host,
+                  tree.hydration_hooks,
+                  existing,
+                  el_ns,
+                  tag,
+                  None,
+                )
+              {
+                True -> {
+                  ffi.set_ref(cursor.current, host.next_sibling(existing))
+                  let cc =
+                    HydrationCursor(
+                      parent_dom: existing,
+                      current: ffi.new_ref(host.first_child(existing)),
+                      preserve_foreign: is_custom_el,
+                    )
+                  #(existing, True, Some(cc))
+                }
+                False -> {
+                  let next = host.next_sibling(existing)
+                  ffi.set_ref(cursor.current, next)
+                  host.remove_node(cursor.parent_dom, existing)
+                  let created = create_host_element(host, el_ns, tag)
+                  insert_dom(host, parent_dom, created, next)
+                  #(created, False, None)
+                }
+              }
+            None -> {
+              let created = create_host_element(host, el_ns, tag)
+              insert_dom(host, parent_dom, created, anchor)
+              #(created, False, None)
+            }
+          }
       }
 
       // Capture pre-hydration dirty form edits and strip stale SSR attrs/styles
@@ -2804,9 +2866,10 @@ fn hydrate_element(
         _, _ -> Nil
       }
 
-      case class_name, adopted {
-        "", False -> Nil
-        _, _ -> host.set_class(dom, class_name)
+      case class_name, adopted, is_custom_el {
+        "", False, _ -> Nil
+        "", True, True -> Nil
+        _, _, _ -> host.set_class(dom, class_name)
       }
       let #(refs, has_prop) = case attrs {
         [] -> #([], False)
@@ -2859,7 +2922,6 @@ fn hydrate_element(
       }
 
       // Preserve extra widget-owned light-DOM children on HTML custom elements.
-      let is_custom_el = is_html_custom_element(el_ns, tag)
       case child_cursor, is_custom_el {
         Some(cc), False -> drain_remaining_cursor(host, cc)
         _, _ -> Nil
@@ -2885,6 +2947,87 @@ fn hydrate_element(
         anchor,
       )
     }
+  }
+}
+
+fn element_matches_for_hydration(
+  host: Host(host_node),
+  hydration_hooks: Option(HydrationDomHooks(host_node)),
+  existing: host_node,
+  el_ns: Namespace,
+  tag: String,
+  expected_id: Option(String),
+) -> Bool {
+  let is_el = host.node_type(existing) == ElementNode
+  let ns_matches = case is_el, hydration_hooks {
+    False, _ -> False
+    True, Some(hooks) -> hooks.element_namespace(existing) == el_ns
+    True, None -> True
+  }
+  let tag_matches = case is_el && ns_matches {
+    False -> False
+    True ->
+      case el_ns {
+        Svg -> host.tag_name(existing) == tag
+        Html ->
+          string.lowercase(host.tag_name(existing)) == string.lowercase(tag)
+      }
+  }
+  case tag_matches, expected_id, hydration_hooks {
+    False, _, _ -> False
+    True, None, _ -> True
+    True, Some(_), None -> True
+    True, Some(want_id), Some(hooks) ->
+      hooks.get_attr(existing, "id") == Some(want_id)
+  }
+}
+
+fn find_matching_element_sibling(
+  host: Host(host_node),
+  hydration_hooks: Option(HydrationDomHooks(host_node)),
+  cursor: Option(host_node),
+  el_ns: Namespace,
+  tag: String,
+  expected_id: Option(String),
+) -> Option(host_node) {
+  case cursor {
+    None -> None
+    Some(existing) ->
+      case
+        element_matches_for_hydration(
+          host,
+          hydration_hooks,
+          existing,
+          el_ns,
+          tag,
+          expected_id,
+        )
+      {
+        True -> Some(existing)
+        False ->
+          find_matching_element_sibling(
+            host,
+            hydration_hooks,
+            host.next_sibling(existing),
+            el_ns,
+            tag,
+            expected_id,
+          )
+      }
+  }
+}
+
+fn find_matching_text_sibling(
+  host: Host(host_node),
+  cursor: Option(host_node),
+) -> Option(host_node) {
+  case cursor {
+    None -> None
+    Some(existing) ->
+      case host.node_type(existing) {
+        TextNode -> Some(existing)
+        _ -> find_matching_text_sibling(host, host.next_sibling(existing))
+      }
   }
 }
 
@@ -2935,7 +3078,7 @@ fn element_own_live(
   refs: List(String),
 ) -> Int {
   let has_direct = has_direct_event(events)
-  let is_open_dialog = tag == "dialog" && has_open_prop(attrs)
+  let is_open_dialog = string.lowercase(tag) == "dialog" && has_open_prop(attrs)
   case active_mounts, refs, host.set_event_record, has_direct, is_open_dialog {
     None, [], Some(_), False, False -> 0
     _, _, _, _, _ -> {
@@ -3588,7 +3731,7 @@ pub fn release_node(
                 False -> Nil
               }
           }
-          case tag == "dialog" && has_open_prop(attrs) {
+          case string.lowercase(tag) == "dialog" && has_open_prop(attrs) {
             True -> tree.host.remove_prop(dom, "open")
             False -> Nil
           }

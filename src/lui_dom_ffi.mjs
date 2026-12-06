@@ -477,6 +477,15 @@ export function set_class(node, className) {
   return undefined;
 }
 
+export function get_attr(node, name) {
+  if (!node || typeof node.hasAttribute !== "function") return Option$None();
+  if (!node.hasAttribute(name)) return Option$None();
+  const val = node.getAttribute(name);
+  return val === null || val === undefined
+    ? Option$None()
+    : Option$Some(String(val));
+}
+
 export function set_attr(node, name, value) {
   if (name === "class") {
     return set_class(node, value);
@@ -564,6 +573,7 @@ export function set_prop(node, name, propValue) {
     url_attribute(node_namespace(node), name) &&
     is_blocked_url(raw)
   ) {
+    clearBlockedUrlProp(node, name);
     return undefined;
   }
   if (name === "open" && raw === MODAL_SENTINEL) {
@@ -792,6 +802,19 @@ export function get_document_body() {
 // Browser Hydration Adoption Helpers (Stale Attr/Style Cleanup & Dirty Controls)
 // =============================================================================
 
+function clearBlockedUrlProp(node, name) {
+  if (
+    name.toLowerCase() === "xlink:href" &&
+    typeof node.removeAttributeNS === "function"
+  ) {
+    node.removeAttributeNS(XLINK_NS, "href");
+  }
+  if (typeof node.hasAttribute === "function" && node.hasAttribute(name)) {
+    node.removeAttribute(name);
+  }
+  remove_prop(node, name);
+}
+
 function collectSelectOptions(root, out) {
   const kids = root && root.childNodes ? root.childNodes : null;
   if (!kids) return;
@@ -805,6 +828,129 @@ function collectSelectOptions(root, out) {
       collectSelectOptions(child, out);
     }
   }
+}
+
+function optionDefaultSelected(opt) {
+  return "defaultSelected" in opt
+    ? Boolean(opt.defaultSelected)
+    : typeof opt.hasAttribute === "function" && opt.hasAttribute("selected");
+}
+
+function optionValue(opt) {
+  if (opt.value !== undefined && opt.value !== "") {
+    return String(opt.value);
+  }
+  if (typeof opt.hasAttribute === "function" && opt.hasAttribute("value")) {
+    return String(opt.getAttribute("value") ?? "");
+  }
+  if (opt.value !== undefined) {
+    return String(opt.value);
+  }
+  return String(opt.textContent ?? "");
+}
+
+function isOptionDisabled(opt) {
+  const selfDisabled =
+    Boolean(opt.disabled) ||
+    (typeof opt.hasAttribute === "function" && opt.hasAttribute("disabled"));
+  if (selfDisabled) return true;
+  const parent = opt.parentNode;
+  if (
+    parent &&
+    parent.nodeType === 1 &&
+    tag_name(parent).toLowerCase() === "optgroup"
+  ) {
+    return (
+      Boolean(parent.disabled) ||
+      (typeof parent.hasAttribute === "function" &&
+        parent.hasAttribute("disabled"))
+    );
+  }
+  return false;
+}
+
+function findOwningSelect(optionNode) {
+  let parent = optionNode ? optionNode.parentNode : null;
+  if (parent && parent.nodeType === 1) {
+    const pt = tag_name(parent).toLowerCase();
+    if (pt === "select") return parent;
+    if (pt === "optgroup") {
+      const gp = parent.parentNode;
+      if (gp && gp.nodeType === 1 && tag_name(gp).toLowerCase() === "select") {
+        return gp;
+      }
+    }
+  }
+  return null;
+}
+
+function computeSelectEffectiveDefaults(selectNode) {
+  const opts = [];
+  if (selectNode.options && typeof selectNode.options.length === "number") {
+    for (let i = 0; i < selectNode.options.length; i++) {
+      opts.push(selectNode.options[i]);
+    }
+  } else {
+    collectSelectOptions(selectNode, opts);
+  }
+
+  const isMultiple =
+    Boolean(selectNode.multiple) ||
+    (typeof selectNode.hasAttribute === "function" &&
+      selectNode.hasAttribute("multiple"));
+
+  let displaySize = isMultiple ? 4 : 1;
+  if (
+    typeof selectNode.size === "number" &&
+    Number.isFinite(selectNode.size) &&
+    selectNode.size > 0
+  ) {
+    displaySize = selectNode.size;
+  } else if (
+    typeof selectNode.getAttribute === "function" &&
+    selectNode.hasAttribute("size")
+  ) {
+    const parsedSize = Number.parseInt(selectNode.getAttribute("size"), 10);
+    if (Number.isFinite(parsedSize) && parsedSize > 0) {
+      displaySize = parsedSize;
+    }
+  }
+
+  const effectiveIndices = new Set();
+  if (isMultiple) {
+    for (let i = 0; i < opts.length; i++) {
+      if (optionDefaultSelected(opts[i])) {
+        effectiveIndices.add(i);
+      }
+    }
+  } else {
+    let lastDefault = -1;
+    for (let i = 0; i < opts.length; i++) {
+      if (optionDefaultSelected(opts[i])) {
+        lastDefault = i;
+      }
+    }
+    if (lastDefault !== -1) {
+      effectiveIndices.add(lastDefault);
+    } else if (displaySize <= 1) {
+      for (let i = 0; i < opts.length; i++) {
+        if (!isOptionDisabled(opts[i])) {
+          effectiveIndices.add(i);
+          break;
+        }
+      }
+    }
+  }
+
+  let effectiveDefaultVal = "";
+  for (let i = 0; i < opts.length; i++) {
+    if (effectiveIndices.has(i)) {
+      effectiveDefaultVal = optionValue(opts[i]);
+      break;
+    }
+  }
+
+  return { opts, isMultiple, effectiveIndices, effectiveDefaultVal };
 }
 
 function recordPrehydrateDirty(node, propName, value) {
@@ -866,62 +1012,41 @@ export function host_capture_dirty_control(_state, node, tag) {
   }
 
   if (lowerTag === "option") {
-    const defSel =
-      "defaultSelected" in node
-        ? Boolean(node.defaultSelected)
-        : typeof node.hasAttribute === "function" &&
-          node.hasAttribute("selected");
+    let effDefSel = optionDefaultSelected(node);
+    const owningSelect = findOwningSelect(node);
+    if (owningSelect) {
+      const { opts, effectiveIndices } =
+        computeSelectEffectiveDefaults(owningSelect);
+      const idx = opts.indexOf(node);
+      if (idx !== -1) {
+        effDefSel = effectiveIndices.has(idx);
+      }
+    }
     const curSel = Boolean(node.selected);
-    if (curSel !== defSel) {
+    if (curSel !== effDefSel) {
       recordPrehydrateDirty(node, "selected", curSel);
     }
     return undefined;
   }
 
   if (lowerTag === "select") {
-    const opts = [];
-    if (node.options && typeof node.options.length === "number") {
-      for (let i = 0; i < node.options.length; i++) {
-        opts.push(node.options[i]);
-      }
-    } else {
-      collectSelectOptions(node, opts);
-    }
+    const { opts, isMultiple, effectiveIndices, effectiveDefaultVal } =
+      computeSelectEffectiveDefaults(node);
     let anyOptionDirty = false;
-    let defaultVal = null;
     for (let i = 0; i < opts.length; i++) {
       const opt = opts[i];
-      const defSel =
-        "defaultSelected" in opt
-          ? Boolean(opt.defaultSelected)
-          : typeof opt.hasAttribute === "function" &&
-            opt.hasAttribute("selected");
+      const effDefSel = effectiveIndices.has(i);
       const curSel = Boolean(opt.selected);
-      if (curSel !== defSel) {
+      if (curSel !== effDefSel) {
         anyOptionDirty = true;
+        recordPrehydrateDirty(opt, "selected", curSel);
       }
-      if (defSel && defaultVal === null) {
-        defaultVal =
-          opt.value !== undefined
-            ? String(opt.value)
-            : typeof opt.getAttribute === "function" &&
-                opt.hasAttribute("value")
-              ? String(opt.getAttribute("value"))
-              : String(opt.textContent ?? "");
-      }
-    }
-    if (defaultVal === null && opts.length > 0) {
-      const first = opts[0];
-      defaultVal =
-        first.value !== undefined
-          ? String(first.value)
-          : typeof first.getAttribute === "function" &&
-              first.hasAttribute("value")
-            ? String(first.getAttribute("value"))
-            : String(first.textContent ?? "");
     }
     const curVal = String(node.value ?? "");
-    if (anyOptionDirty || (defaultVal !== null && curVal !== defaultVal)) {
+    if (
+      anyOptionDirty ||
+      (!isMultiple && opts.length > 0 && curVal !== effectiveDefaultVal)
+    ) {
       recordPrehydrateDirty(node, "value", curVal);
     }
   }
@@ -1476,14 +1601,18 @@ function attachDirectListener(state, node, evType) {
 function detachDirectListener(state, node, evType) {
   const map = node.__lui_direct;
   if (!map) return;
+  if (state && node.__lui_direct_owner && node.__lui_direct_owner !== state) {
+    return;
+  }
   const listener = map.get(evType);
   if (listener) {
     node.removeEventListener(evType, listener, false);
     map.delete(evType);
     if (map.size === 0) {
+      const owner = node.__lui_direct_owner || state || null;
       node.__lui_direct = null;
       node.__lui_direct_owner = null;
-      if (state) state.directNodes.delete(node);
+      if (owner) owner.directNodes.delete(node);
     }
   }
 }
@@ -1492,7 +1621,10 @@ function clearDirectListenersOnNode(state, node) {
   if (!node) return;
   const map = node.__lui_direct;
   if (map) {
-    const owner = state || node.__lui_direct_owner || null;
+    if (state && node.__lui_direct_owner && node.__lui_direct_owner !== state) {
+      return;
+    }
+    const owner = node.__lui_direct_owner || state || null;
     for (const [evType, listener] of map.entries()) {
       node.removeEventListener(evType, listener, false);
     }
@@ -1881,6 +2013,7 @@ export function host_set_prop(state, node, name, propValue) {
     url_attribute(node_namespace(node), name) &&
     is_blocked_url(raw)
   ) {
+    clearBlockedUrlProp(node, name);
     return undefined;
   }
 
@@ -2179,6 +2312,13 @@ export function host_commit(state) {
           }
         }
       } else if (op.open) {
+        if (
+          node.open &&
+          typeof node.matches === "function" &&
+          node.matches(":modal")
+        ) {
+          if (typeof node.close === "function") node.close();
+        }
         if (!node.open) {
           if (typeof node.show === "function") {
             try {
@@ -2403,9 +2543,6 @@ export function on_popstate(callback) {
 const LUI_HISTORY_KEY = "__lui_history";
 const LUI_HISTORY_VERSION = 1;
 let historySeqCounter = 0;
-let activeHistoryLineage = null;
-let activeHistoryKey = null;
-let activeHistoryIndex = 0;
 
 function makeHistoryToken(prefix) {
   historySeqCounter += 1;
@@ -2501,9 +2638,6 @@ export function history_open() {
     const existingState = window.history.state;
     const existingStamp = readHistoryStamp(existingState);
     if (existingStamp !== null) {
-      activeHistoryLineage = existingStamp[0];
-      activeHistoryKey = existingStamp[1];
-      activeHistoryIndex = existingStamp[2];
       return Result$Ok([currentFullHistoryUrl(), existingStamp]);
     }
     const lineage = makeHistoryToken("lin");
@@ -2517,9 +2651,6 @@ export function history_open() {
     }
     const url = currentFullHistoryUrl();
     window.history.replaceState(nextState, "", url);
-    activeHistoryLineage = lineage;
-    activeHistoryKey = key;
-    activeHistoryIndex = index;
     return Result$Ok([currentFullHistoryUrl(), [lineage, key, index]]);
   } catch (err) {
     return Result$Error(formatError(err));
@@ -2555,13 +2686,12 @@ export function history_push(url) {
     return Result$Error("Browser history.pushState API unavailable");
   }
   try {
+    // Current native history entry is the sole authority: an unstamped/foreign
+    // predecessor always starts a fresh lineage so index deltas never cross gaps.
     const existingStamp = readHistoryStamp(window.history.state);
     const lineage =
-      existingStamp !== null
-        ? existingStamp[0]
-        : activeHistoryLineage || makeHistoryToken("lin");
-    const nextIndex =
-      existingStamp !== null ? existingStamp[2] + 1 : activeHistoryIndex + 1;
+      existingStamp !== null ? existingStamp[0] : makeHistoryToken("lin");
+    const nextIndex = existingStamp !== null ? existingStamp[2] + 1 : 0;
     const newKey = makeHistoryToken("ent");
     const nextState = {
       [LUI_HISTORY_KEY]: {
@@ -2572,10 +2702,6 @@ export function history_push(url) {
       },
     };
     window.history.pushState(nextState, "", url);
-    // Update module lineage tracking only AFTER pushState succeeds.
-    activeHistoryLineage = lineage;
-    activeHistoryKey = newKey;
-    activeHistoryIndex = nextIndex;
     return Result$Ok([currentFullHistoryUrl(), [lineage, newKey, nextIndex]]);
   } catch (err) {
     return Result$Error(formatError(err));
@@ -2594,16 +2720,13 @@ export function history_replace(url) {
   try {
     const existingState = window.history.state;
     const existingStamp = readHistoryStamp(existingState);
+    // Taking ownership of an unstamped entry always mints a brand-new lineage
+    // and entry key rather than inheriting any previously active entry identity.
     const lineage =
-      existingStamp !== null
-        ? existingStamp[0]
-        : activeHistoryLineage || makeHistoryToken("lin");
+      existingStamp !== null ? existingStamp[0] : makeHistoryToken("lin");
     const key =
-      existingStamp !== null
-        ? existingStamp[1]
-        : activeHistoryKey || makeHistoryToken("ent");
-    const index =
-      existingStamp !== null ? existingStamp[2] : activeHistoryIndex;
+      existingStamp !== null ? existingStamp[1] : makeHistoryToken("ent");
+    const index = existingStamp !== null ? existingStamp[2] : 0;
     const nextState = buildStampedState(existingState, lineage, key, index);
     if (nextState === null) {
       return Result$Error(
@@ -2611,9 +2734,6 @@ export function history_replace(url) {
       );
     }
     window.history.replaceState(nextState, "", url);
-    activeHistoryLineage = lineage;
-    activeHistoryKey = key;
-    activeHistoryIndex = index;
     return Result$Ok([currentFullHistoryUrl(), [lineage, key, index]]);
   } catch (err) {
     return Result$Error(formatError(err));
@@ -2657,11 +2777,6 @@ export function history_listen(onPop) {
         ? ev.state
         : window.history.state;
     const stamp = readHistoryStamp(rawState);
-    if (stamp !== null) {
-      activeHistoryLineage = stamp[0];
-      activeHistoryKey = stamp[1];
-      activeHistoryIndex = stamp[2];
-    }
     onPop([
       currentFullHistoryUrl(),
       stamp === null ? Option$None() : Option$Some(stamp),

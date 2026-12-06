@@ -33,12 +33,16 @@ pub fn valid_tag_name(namespace: Namespace, name: String) -> Bool {
 /// (`"`, `'`, `<`, `>`, `/`, `=`, `` ` ``), and Unicode non-characters. Supports
 /// namespaced SVG attributes such as `xlink:href` and `xml:lang`.
 pub fn valid_attribute_name(namespace: Namespace, name: String) -> Bool {
-  case string.to_utf_codepoints(name) {
-    [] -> False
-    codepoints ->
-      case namespace {
-        Html -> valid_html_attr_codepoints(codepoints, True, False)
-        Svg -> valid_svg_attr_codepoints(codepoints, True, False, False)
+  case ascii_lowercase(name) == "data-eui" {
+    True -> False
+    False ->
+      case string.to_utf_codepoints(name) {
+        [] -> False
+        codepoints ->
+          case namespace {
+            Html -> valid_html_attr_codepoints(codepoints, True, False)
+            Svg -> valid_svg_attr_codepoints(codepoints, True, False, False)
+          }
       }
   }
 }
@@ -157,7 +161,7 @@ fn is_pcen_unicode(cp: Int) -> Bool {
   || { cp >= 0x3001 && cp <= 0xd7ff }
   || { cp >= 0xf900 && cp <= 0xfdcf }
   || { cp >= 0xfdf0 && cp <= 0xfffd }
-  || { cp >= 0x10000 && cp <= 0xeffff }
+  || { cp >= 0x10000 && cp <= 0xeffff && !is_non_character(cp) }
 }
 
 fn valid_html_tag_rest(codepoints: List(UtfCodepoint)) -> Bool {

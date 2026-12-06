@@ -1046,26 +1046,40 @@ pub fn preload(lazy_comp: LazyComponent(props, model, msg, event)) -> Nil {
     LazyLoading(_) -> Nil
     LazyIdle | LazyFailed(_) -> {
       ffi.set_ref(lazy_comp.state, LazyLoading([]))
-      lazy_comp.loader(
-        fn(comp) {
-          case ffi.get_ref(lazy_comp.state) {
-            LazyLoading(waiters) -> {
-              ffi.set_ref(lazy_comp.state, LazyLoaded(comp))
-              list.each(list.reverse(waiters), fn(w) { w() })
-            }
-            LazyIdle | LazyLoaded(_) | LazyFailed(_) -> Nil
+      let fail_loading = fn(err: String) {
+        case ffi.get_ref(lazy_comp.state) {
+          LazyLoading(waiters) -> {
+            ffi.set_ref(lazy_comp.state, LazyFailed(err))
+            list.each(list.reverse(waiters), fn(w) {
+              let _ = ffi.try_call(w)
+              Nil
+            })
           }
-        },
-        fn(err) {
-          case ffi.get_ref(lazy_comp.state) {
-            LazyLoading(waiters) -> {
-              ffi.set_ref(lazy_comp.state, LazyFailed(err))
-              list.each(list.reverse(waiters), fn(w) { w() })
-            }
-            LazyIdle | LazyLoaded(_) | LazyFailed(_) -> Nil
-          }
-        },
-      )
+          LazyIdle | LazyLoaded(_) | LazyFailed(_) -> Nil
+        }
+      }
+      case
+        ffi.try_call(fn() {
+          lazy_comp.loader(
+            fn(comp) {
+              case ffi.get_ref(lazy_comp.state) {
+                LazyLoading(waiters) -> {
+                  ffi.set_ref(lazy_comp.state, LazyLoaded(comp))
+                  list.each(list.reverse(waiters), fn(w) {
+                    let _ = ffi.try_call(w)
+                    Nil
+                  })
+                }
+                LazyIdle | LazyLoaded(_) | LazyFailed(_) -> Nil
+              }
+            },
+            fail_loading,
+          )
+        })
+      {
+        Ok(Nil) -> Nil
+        Error(err) -> fail_loading(err)
+      }
     }
   }
 }

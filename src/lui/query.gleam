@@ -76,6 +76,7 @@ type ErasedCodec {
   ErasedCodec(
     encode: fn(Erased) -> Result(Erased, String),
     decode: fn(Erased) -> Result(Erased, String),
+    redacted: Bool,
   )
 }
 
@@ -416,11 +417,15 @@ pub fn register_codec(
     ErasedCodec(
       encode: fn(raw) { codec.encode(ffi.unsafe_coerce(raw)) },
       decode: fn(raw) { result.map(codec.decode(raw), ffi.unsafe_coerce) },
+      redacted: def.redacted,
     )
   ffi.map_set(client.codecs, def.name, erased_codec)
   list.each(ffi.map_values(client.entries), fn(entry) {
     case entry.name == def.name {
-      True -> decode_if_registered(client, entry)
+      True -> {
+        ffi.set_ref(entry.redacted, def.redacted)
+        decode_if_registered(client, entry)
+      }
       False -> Nil
     }
   })
@@ -708,9 +713,16 @@ pub fn dehydrate(client: QueryClient) -> String {
         False, Success(value: value, updated_at: updated_at, ..) ->
           case ffi.map_get(client.codecs, entry.name) {
             Some(codec) ->
-              result.map(codec.encode(value), fn(wire) {
-                #(entry.name, entry.subkey, wire, updated_at)
-              })
+              case codec.redacted {
+                True -> Error("Query is redacted")
+                False ->
+                  case ffi.try_call(fn() { codec.encode(value) }) {
+                    Ok(Ok(wire)) ->
+                      Ok(#(entry.name, entry.subkey, wire, updated_at))
+                    Ok(Error(err)) -> Error(err)
+                    Error(err) -> Error(err)
+                  }
+              }
             None -> Error("No query codec")
           }
         True, _ | False, Initial | False, Loading | False, Failure(..) ->
@@ -736,6 +748,10 @@ pub fn hydrate(client: QueryClient, raw_json: String) -> Result(Nil, String) {
     list.map(rows, fn(row) {
       let #(name, subkey, wire, updated_at) = row
       let entry = find_or_create_entry(client, name, subkey)
+      case ffi.map_get(client.codecs, name) {
+        Some(codec) if codec.redacted -> ffi.set_ref(entry.redacted, True)
+        Some(_) | None -> Nil
+      }
       let state = ffi.get_ref(entry.state)
       ffi.set_ref(
         entry.state,
@@ -883,13 +899,17 @@ fn find_or_create_entry(
   case ffi.map_get(client.entries, key) {
     Some(entry) -> entry
     None -> {
+      let initial_redacted = case ffi.map_get(client.codecs, name) {
+        Some(codec) -> codec.redacted
+        None -> False
+      }
       let entry =
         CacheEntry(
           id: ffi.next_uid(),
           key: key,
           name: name,
           subkey: subkey,
-          redacted: ffi.new_ref(False),
+          redacted: ffi.new_ref(initial_redacted),
           tags: ffi.new_ref([]),
           state: ffi.new_ref(EntryState(Initial, False, None, ffi.next_uid())),
           in_flight: ffi.new_ref(None),
@@ -932,9 +952,9 @@ fn decode_pending(
       let token = ffi.next_uid()
       let cleared = EntryState(..state, pending_wire: None, write_token: token)
       ffi.set_ref(entry.state, cleared)
-      case codec.decode(wire) {
-        Error(_) -> Nil
-        Ok(decoded) ->
+      case ffi.try_call(fn() { codec.decode(wire) }) {
+        Ok(Error(_)) | Error(_) -> Nil
+        Ok(Ok(decoded)) ->
           case
             is_live(client, entry)
             && ffi.get_ref(entry.state).write_token == token
@@ -1095,20 +1115,30 @@ fn start_fetch(
 
   case is_active(entry, run) {
     False -> Nil
-    True -> {
-      let cancel =
-        def.fetch(args, fn(outcome) {
-          case is_active(entry, run) {
-            False -> Nil
-            True -> settle_fetch(client, entry, run, def.drop_previous, outcome)
-          }
+    True ->
+      case
+        ffi.try_call(fn() {
+          def.fetch(args, fn(outcome) {
+            case is_active(entry, run) {
+              False -> Nil
+              True ->
+                settle_fetch(client, entry, run, def.drop_previous, outcome)
+            }
+          })
         })
-      case ffi.get_ref(run.status) {
-        Starting -> ffi.set_ref(run.status, Running(cancel))
-        Cancelled -> cancel()
-        Settled | Running(_) -> Nil
+      {
+        Ok(cancel) ->
+          case ffi.get_ref(run.status) {
+            Starting -> ffi.set_ref(run.status, Running(cancel))
+            Cancelled -> run_guarded(cancel)
+            Settled | Running(_) -> Nil
+          }
+        Error(_) ->
+          case is_active(entry, run) {
+            True -> cancel_in_flight(entry)
+            False -> Nil
+          }
       }
-    }
   }
 }
 
@@ -1145,7 +1175,9 @@ fn settle_fetch(
       ffi.set_ref(entry.state, next)
       notify_subscribers(entry, next)
       let erased: Result(Erased, Erased) = ffi.unsafe_coerce(outcome)
-      list.each(list.reverse(waiters), fn(waiter) { waiter.settle(erased) })
+      list.each(list.reverse(waiters), fn(waiter) {
+        run_guarded(fn() { waiter.settle(erased) })
+      })
     }
   }
 }
@@ -1186,8 +1218,8 @@ fn detach_waiter(entry: CacheEntry, run: InFlight, id: Int) -> Nil {
         run.waiters,
         list.filter(waiters, fn(other) { other.id != id }),
       )
-      maybe_cancel_if_unused(entry)
-      waiter.cancel()
+      run_guarded(fn() { maybe_cancel_if_unused(entry) })
+      run_guarded(waiter.cancel)
     }
   }
 }
@@ -1232,10 +1264,12 @@ fn detach_in_flight(entry: CacheEntry) -> fn() -> Nil {
       )
       fn() {
         case status {
-          Running(cancel) -> cancel()
+          Running(cancel) -> run_guarded(cancel)
           Starting | Cancelled | Settled -> Nil
         }
-        list.each(list.reverse(waiters), fn(waiter) { waiter.cancel() })
+        list.each(list.reverse(waiters), fn(waiter) {
+          run_guarded(waiter.cancel)
+        })
       }
     }
   }
@@ -1282,8 +1316,13 @@ fn notify_subscribers(entry: CacheEntry, state: EntryState) -> Nil {
       ffi.get_ref(entry.state).write_token == state.write_token
       && ffi.map_has(entry.subscribers, pair.0)
     {
-      True -> pair.1(state.result)
+      True -> run_guarded(fn() { pair.1(state.result) })
       False -> Nil
     }
   })
+}
+
+fn run_guarded(callback: fn() -> Nil) -> Nil {
+  let _ = ffi.try_call(callback)
+  Nil
 }

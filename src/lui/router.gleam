@@ -130,6 +130,16 @@ type BlockEntry {
   BlockEntry(id: Int, key: String, on_attempt: fn(Attempt) -> Nil)
 }
 
+type PendingPop {
+  PendingPop(
+    entry: HistoryEntry,
+    target_index: Int,
+    seq: Int,
+    accepted: Ref(Bool),
+    blocker_id: Int,
+  )
+}
+
 /// Stateful host-agnostic router engine ported from `@effect/ui`'s `Router.ts`.
 pub opaque type Router(a) {
   Router(
@@ -140,6 +150,7 @@ pub opaque type Router(a) {
     is_static: Bool,
     location: Ref(Location(a)),
     entry_id: Ref(Option(EntryId)),
+    pending_pop: Ref(Option(PendingPop)),
     subscribers: MutMap(Int, fn(Location(a)) -> Nil),
     blocks: Ref(List(BlockEntry)),
     unlisten: Ref(fn() -> Nil),
@@ -204,11 +215,7 @@ pub fn browser_history() -> HistoryPort {
       let current = ffi.get_ref(cursor)
       ffi.set_ref(
         cursor,
-        BrowserCursor(
-          ..current,
-          expected_pop: None,
-          revision: current.revision + 1,
-        ),
+        BrowserCursor(..current, revision: current.revision + 1),
       )
       Ok(RequestedTraversal)
     },
@@ -627,6 +634,7 @@ fn create_router(
       index_of(initial, 0),
     )),
     entry_id: ffi.new_ref(initial.id),
+    pending_pop: ffi.new_ref(None),
     subscribers: ffi.map_new(),
     blocks: ffi.new_ref([]),
     unlisten: ffi.new_ref(noop),
@@ -775,13 +783,78 @@ pub fn go(router: Router(a), delta: Int) -> NavigationResult {
   case can_navigate(router), delta {
     False, _ -> Ok(Blocked)
     True, 0 -> Ok(Navigated)
-    True, _ ->
+    True, _ -> {
+      let cur = current(router)
+      let desired = cur.index + delta
+      case ffi.get_ref(router.pending_pop) {
+        Some(pending) if pending.seq == cur.seq ->
+          case ffi.get_ref(pending.accepted) {
+            True -> dispatch_history_go(router, delta)
+            False ->
+              case desired == pending.target_index {
+                True -> accept_or_reblock_pending_pop(router, pending)
+                False ->
+                  dispatch_history_go(router, desired - pending.target_index)
+              }
+          }
+        Some(_) | None -> dispatch_history_go(router, delta)
+      }
+    }
+  }
+}
+
+fn dispatch_history_go(router: Router(a), delta: Int) -> NavigationResult {
+  case delta == 0 {
+    True -> Ok(Navigated)
+    False ->
       case router.history.go(delta) {
         Ok(Traversed) -> Ok(Navigated)
         Ok(BlockedTraversal) -> Ok(Blocked)
         Ok(RequestedTraversal) -> Ok(Requested)
         Error(reason) -> Error(HistoryError(reason))
       }
+  }
+}
+
+fn accept_or_reblock_pending_pop(
+  router: Router(a),
+  pending: PendingPop,
+) -> NavigationResult {
+  case ffi.get_ref(router.blocks) {
+    [] -> {
+      ffi.set_ref(pending.accepted, True)
+      ffi.set_ref(router.pending_pop, None)
+      case
+        accept_location(
+          router,
+          pending.entry,
+          None,
+          NavPop,
+          pending.target_index,
+        )
+      {
+        True -> Ok(Navigated)
+        False -> Ok(Blocked)
+      }
+    }
+    [newest, ..] if newest.id == pending.blocker_id -> Ok(Blocked)
+    [newest, ..] -> {
+      let next_pending = PendingPop(..pending, blocker_id: newest.id)
+      ffi.set_ref(router.pending_pop, Some(next_pending))
+      ffi.try_finally(
+        fn() { newest.on_attempt(AttemptGo(pending.target_index)) },
+        fn() {
+          case ffi.get_ref(pending.accepted) {
+            True -> ffi.set_ref(router.pending_pop, None)
+            False -> ffi.set_ref(router.pending_pop, Some(pending))
+          }
+        },
+      )
+      case ffi.get_ref(pending.accepted) {
+        True -> Ok(Navigated)
+        False -> Ok(Blocked)
+      }
+    }
   }
 }
 
@@ -845,6 +918,7 @@ pub fn dispose(router: Router(a)) -> Nil {
       ffi.set_ref(router.unlisten, noop)
       ffi.map_clear(router.subscribers)
       ffi.set_ref(router.blocks, [])
+      ffi.set_ref(router.pending_pop, None)
       unsub()
     }
   }
@@ -1402,9 +1476,25 @@ fn handle_pop(router: Router(a), entry: HistoryEntry) -> Bool {
       }
       let index = index_of(entry, 0)
       // Unknown or foreign entries have no reversible delta relative to the router.
-      case blockable && notify_newest_block(router, AttemptGo(index)) {
-        True -> False
-        False -> accept_location(router, entry, None, NavPop, index)
+      case blockable, ffi.get_ref(router.blocks) {
+        True, [newest, ..] -> {
+          let accepted_ref = ffi.new_ref(False)
+          let pending =
+            PendingPop(
+              entry: entry,
+              target_index: index,
+              seq: current(router).seq,
+              accepted: accepted_ref,
+              blocker_id: newest.id,
+            )
+          ffi.set_ref(router.pending_pop, Some(pending))
+          ffi.try_finally(fn() { newest.on_attempt(AttemptGo(index)) }, fn() {
+            ffi.set_ref(router.pending_pop, None)
+          })
+          ffi.get_ref(accepted_ref)
+        }
+        False, _ | True, [] ->
+          accept_location(router, entry, None, NavPop, index)
       }
     }
   }
@@ -1444,6 +1534,7 @@ fn accept_location(
           index_of(entry, fallback_index),
         )
       ffi.set_ref(router.entry_id, entry.id)
+      ffi.set_ref(router.pending_pop, None)
       ffi.set_ref(router.location, next)
       list.each(ffi.map_entries(router.subscribers), fn(pair) {
         case
