@@ -1,0 +1,12 @@
+name = "lusx"
+version = "0.1.0"
+description = "StyleX-style compile-time atomic CSS for lui"
+target = "javascript"
+gleam = ">= 1.14.0"
+
+[dependencies]
+gleam_stdlib = ">= 0.51.0 and < 2.0.0"
+lui = { path = "../.." }
+
+[dev-dependencies]
+gleeunit = ">= 1.0.0 and < 2.0.0"

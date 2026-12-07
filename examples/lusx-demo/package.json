@@ -1,0 +1,12 @@
+{
+  "name": "lusx-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:gleam": "gleam build --warnings-as-errors",
+    "build:bundle": "rolldown -c rolldown.config.mjs",
+    "build": "pnpm run build:gleam && pnpm run build:bundle",
+    "preview": "node serve.mjs",
+    "format:check": "gleam format --check src"
+  }
+}
