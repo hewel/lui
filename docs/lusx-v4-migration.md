@@ -13,7 +13,9 @@
 - **Sync / Drift Commands:**
   - `pnpm --filter lusx run sync:tw4` (sync `spec/tailwind-tokens.json` from pinned upstream `@theme`)
   - `pnpm --filter lusx run check:tw4` (verify upstream SHA-256 and zero token drift)
-  - `pnpm --filter lusx run check:catalog` (verify `c.gleam`, `s.gleam`, and `catalog.gleam` match specs)
+  - `pnpm --filter lusx run gen:catalog` (regenerate Gleam modules from `spec/lusx-catalog.json` + `spec/tailwind-tokens.json`)
+  - `pnpm --filter lusx run check:catalog` (verify `c.gleam`, `s.gleam`, `internal/catalog.gleam`, and `internal/meta.gleam` match specs)
+- **Example App:** See [`examples/lusx/`](../examples/lusx/) for a live browser showcase using the migrated Tailwind v4 tokens.
 
 ---
 
@@ -26,7 +28,7 @@
    - All color declaration class hashes (`x...`) for migrated palette colors and `white`/`black` changed because canonical CSS values changed.
    - Non-`@theme` keywords `c.transparent` (`"transparent"`) and `c.current` (`"currentColor"`) are preserved unchanged and retain their V1 class hashes.
 
-2. **Breakpoints (`lusx/s` & `lusx/internal/catalog`):**
+2. **Breakpoints (`lusx/s`, `lusx/internal/meta` & `lusx/internal/catalog`):**
    - Media queries changed from `px` (`640px`, `768px`, `1024px`, `1280px`, `1536px`) to `rem` (`40rem`, `48rem`, `64rem`, `80rem`, `96rem`).
    - **Breakpoint-header-only change:** `condition_key` uses logical names (`sm`, `md`, `lg`, `xl`, `xl2`), so rules whose declaration values did not change (e.g. `s.md([s.p(8)])`) retain their class hash while their `@media (min-width: ...)` header changes from `px` to `rem`.
 
@@ -148,7 +150,7 @@ All 77 palette tokens changed value (`hex` → `oklch(...)`) and class hash:
 | `c.red_900` | `#7f1d1d` | `oklch(39.6% 0.141 25.723)` |
 | `c.red_950` | `#450a0a` | `oklch(25.8% 0.092 26.042)` |
 
-### 3. Breakpoints (`lusx/s` & `lusx/internal/catalog`)
+### 3. Breakpoints (`lusx/s`, `lusx/internal/meta` & `lusx/internal/catalog`)
 
 | Symbol | Old (V1) | New (v4.3.5) | Change Type |
 | :--- | :--- | :--- | :--- |

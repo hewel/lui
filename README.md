@@ -412,6 +412,21 @@ pub fn counter_three_tiers_test() {
 
 ---
 
+## Companion Styling Package: `lusx`
+
+`lusx` ([`packages/lusx/`](packages/lusx/README.md)) is an independent companion package in this repository providing StyleX-style compile-time atomic CSS with Tailwind CSS v4 (`tailwindcss@4.3.5`) utilities for `lui`, with **zero dependencies or runtime bytes added to `lui` core or `dist/lui.min.js`**:
+
+- **Pure Gleam atomic core & extraction planner** (`packages/lusx/src/lusx/internal/*`) paired with a thin Rolldown adapter (`packages/lusx/plugin/rolldown.mjs` using built-in `rolldown/utils` `parseSync`) that folds static `lusx.style` / `lusx.inline` / `lusx.part_inline`, lowers dynamic expressions to scoped `var(--x-*)` atoms, and tree-shakes `lusx/s` and `lusx/internal/*` to `0` rendered bytes.
+- **Offline single-source Gleam generators** (`dev/lusx_gen.gleam`, `dev/lusx_sync_tw4.gleam`) keeping `lusx/c`, `lusx/s`, and compiler metadata synced with pinned Tailwind v4 `@theme` tokens.
+- **Docs & example:** [`packages/lusx/README.md`](packages/lusx/README.md), [`docs/lusx-v1-contract.md`](docs/lusx-v1-contract.md), [`docs/lusx-v4-migration.md`](docs/lusx-v4-migration.md), and interactive browser example [`examples/lusx/`](examples/lusx/).
+
+```sh
+pnpm --filter lusx run test       # 38 Gleam tests + 25 Rolldown E2E tests
+pnpm --dir examples/lusx run build && pnpm --dir examples/lusx run preview
+```
+
+---
+
 ## Running Tests & Benchmarks
 
 ### Formatting, Strict Build, Distribution Gate, and Tests
