@@ -41,7 +41,7 @@ type Msg {
 }
 
 // ---------------------------------------------------------------------------
-// Theme Tokens (Pure CSS Custom Properties — Zero JS Context)
+// Theme Tokens (Pure CSS Custom Properties — Tailwind v4 oklch palette)
 // ---------------------------------------------------------------------------
 
 fn light_theme() -> lusx.Style {
@@ -116,6 +116,14 @@ fn button_active() -> lusx.Style {
   ])
 }
 
+// Reusable merged override proving `s.unset_p` tombstones propagate through `lusx.merge`
+fn unset_pad_override() -> lusx.Style {
+  lusx.merge([
+    lusx.style([s.border_2, s.border_color(c.amber_500)]),
+    lusx.style([s.unset_p]),
+  ])
+}
+
 // Dynamic StyleX atoms: `percent` and `accent_color` automatically compile to
 // `.x...{width:var(--x-...)}` & `.x...{background-color:var(--x-...)}`
 fn progress_fill(percent: Float, accent_color: c.Color) -> lusx.Style {
@@ -137,6 +145,24 @@ fn accent_to_color(accent: Accent) -> c.Color {
     Amber -> c.amber_500
     Red -> c.red_600
   }
+}
+
+fn badge(label: String, bg_style: lusx.Style) -> lui.Node(Msg) {
+  html.span([html.text(label)])
+  |> lusx.apply([
+    lusx.style([
+      s.inline_flex,
+      s.items_center,
+      s.px(2),
+      s.py(1),
+      s.rounded_sm,
+      s.text_xs,
+      s.font_medium,
+      s.color(c.white),
+      s.shadow_sm,
+    ]),
+    bg_style,
+  ])
 }
 
 // ---------------------------------------------------------------------------
@@ -235,7 +261,7 @@ fn app() -> lui.Component(Nil, Model, Msg, Nil) {
   let disc = disclosure()
 
   lui.simple(
-    name: "LusxDemo",
+    name: "LusxExample",
     init: fn() {
       lui.stay(Model(
         dark: True,
@@ -271,8 +297,7 @@ fn app() -> lui.Component(Nil, Model, Msg, Nil) {
       let card_override = case model.pad_mode {
         DefaultPad -> None
         ZeroTopPad -> Some(lusx.style([s.pt(0), s.border_color(c.blue_500)]))
-        UnsetAllPad ->
-          Some(lusx.style([s.unset_p, s.border_2, s.border_color(c.amber_500)]))
+        UnsetAllPad -> Some(unset_pad_override())
       }
 
       let accent_color = accent_to_color(model.accent)
@@ -286,7 +311,7 @@ fn app() -> lui.Component(Nil, Model, Msg, Nil) {
           // Header
           html.header([
             html.div([
-              html.h1([html.text("lusx + lui")])
+              html.h1([html.text("lusx example")])
                 |> lusx.inline([
                   s.m(0),
                   s.text_2xl,
@@ -295,7 +320,7 @@ fn app() -> lui.Component(Nil, Model, Msg, Nil) {
                 ]),
               html.p([
                 html.text(
-                  "StyleX-style compile-time atomic CSS with Tailwind ergonomics",
+                  "StyleX-style compile-time atomic CSS powered by a pure Gleam core & Tailwind v4 tokens",
                 ),
               ])
                 |> lusx.inline([
@@ -322,10 +347,10 @@ fn app() -> lui.Component(Nil, Model, Msg, Nil) {
               s.mb(6),
             ]),
 
-          // Card 1: StyleX Shorthand -> Longhand Override & unset_*
+          // Card 1: StyleX Shorthand -> Longhand Override & merged unset_*
           card.view(
             "1. Shorthand -> Longhand Override & unset_p",
-            "Base Card defines s.p(6) (expanded to pt/pr/pb/pl). Caller overrides only specific slots.",
+            "Base Card defines s.p(6) (expanded to pt/pr/pb/pl). Caller overrides specific slots or propagates s.unset_p via lusx.merge.",
             card_override,
             [
               html.div([
@@ -340,7 +365,7 @@ fn app() -> lui.Component(Nil, Model, Msg, Nil) {
                   SetPadMode(ZeroTopPad),
                 ),
                 btn(
-                  "Tombstone s.unset_p",
+                  "Merged s.unset_p",
                   model.pad_mode == UnsetAllPad,
                   SetPadMode(UnsetAllPad),
                 ),
@@ -390,16 +415,25 @@ fn app() -> lui.Component(Nil, Model, Msg, Nil) {
             ],
           ),
 
-          // Card 3: Headless lui/part + aria_expanded / data("state", "open")
+          // Card 3: Headless lui/part + Tailwind v4 Token Highlights
           card.view(
-            "3. Headless lui/part + State Modifiers",
-            "lusx.part binds atomic styles directly onto PartBuilder with s.aria_expanded & s.data.",
+            "3. Headless lui/part & Tailwind v4 Tokens",
+            "Synced from pinned tailwindcss@4.3.5 theme.css (oklch colors, rem breakpoints, calc line-heights, v4 shadows & radii).",
             None,
             [
+              html.div([
+                badge("oklch blue_600", lusx.style([s.bg(c.blue_600)])),
+                badge("oklch emerald_600", lusx.style([s.bg(c.emerald_600)])),
+                badge("oklch amber_600", lusx.style([s.bg(c.amber_600)])),
+                badge("oklch red_600", lusx.style([s.bg(c.red_600)])),
+              ])
+                |> lusx.inline([s.flex, s.flex_wrap, s.gap(2)]),
               lui.headless_child_plain(disc, "info", Nil, fn(parts) {
                 html.div([
                   html.button([
-                    html.span([html.text("Inspect how lusx compiles this demo")]),
+                    html.span([
+                      html.text("Inspect how lusx compiles this example"),
+                    ]),
                     html.span([
                       html.text(case parts.open {
                         True -> "−"
@@ -410,7 +444,7 @@ fn app() -> lui.Component(Nil, Model, Msg, Nil) {
                     |> html.with_part(parts.trigger),
                   html.div([
                     html.text(
-                      "Rolldown folds lusx.style into hoisted __c({...}) tables, collapses static lusx.inline into html.class, tree-shakes lusx/s & lusx_engine to 0 bytes, and emits one priority-sorted lusx.css.",
+                      "Rolldown uses built-in rolldown/utils parseSync to feed a pure Gleam atomic core & planner (lusx/internal/*), folds lusx.style into hoisted __c({...}) tables, collapses static lusx.inline into html.class, tree-shakes lusx/s & all lusx/internal/* to 0 rendered bytes, and emits one priority-sorted Tailwind v4 lusx.css.",
                     ),
                   ])
                     |> html.with_part(parts.panel),

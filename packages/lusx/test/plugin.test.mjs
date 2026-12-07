@@ -1312,32 +1312,32 @@ test("Step 3 split-bundle E2E compiles c.alpha and w_frac via __fmt_color_alpha 
   assert.equal(res.fracStyle.s.w[2], "50%");
 });
 
-test("examples/lusx-demo builds with 0 warnings, emits Tailwind v4 CSS, and keeps lusx/s and all lusx/internal/* at 0 rendered bytes", async () => {
-  const demoRoot = resolve(TEST_DIR, "../../../examples/lusx-demo");
-  const demoBuildRes = spawnSync("gleam", ["build", "--warnings-as-errors"], {
-    cwd: demoRoot,
+test("examples/lusx builds with 0 warnings, emits Tailwind v4 CSS, and keeps lusx/s and all lusx/internal/* at 0 rendered bytes", async () => {
+  const exampleRoot = resolve(TEST_DIR, "../../../examples/lusx");
+  const exampleBuildRes = spawnSync("gleam", ["build", "--warnings-as-errors"], {
+    cwd: exampleRoot,
     encoding: "utf8",
   });
-  assert.equal(demoBuildRes.status, 0, `lusx-demo gleam build failed: ${demoBuildRes.stderr}`);
+  assert.equal(exampleBuildRes.status, 0, `examples/lusx gleam build failed: ${exampleBuildRes.stderr}`);
 
-  const demoEntry = resolve(demoRoot, "entry.mjs");
-  const demoLusxBuild = resolve(demoRoot, "build/dev/javascript/lusx");
-  const { js, css, warnings, output } = await bundleEntry(demoEntry, {
+  const exampleEntry = resolve(exampleRoot, "entry.mjs");
+  const exampleLusxBuild = resolve(exampleRoot, "build/dev/javascript/lusx");
+  const { js, css, warnings, output } = await bundleEntry(exampleEntry, {
     fileName: "lusx.css",
     darkMode: { selector: '[data-theme="dark"]' },
   });
 
-  assert.equal(warnings.length, 0, `unexpected warnings in lusx-demo: ${warnings.map((w) => w.message).join("; ")}`);
-  assert.ok(css.length > 0, "lusx-demo must emit non-empty lusx.css");
-  assert.match(css, /oklch\(/, "lusx-demo CSS contains Tailwind v4 oklch(...) colors");
-  assert.ok(css.includes("@media (min-width: 48rem)"), "lusx-demo CSS contains Tailwind v4 rem breakpoint");
-  assert.ok(css.includes("calc(1.25 / 0.875)"), "lusx-demo CSS contains Tailwind v4 calc(...) line-height");
+  assert.equal(warnings.length, 0, `unexpected warnings in examples/lusx: ${warnings.map((w) => w.message).join("; ")}`);
+  assert.ok(css.length > 0, "examples/lusx must emit non-empty lusx.css");
+  assert.match(css, /oklch\(/, "examples/lusx CSS contains Tailwind v4 oklch(...) colors");
+  assert.ok(css.includes("@media (min-width: 48rem)"), "examples/lusx CSS contains Tailwind v4 rem breakpoint");
+  assert.ok(css.includes("calc(1.25 / 0.875)"), "examples/lusx CSS contains Tailwind v4 calc(...) line-height");
 
-  // Note: `lusx_demo.gleam:accent_to_color` dynamically selects between 4 `c.*` Color
+  // Note: `lusx_example.gleam:accent_to_color` dynamically selects between 4 `c.*` Color
   // constants at runtime, so `lusx/c.mjs` retains only those 4 Color constants while
   // `c.alpha` and all `lusx/s` + `lusx/internal/*` modules tree-shake to 0 rendered bytes.
-  assertZeroRenderedModules(output, STEP3_FORBIDDEN_CORE, demoLusxBuild);
-  assert.doesNotMatch(js, /function alpha\b|function oklch\b/, "unused c.alpha/c.oklch helpers tree-shaken from demo");
+  assertZeroRenderedModules(output, STEP3_FORBIDDEN_CORE, exampleLusxBuild);
+  assert.doesNotMatch(js, /function alpha\b|function oklch\b/, "unused c.alpha/c.oklch helpers tree-shaken from example");
 });
 
 test("regression: dynamic c.hex and c.oklch lower via __fmt_color / __fmt_oklch with 0 rendered bytes across all chunks", async (t) => {

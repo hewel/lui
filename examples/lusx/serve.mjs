@@ -29,5 +29,5 @@ createServer(async (req, res) => {
     res.writeHead(404).end("Not found");
   }
 }).listen(PORT, "127.0.0.1", () => {
-  console.log(`lusx-demo running at http://127.0.0.1:${PORT}`);
+  console.log(`lusx example running at http://127.0.0.1:${PORT}`);
 });

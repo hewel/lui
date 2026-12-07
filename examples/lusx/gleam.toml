@@ -1,6 +1,6 @@
-name = "lusx_demo"
+name = "lusx_example"
 version = "0.1.0"
-description = "Interactive browser demo for lusx + lui"
+description = "Interactive browser example for lusx + lui (Tailwind CSS v4)"
 target = "javascript"
 gleam = ">= 1.14.0"
 
