@@ -1,4 +1,5 @@
 import fixtures/tokens
+import gleam/list
 import gleam/option.{None, Some}
 import gleam/string
 import gleeunit
@@ -9,7 +10,9 @@ import lui/html/server
 import lui/part
 import lusx
 import lusx/c
+import lusx/internal/catalog
 import lusx/s
+import lusx/var
 
 pub fn main() -> Nil {
   gleeunit.main()
@@ -173,4 +176,219 @@ pub fn lui_node_and_part_integration_test() {
   // Overridden pt(6) class MUST NOT be emitted into HTML!
   string.contains(out, expected_pt6) |> should.be_false
   string.contains(out, "role=\"button\"") |> should.be_true
+}
+
+pub fn canonical_float_parity_test() {
+  let neg_zero = -0.0
+  let v = var.len_var("test-len")
+
+  // Percent formatting: 0.0, -0.0, 50.0, 1.0e-7
+  lusx.slot_class([lusx.style([s.w_pct(0.0)])], "w")
+  |> should.equal(lusx.slot_class([lusx.style([s.w_raw("0%")])], "w"))
+  lusx.slot_class([lusx.style([s.w_pct(neg_zero)])], "w")
+  |> should.equal(lusx.slot_class([lusx.style([s.w_raw("0%")])], "w"))
+  lusx.slot_class([lusx.style([s.w_pct(50.0)])], "w")
+  |> should.equal(lusx.slot_class([lusx.style([s.w_raw("50%")])], "w"))
+  lusx.slot_class([lusx.style([s.w_pct(1.0e-7)])], "w")
+  |> should.equal(lusx.slot_class([lusx.style([s.w_raw("1e-7%")])], "w"))
+
+  // Rem formatting: 0.0, -0.0, 2.0, 1.0e-7
+  lusx.slot_class([lusx.style([s.w_rem(0.0)])], "w")
+  |> should.equal(lusx.slot_class([lusx.style([s.w_raw("0")])], "w"))
+  lusx.slot_class([lusx.style([s.w_rem(neg_zero)])], "w")
+  |> should.equal(lusx.slot_class([lusx.style([s.w_raw("0")])], "w"))
+  lusx.slot_class([lusx.style([s.w_rem(2.0)])], "w")
+  |> should.equal(lusx.slot_class([lusx.style([s.w_raw("2rem")])], "w"))
+  lusx.slot_class([lusx.style([s.w_rem(1.0e-7)])], "w")
+  |> should.equal(lusx.slot_class([lusx.style([s.w_raw("1e-7rem")])], "w"))
+
+  // Fraction formatting: 1/2 -> 50%, nonpositive denominator -> 0%
+  lusx.slot_class([lusx.style([s.w_frac(1, 2)])], "w")
+  |> should.equal(lusx.slot_class([lusx.style([s.w_raw("50%")])], "w"))
+  lusx.slot_class([lusx.style([s.w_frac(1, 0)])], "w")
+  |> should.equal(lusx.slot_class([lusx.style([s.w_raw("0%")])], "w"))
+  lusx.slot_class([lusx.style([s.w_frac(1, -2)])], "w")
+  |> should.equal(lusx.slot_class([lusx.style([s.w_raw("0%")])], "w"))
+
+  // LenVar setter rem formatting: 0.0, -0.0, 2.0, 1.0e-7
+  lusx.slot_class([lusx.style([s.set_len_rem(v, 0.0)])], "var:--test-len")
+  |> should.equal(lusx.slot_class(
+    [lusx.style([s.set_len_raw(v, "0")])],
+    "var:--test-len",
+  ))
+  lusx.slot_class([lusx.style([s.set_len_rem(v, neg_zero)])], "var:--test-len")
+  |> should.equal(lusx.slot_class(
+    [lusx.style([s.set_len_raw(v, "0")])],
+    "var:--test-len",
+  ))
+  lusx.slot_class([lusx.style([s.set_len_rem(v, 2.0)])], "var:--test-len")
+  |> should.equal(lusx.slot_class(
+    [lusx.style([s.set_len_raw(v, "2rem")])],
+    "var:--test-len",
+  ))
+  lusx.slot_class([lusx.style([s.set_len_rem(v, 1.0e-7)])], "var:--test-len")
+  |> should.equal(lusx.slot_class(
+    [lusx.style([s.set_len_raw(v, "1e-7rem")])],
+    "var:--test-len",
+  ))
+
+  // OKLCH canonical float formatting
+  c.to_css(c.oklch(0.7, 0.0, 250.0))
+  |> should.equal("oklch(0.7 0 250)")
+  c.to_css(c.oklch(0.7, neg_zero, 250.0))
+  |> should.equal("oklch(0.7 0 250)")
+  c.to_css(c.oklch(1.0e-7, 0.0, 0.0))
+  |> should.equal("oklch(1e-7 0 0)")
+}
+
+pub fn border_w_zero_vs_nonzero_test() {
+  let zero = lusx.style([s.border_w(0)])
+  let two = lusx.style([s.border_w(2)])
+  let base_border = lusx.style([s.border])
+
+  // border_w(0) sets 4 widths without touching border_style
+  lusx.active_slot_count([zero]) |> should.equal(4)
+  lusx.slot_class([zero], "border_style") |> should.equal("")
+
+  // border_w(2) sets 4 widths + border-style: solid
+  lusx.active_slot_count([two]) |> should.equal(5)
+  lusx.slot_class([two], "border_style")
+  |> should.equal(lusx.slot_class([base_border], "border_style"))
+
+  // border_w(0) after s.border leaves prior border-style intact while overriding widths
+  let overridden = [base_border, zero]
+  lusx.active_slot_count(overridden) |> should.equal(5)
+  lusx.slot_class(overridden, "border_style")
+  |> should.equal(lusx.slot_class([base_border], "border_style"))
+  lusx.slot_class(overridden, "btw")
+  |> should.equal(lusx.slot_class([zero], "btw"))
+  {
+    lusx.slot_class(overridden, "btw") != lusx.slot_class([base_border], "btw")
+  }
+  |> should.be_true
+}
+
+pub fn catalog_ssot_and_exclusions_test() {
+  catalog.catalog_version |> should.equal(1)
+
+  let slots = catalog.slot_order()
+  list.length(slots) |> should.equal(68)
+  catalog.slot_index("display") |> should.equal(Some(1))
+  catalog.slot_index("flex") |> should.equal(Some(5))
+  catalog.slot_index("pt") |> should.equal(Some(23))
+  catalog.slot_index("content") |> should.equal(Some(68))
+  catalog.slot_index("nonexistent_slot") |> should.equal(None)
+
+  catalog.is_shorthand("flex") |> should.be_true
+  catalog.is_shorthand("overflow") |> should.be_true
+  catalog.is_shorthand("pt") |> should.be_false
+  catalog.is_shorthand("display") |> should.be_false
+
+  // Dynamic exclusions from spec/lusx-catalog.json
+  catalog.lookup_dynamic_exclusion("border_w")
+  |> should.equal(Some("conditional_border_style_depends_on_zero_check"))
+  catalog.lookup_dynamic_exclusion("w_var")
+  |> should.equal(Some("len_var_token_must_be_static_const"))
+  catalog.lookup_dynamic_exclusion("h_var")
+  |> should.equal(Some("len_var_token_must_be_static_const"))
+  catalog.lookup_dynamic_exclusion("rounded_var")
+  |> should.equal(Some("len_var_token_must_be_static_const"))
+  catalog.lookup_dynamic_exclusion("p") |> should.equal(None)
+
+  let assert Some(bw_spec) = catalog.lookup_param_util("border_w")
+  bw_spec.dynamic_supported |> should.be_false
+  bw_spec.exclusion_reason
+  |> should.equal(Some("conditional_border_style_depends_on_zero_check"))
+
+  let assert Some(p_spec) = catalog.lookup_param_util("p")
+  p_spec.dynamic_supported |> should.be_true
+  p_spec.exclusion_reason |> should.equal(None)
+
+  // Static lookups
+  catalog.lookup_static("flex")
+  |> should.equal(Some([catalog.AtomSpec("display", "display", "flex")]))
+  catalog.lookup_static("text_sm")
+  |> should.equal(
+    Some([
+      catalog.AtomSpec("font_size", "font-size", "0.875rem"),
+      catalog.AtomSpec("line_height", "line-height", "calc(1.25 / 0.875)"),
+    ]),
+  )
+  catalog.lookup_static("rounded_sm")
+  |> should.equal(
+    Some([
+      catalog.AtomSpec("rtl", "border-top-left-radius", "0.25rem"),
+      catalog.AtomSpec("rtr", "border-top-right-radius", "0.25rem"),
+      catalog.AtomSpec("rbr", "border-bottom-right-radius", "0.25rem"),
+      catalog.AtomSpec("rbl", "border-bottom-left-radius", "0.25rem"),
+    ]),
+  )
+  catalog.lookup_static("unknown_const") |> should.equal(None)
+
+  // Condition lookups
+  let assert Some(hover_spec) = catalog.lookup_condition("hover")
+  hover_spec.selector |> should.equal(":hover")
+  hover_spec.tier |> should.equal(304)
+
+  let assert Some(md_spec) = catalog.lookup_condition("md")
+  md_spec.query |> should.equal("(min-width: 48rem)")
+  md_spec.tier |> should.equal(520)
+
+  let assert Some(aria_exp) = catalog.lookup_condition("aria_expanded")
+  aria_exp.kind |> should.equal("aria")
+  aria_exp.preset |> should.equal(Some(#("expanded", "true")))
+  catalog.lookup_condition("unknown_cond") |> should.equal(None)
+
+  // Unset lookups
+  catalog.lookup_unset("unset_p")
+  |> should.equal(Some(["pt", "pr", "pb", "pl"]))
+  catalog.lookup_unset("unset_border")
+  |> should.equal(Some(["btw", "brw", "bbw", "blw", "border_style"]))
+  catalog.lookup_unset("unknown_unset") |> should.equal(None)
+}
+
+pub fn frozen_v4_golden_hash_vectors_test() {
+  // Tailwind v4 preset class hashes + invariant UTF-16 hashes
+  // (V1 golden hash vectors live in `lusx_core_test.golden_utf16_hash_vectors_test`).
+  lusx.slot_class([lusx.style([s.flex])], "display")
+  |> should.equal("xyqma3hy")
+  lusx.slot_class(
+    [lusx.style([s.md([s.hover([s.bg(c.zinc_700)])])])],
+    "md>hover|bg",
+  )
+  |> should.equal("xxgzrjyr")
+  lusx.slot_class([lusx.style([s.text_sm])], "line_height")
+  |> should.equal("xiv4sf0o")
+  lusx.slot_class([lusx.style([s.dark([s.bg(c.zinc_950)])])], "dark|bg")
+  |> should.equal("xub595ux")
+  lusx.slot_class([lusx.style([s.before([s.content("★")])])], "before|content")
+  |> should.equal("xd6zme72")
+  lusx.slot_class([lusx.style([s.content("日本語")])], "content")
+  |> should.equal("xksmr3kf")
+  lusx.slot_class([lusx.style([s.content("🚀")])], "content")
+  |> should.equal("xiylf73b")
+  // Escaped data attribute golden vector: [Data("label", "a\"b\\c")] + content: "\"x\""
+  lusx.slot_class(
+    [lusx.style([s.data("label", "a\"b\\c", [s.content("x")])])],
+    "data:label=a\"b\\c|content",
+  )
+  |> should.equal("xjfdza83")
+}
+
+pub fn uncompiled_color_alpha_and_frac_parity_test() {
+  let dyn_like = lusx.style([s.bg(c.alpha(c.blue_600, 85)), s.w_frac(1, 2)])
+  let raw_equiv =
+    lusx.style([
+      s.bg(c.hex(
+        "color-mix(in oklab, oklch(54.6% 0.245 262.881) 85%, transparent)",
+      )),
+      s.w_raw("50%"),
+    ])
+
+  lusx.slot_class([dyn_like], "bg")
+  |> should.equal("xde5agpe")
+  lusx.slot_class([dyn_like], "bg")
+  |> should.equal(lusx.slot_class([raw_equiv], "bg"))
+  lusx.slot_class([dyn_like], "w")
+  |> should.equal(lusx.slot_class([raw_equiv], "w"))
 }

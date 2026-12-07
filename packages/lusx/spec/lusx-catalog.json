@@ -1,0 +1,753 @@
+{
+  "schema_version": 1,
+  "catalog_version": 1,
+  "slot_order": [
+    { "id": "display", "shorthand": false },
+    { "id": "box_sizing", "shorthand": false },
+    { "id": "flex_dir", "shorthand": false },
+    { "id": "flex_wrap", "shorthand": false },
+    { "id": "flex", "shorthand": true },
+    { "id": "flex_grow", "shorthand": false },
+    { "id": "flex_shrink", "shorthand": false },
+    { "id": "items", "shorthand": false },
+    { "id": "self", "shorthand": false },
+    { "id": "justify", "shorthand": false },
+    { "id": "grid_cols", "shorthand": false },
+    { "id": "grid_rows", "shorthand": false },
+    { "id": "col_span", "shorthand": false },
+    { "id": "row_span", "shorthand": false },
+    { "id": "row_gap", "shorthand": false },
+    { "id": "col_gap", "shorthand": false },
+    { "id": "pos", "shorthand": false },
+    { "id": "top", "shorthand": false },
+    { "id": "right", "shorthand": false },
+    { "id": "bottom", "shorthand": false },
+    { "id": "left", "shorthand": false },
+    { "id": "z", "shorthand": false },
+    { "id": "pt", "shorthand": false },
+    { "id": "pr", "shorthand": false },
+    { "id": "pb", "shorthand": false },
+    { "id": "pl", "shorthand": false },
+    { "id": "mt", "shorthand": false },
+    { "id": "mr", "shorthand": false },
+    { "id": "mb", "shorthand": false },
+    { "id": "ml", "shorthand": false },
+    { "id": "w", "shorthand": false },
+    { "id": "h", "shorthand": false },
+    { "id": "min_w", "shorthand": false },
+    { "id": "min_h", "shorthand": false },
+    { "id": "max_w", "shorthand": false },
+    { "id": "max_h", "shorthand": false },
+    { "id": "color", "shorthand": false },
+    { "id": "font_size", "shorthand": false },
+    { "id": "line_height", "shorthand": false },
+    { "id": "font_weight", "shorthand": false },
+    { "id": "text_align", "shorthand": false },
+    { "id": "text_decor", "shorthand": false },
+    { "id": "tracking", "shorthand": false },
+    { "id": "text_overflow", "shorthand": false },
+    { "id": "white_space", "shorthand": false },
+    { "id": "bg", "shorthand": false },
+    { "id": "btw", "shorthand": false },
+    { "id": "brw", "shorthand": false },
+    { "id": "bbw", "shorthand": false },
+    { "id": "blw", "shorthand": false },
+    { "id": "border_style", "shorthand": false },
+    { "id": "border_color", "shorthand": false },
+    { "id": "rtl", "shorthand": false },
+    { "id": "rtr", "shorthand": false },
+    { "id": "rbr", "shorthand": false },
+    { "id": "rbl", "shorthand": false },
+    { "id": "shadow", "shorthand": false },
+    { "id": "opacity", "shorthand": false },
+    { "id": "overflow", "shorthand": true },
+    { "id": "overflow_x", "shorthand": false },
+    { "id": "overflow_y", "shorthand": false },
+    { "id": "cursor", "shorthand": false },
+    { "id": "user_select", "shorthand": false },
+    { "id": "pointer_events", "shorthand": false },
+    { "id": "trans_prop", "shorthand": false },
+    { "id": "trans_ease", "shorthand": false },
+    { "id": "trans_dur", "shorthand": false },
+    { "id": "content", "shorthand": false }
+  ],
+  "static_consts": [
+    { "name": "block", "atoms": [{ "slot": "display", "prop": "display", "value": "block" }] },
+    { "name": "inline_block", "atoms": [{ "slot": "display", "prop": "display", "value": "inline-block" }] },
+    { "name": "inline", "atoms": [{ "slot": "display", "prop": "display", "value": "inline" }] },
+    { "name": "flex", "atoms": [{ "slot": "display", "prop": "display", "value": "flex" }] },
+    { "name": "inline_flex", "atoms": [{ "slot": "display", "prop": "display", "value": "inline-flex" }] },
+    { "name": "grid", "atoms": [{ "slot": "display", "prop": "display", "value": "grid" }] },
+    { "name": "inline_grid", "atoms": [{ "slot": "display", "prop": "display", "value": "inline-grid" }] },
+    { "name": "contents", "atoms": [{ "slot": "display", "prop": "display", "value": "contents" }] },
+    { "name": "hidden", "atoms": [{ "slot": "display", "prop": "display", "value": "none" }] },
+    { "name": "box_border", "atoms": [{ "slot": "box_sizing", "prop": "box-sizing", "value": "border-box" }] },
+    { "name": "box_content", "atoms": [{ "slot": "box_sizing", "prop": "box-sizing", "value": "content-box" }] },
+
+    { "name": "flex_row", "atoms": [{ "slot": "flex_dir", "prop": "flex-direction", "value": "row" }] },
+    { "name": "flex_row_reverse", "atoms": [{ "slot": "flex_dir", "prop": "flex-direction", "value": "row-reverse" }] },
+    { "name": "flex_col", "atoms": [{ "slot": "flex_dir", "prop": "flex-direction", "value": "column" }] },
+    { "name": "flex_col_reverse", "atoms": [{ "slot": "flex_dir", "prop": "flex-direction", "value": "column-reverse" }] },
+    { "name": "flex_wrap", "atoms": [{ "slot": "flex_wrap", "prop": "flex-wrap", "value": "wrap" }] },
+    { "name": "flex_nowrap", "atoms": [{ "slot": "flex_wrap", "prop": "flex-wrap", "value": "nowrap" }] },
+    { "name": "flex_1", "atoms": [{ "slot": "flex", "prop": "flex", "value": "1 1 0%" }] },
+    { "name": "flex_auto", "atoms": [{ "slot": "flex", "prop": "flex", "value": "1 1 auto" }] },
+    { "name": "flex_none", "atoms": [{ "slot": "flex", "prop": "flex", "value": "none" }] },
+    { "name": "grow", "atoms": [{ "slot": "flex_grow", "prop": "flex-grow", "value": "1" }] },
+    { "name": "grow_0", "atoms": [{ "slot": "flex_grow", "prop": "flex-grow", "value": "0" }] },
+    { "name": "shrink", "atoms": [{ "slot": "flex_shrink", "prop": "flex-shrink", "value": "1" }] },
+    { "name": "shrink_0", "atoms": [{ "slot": "flex_shrink", "prop": "flex-shrink", "value": "0" }] },
+    { "name": "items_start", "atoms": [{ "slot": "items", "prop": "align-items", "value": "flex-start" }] },
+    { "name": "items_center", "atoms": [{ "slot": "items", "prop": "align-items", "value": "center" }] },
+    { "name": "items_end", "atoms": [{ "slot": "items", "prop": "align-items", "value": "flex-end" }] },
+    { "name": "items_stretch", "atoms": [{ "slot": "items", "prop": "align-items", "value": "stretch" }] },
+    { "name": "items_baseline", "atoms": [{ "slot": "items", "prop": "align-items", "value": "baseline" }] },
+    { "name": "self_auto", "atoms": [{ "slot": "self", "prop": "align-self", "value": "auto" }] },
+    { "name": "self_start", "atoms": [{ "slot": "self", "prop": "align-self", "value": "flex-start" }] },
+    { "name": "self_center", "atoms": [{ "slot": "self", "prop": "align-self", "value": "center" }] },
+    { "name": "self_end", "atoms": [{ "slot": "self", "prop": "align-self", "value": "flex-end" }] },
+    { "name": "self_stretch", "atoms": [{ "slot": "self", "prop": "align-self", "value": "stretch" }] },
+    { "name": "justify_start", "atoms": [{ "slot": "justify", "prop": "justify-content", "value": "flex-start" }] },
+    { "name": "justify_center", "atoms": [{ "slot": "justify", "prop": "justify-content", "value": "center" }] },
+    { "name": "justify_end", "atoms": [{ "slot": "justify", "prop": "justify-content", "value": "flex-end" }] },
+    { "name": "justify_between", "atoms": [{ "slot": "justify", "prop": "justify-content", "value": "space-between" }] },
+    { "name": "justify_around", "atoms": [{ "slot": "justify", "prop": "justify-content", "value": "space-around" }] },
+    { "name": "justify_evenly", "atoms": [{ "slot": "justify", "prop": "justify-content", "value": "space-evenly" }] },
+
+    { "name": "relative", "atoms": [{ "slot": "pos", "prop": "position", "value": "relative" }] },
+    { "name": "absolute", "atoms": [{ "slot": "pos", "prop": "position", "value": "absolute" }] },
+    { "name": "fixed", "atoms": [{ "slot": "pos", "prop": "position", "value": "fixed" }] },
+    { "name": "sticky", "atoms": [{ "slot": "pos", "prop": "position", "value": "sticky" }] },
+
+    {
+      "name": "m_auto",
+      "atoms": [
+        { "slot": "mt", "prop": "margin-top", "value": "auto" },
+        { "slot": "mr", "prop": "margin-right", "value": "auto" },
+        { "slot": "mb", "prop": "margin-bottom", "value": "auto" },
+        { "slot": "ml", "prop": "margin-left", "value": "auto" }
+      ]
+    },
+    {
+      "name": "mx_auto",
+      "atoms": [
+        { "slot": "ml", "prop": "margin-left", "value": "auto" },
+        { "slot": "mr", "prop": "margin-right", "value": "auto" }
+      ]
+    },
+    { "name": "ml_auto", "atoms": [{ "slot": "ml", "prop": "margin-left", "value": "auto" }] },
+    { "name": "mr_auto", "atoms": [{ "slot": "mr", "prop": "margin-right", "value": "auto" }] },
+
+    { "name": "w_full", "atoms": [{ "slot": "w", "prop": "width", "value": "100%" }] },
+    { "name": "w_screen", "atoms": [{ "slot": "w", "prop": "width", "value": "100vw" }] },
+    { "name": "w_auto", "atoms": [{ "slot": "w", "prop": "width", "value": "auto" }] },
+    { "name": "w_fit", "atoms": [{ "slot": "w", "prop": "width", "value": "fit-content" }] },
+    { "name": "w_min", "atoms": [{ "slot": "w", "prop": "width", "value": "min-content" }] },
+    { "name": "w_max", "atoms": [{ "slot": "w", "prop": "width", "value": "max-content" }] },
+    { "name": "h_full", "atoms": [{ "slot": "h", "prop": "height", "value": "100%" }] },
+    { "name": "h_screen", "atoms": [{ "slot": "h", "prop": "height", "value": "100vh" }] },
+    { "name": "h_dvh", "atoms": [{ "slot": "h", "prop": "height", "value": "100dvh" }] },
+    { "name": "h_auto", "atoms": [{ "slot": "h", "prop": "height", "value": "auto" }] },
+    { "name": "h_fit", "atoms": [{ "slot": "h", "prop": "height", "value": "fit-content" }] },
+    { "name": "max_w_md", "token_group": "max_widths", "token_key": "md", "slots": [{ "slot": "max_w", "prop": "max-width" }] },
+    { "name": "max_w_lg", "token_group": "max_widths", "token_key": "lg", "slots": [{ "slot": "max_w", "prop": "max-width" }] },
+    { "name": "max_w_xl", "token_group": "max_widths", "token_key": "xl", "slots": [{ "slot": "max_w", "prop": "max-width" }] },
+    { "name": "max_w_full", "token_group": "max_widths", "token_key": "full", "slots": [{ "slot": "max_w", "prop": "max-width" }] },
+
+    { "name": "text_xs", "token_group": "text_sizes", "token_key": "xs" },
+    { "name": "text_sm", "token_group": "text_sizes", "token_key": "sm" },
+    { "name": "text_base", "token_group": "text_sizes", "token_key": "base" },
+    { "name": "text_lg", "token_group": "text_sizes", "token_key": "lg" },
+    { "name": "text_xl", "token_group": "text_sizes", "token_key": "xl" },
+    { "name": "text_2xl", "token_group": "text_sizes", "token_key": "2xl" },
+    { "name": "text_3xl", "token_group": "text_sizes", "token_key": "3xl" },
+    { "name": "leading_none", "token_group": "leading", "token_key": "none", "slots": [{ "slot": "line_height", "prop": "line-height" }] },
+    { "name": "leading_tight", "token_group": "leading", "token_key": "tight", "slots": [{ "slot": "line_height", "prop": "line-height" }] },
+    { "name": "leading_normal", "token_group": "leading", "token_key": "normal", "slots": [{ "slot": "line_height", "prop": "line-height" }] },
+    { "name": "leading_relaxed", "token_group": "leading", "token_key": "relaxed", "slots": [{ "slot": "line_height", "prop": "line-height" }] },
+    { "name": "font_normal", "token_group": "font_weights", "token_key": "normal", "slots": [{ "slot": "font_weight", "prop": "font-weight" }] },
+    { "name": "font_medium", "token_group": "font_weights", "token_key": "medium", "slots": [{ "slot": "font_weight", "prop": "font-weight" }] },
+    { "name": "font_semibold", "token_group": "font_weights", "token_key": "semibold", "slots": [{ "slot": "font_weight", "prop": "font-weight" }] },
+    { "name": "font_bold", "token_group": "font_weights", "token_key": "bold", "slots": [{ "slot": "font_weight", "prop": "font-weight" }] },
+    { "name": "text_left", "atoms": [{ "slot": "text_align", "prop": "text-align", "value": "left" }] },
+    { "name": "text_center", "atoms": [{ "slot": "text_align", "prop": "text-align", "value": "center" }] },
+    { "name": "text_right", "atoms": [{ "slot": "text_align", "prop": "text-align", "value": "right" }] },
+    { "name": "text_justify", "atoms": [{ "slot": "text_align", "prop": "text-align", "value": "justify" }] },
+    { "name": "underline", "atoms": [{ "slot": "text_decor", "prop": "text-decoration-line", "value": "underline" }] },
+    { "name": "no_underline", "atoms": [{ "slot": "text_decor", "prop": "text-decoration-line", "value": "none" }] },
+    { "name": "tracking_tight", "token_group": "tracking", "token_key": "tight", "slots": [{ "slot": "tracking", "prop": "letter-spacing" }] },
+    { "name": "tracking_normal", "token_group": "tracking", "token_key": "normal", "slots": [{ "slot": "tracking", "prop": "letter-spacing" }] },
+    { "name": "tracking_wide", "token_group": "tracking", "token_key": "wide", "slots": [{ "slot": "tracking", "prop": "letter-spacing" }] },
+    {
+      "name": "truncate",
+      "atoms": [
+        { "slot": "overflow", "prop": "overflow", "value": "hidden" },
+        { "slot": "text_overflow", "prop": "text-overflow", "value": "ellipsis" },
+        { "slot": "white_space", "prop": "white-space", "value": "nowrap" }
+      ]
+    },
+
+    {
+      "name": "border",
+      "atoms": [
+        { "slot": "btw", "prop": "border-top-width", "value": "1px" },
+        { "slot": "brw", "prop": "border-right-width", "value": "1px" },
+        { "slot": "bbw", "prop": "border-bottom-width", "value": "1px" },
+        { "slot": "blw", "prop": "border-left-width", "value": "1px" },
+        { "slot": "border_style", "prop": "border-style", "value": "solid" }
+      ]
+    },
+    {
+      "name": "border_0",
+      "atoms": [
+        { "slot": "btw", "prop": "border-top-width", "value": "0" },
+        { "slot": "brw", "prop": "border-right-width", "value": "0" },
+        { "slot": "bbw", "prop": "border-bottom-width", "value": "0" },
+        { "slot": "blw", "prop": "border-left-width", "value": "0" }
+      ]
+    },
+    {
+      "name": "border_2",
+      "atoms": [
+        { "slot": "btw", "prop": "border-top-width", "value": "2px" },
+        { "slot": "brw", "prop": "border-right-width", "value": "2px" },
+        { "slot": "bbw", "prop": "border-bottom-width", "value": "2px" },
+        { "slot": "blw", "prop": "border-left-width", "value": "2px" },
+        { "slot": "border_style", "prop": "border-style", "value": "solid" }
+      ]
+    },
+    {
+      "name": "border_4",
+      "atoms": [
+        { "slot": "btw", "prop": "border-top-width", "value": "4px" },
+        { "slot": "brw", "prop": "border-right-width", "value": "4px" },
+        { "slot": "bbw", "prop": "border-bottom-width", "value": "4px" },
+        { "slot": "blw", "prop": "border-left-width", "value": "4px" },
+        { "slot": "border_style", "prop": "border-style", "value": "solid" }
+      ]
+    },
+    {
+      "name": "border_t",
+      "atoms": [
+        { "slot": "btw", "prop": "border-top-width", "value": "1px" },
+        { "slot": "border_style", "prop": "border-style", "value": "solid" }
+      ]
+    },
+    {
+      "name": "border_r",
+      "atoms": [
+        { "slot": "brw", "prop": "border-right-width", "value": "1px" },
+        { "slot": "border_style", "prop": "border-style", "value": "solid" }
+      ]
+    },
+    {
+      "name": "border_b",
+      "atoms": [
+        { "slot": "bbw", "prop": "border-bottom-width", "value": "1px" },
+        { "slot": "border_style", "prop": "border-style", "value": "solid" }
+      ]
+    },
+    {
+      "name": "border_l",
+      "atoms": [
+        { "slot": "blw", "prop": "border-left-width", "value": "1px" },
+        { "slot": "border_style", "prop": "border-style", "value": "solid" }
+      ]
+    },
+    {
+      "name": "rounded_none",
+      "token_group": "radius",
+      "token_key": "none",
+      "slots": [
+        { "slot": "rtl", "prop": "border-top-left-radius" },
+        { "slot": "rtr", "prop": "border-top-right-radius" },
+        { "slot": "rbr", "prop": "border-bottom-right-radius" },
+        { "slot": "rbl", "prop": "border-bottom-left-radius" }
+      ]
+    },
+    {
+      "name": "rounded_sm",
+      "token_group": "radius",
+      "token_key": "sm",
+      "slots": [
+        { "slot": "rtl", "prop": "border-top-left-radius" },
+        { "slot": "rtr", "prop": "border-top-right-radius" },
+        { "slot": "rbr", "prop": "border-bottom-right-radius" },
+        { "slot": "rbl", "prop": "border-bottom-left-radius" }
+      ]
+    },
+    {
+      "name": "rounded",
+      "token_group": "radius",
+      "token_key": "DEFAULT",
+      "slots": [
+        { "slot": "rtl", "prop": "border-top-left-radius" },
+        { "slot": "rtr", "prop": "border-top-right-radius" },
+        { "slot": "rbr", "prop": "border-bottom-right-radius" },
+        { "slot": "rbl", "prop": "border-bottom-left-radius" }
+      ]
+    },
+    {
+      "name": "rounded_md",
+      "token_group": "radius",
+      "token_key": "md",
+      "slots": [
+        { "slot": "rtl", "prop": "border-top-left-radius" },
+        { "slot": "rtr", "prop": "border-top-right-radius" },
+        { "slot": "rbr", "prop": "border-bottom-right-radius" },
+        { "slot": "rbl", "prop": "border-bottom-left-radius" }
+      ]
+    },
+    {
+      "name": "rounded_lg",
+      "token_group": "radius",
+      "token_key": "lg",
+      "slots": [
+        { "slot": "rtl", "prop": "border-top-left-radius" },
+        { "slot": "rtr", "prop": "border-top-right-radius" },
+        { "slot": "rbr", "prop": "border-bottom-right-radius" },
+        { "slot": "rbl", "prop": "border-bottom-left-radius" }
+      ]
+    },
+    {
+      "name": "rounded_xl",
+      "token_group": "radius",
+      "token_key": "xl",
+      "slots": [
+        { "slot": "rtl", "prop": "border-top-left-radius" },
+        { "slot": "rtr", "prop": "border-top-right-radius" },
+        { "slot": "rbr", "prop": "border-bottom-right-radius" },
+        { "slot": "rbl", "prop": "border-bottom-left-radius" }
+      ]
+    },
+    {
+      "name": "rounded_2xl",
+      "token_group": "radius",
+      "token_key": "2xl",
+      "slots": [
+        { "slot": "rtl", "prop": "border-top-left-radius" },
+        { "slot": "rtr", "prop": "border-top-right-radius" },
+        { "slot": "rbr", "prop": "border-bottom-right-radius" },
+        { "slot": "rbl", "prop": "border-bottom-left-radius" }
+      ]
+    },
+    {
+      "name": "rounded_full",
+      "token_group": "radius",
+      "token_key": "full",
+      "slots": [
+        { "slot": "rtl", "prop": "border-top-left-radius" },
+        { "slot": "rtr", "prop": "border-top-right-radius" },
+        { "slot": "rbr", "prop": "border-bottom-right-radius" },
+        { "slot": "rbl", "prop": "border-bottom-left-radius" }
+      ]
+    },
+
+    { "name": "shadow_none", "token_group": "shadows", "token_key": "none", "slots": [{ "slot": "shadow", "prop": "box-shadow" }] },
+    { "name": "shadow_sm", "token_group": "shadows", "token_key": "sm", "slots": [{ "slot": "shadow", "prop": "box-shadow" }] },
+    { "name": "shadow", "token_group": "shadows", "token_key": "DEFAULT", "slots": [{ "slot": "shadow", "prop": "box-shadow" }] },
+    { "name": "shadow_md", "token_group": "shadows", "token_key": "md", "slots": [{ "slot": "shadow", "prop": "box-shadow" }] },
+    { "name": "shadow_lg", "token_group": "shadows", "token_key": "lg", "slots": [{ "slot": "shadow", "prop": "box-shadow" }] },
+    { "name": "shadow_xl", "token_group": "shadows", "token_key": "xl", "slots": [{ "slot": "shadow", "prop": "box-shadow" }] },
+    { "name": "overflow_hidden", "atoms": [{ "slot": "overflow", "prop": "overflow", "value": "hidden" }] },
+    { "name": "overflow_auto", "atoms": [{ "slot": "overflow", "prop": "overflow", "value": "auto" }] },
+    { "name": "overflow_scroll", "atoms": [{ "slot": "overflow", "prop": "overflow", "value": "scroll" }] },
+    { "name": "overflow_visible", "atoms": [{ "slot": "overflow", "prop": "overflow", "value": "visible" }] },
+    { "name": "overflow_x_auto", "atoms": [{ "slot": "overflow_x", "prop": "overflow-x", "value": "auto" }] },
+    { "name": "overflow_y_auto", "atoms": [{ "slot": "overflow_y", "prop": "overflow-y", "value": "auto" }] },
+    { "name": "cursor_pointer", "atoms": [{ "slot": "cursor", "prop": "cursor", "value": "pointer" }] },
+    { "name": "cursor_default", "atoms": [{ "slot": "cursor", "prop": "cursor", "value": "default" }] },
+    { "name": "cursor_not_allowed", "atoms": [{ "slot": "cursor", "prop": "cursor", "value": "not-allowed" }] },
+    { "name": "select_none", "atoms": [{ "slot": "user_select", "prop": "user-select", "value": "none" }] },
+    { "name": "pointer_events_none", "atoms": [{ "slot": "pointer_events", "prop": "pointer-events", "value": "none" }] },
+    { "name": "pointer_events_auto", "atoms": [{ "slot": "pointer_events", "prop": "pointer-events", "value": "auto" }] },
+    { "name": "transition", "token_group": "transitions", "token_key": "default_props" },
+    { "name": "transition_colors", "token_group": "transitions", "token_key": "color_props" }
+  ],
+  "param_utils": [
+    { "name": "grid_cols", "params": [{ "name": "n", "type": "Int" }], "fmt": "grid", "targets": [{ "slot": "grid_cols", "prop": "grid-template-columns" }], "dynamic": { "supported": true } },
+    { "name": "grid_rows", "params": [{ "name": "n", "type": "Int" }], "fmt": "grid", "targets": [{ "slot": "grid_rows", "prop": "grid-template-rows" }], "dynamic": { "supported": true } },
+    { "name": "col_span", "params": [{ "name": "n", "type": "Int" }], "fmt": "span", "targets": [{ "slot": "col_span", "prop": "grid-column" }], "dynamic": { "supported": true } },
+    { "name": "row_span", "params": [{ "name": "n", "type": "Int" }], "fmt": "span", "targets": [{ "slot": "row_span", "prop": "grid-row" }], "dynamic": { "supported": true } },
+
+    {
+      "name": "inset",
+      "params": [{ "name": "n", "type": "Int" }],
+      "fmt": "space",
+      "targets": [
+        { "slot": "top", "prop": "top" },
+        { "slot": "right", "prop": "right" },
+        { "slot": "bottom", "prop": "bottom" },
+        { "slot": "left", "prop": "left" }
+      ],
+      "dynamic": { "supported": true }
+    },
+    {
+      "name": "inset_x",
+      "params": [{ "name": "n", "type": "Int" }],
+      "fmt": "space",
+      "targets": [
+        { "slot": "left", "prop": "left" },
+        { "slot": "right", "prop": "right" }
+      ],
+      "dynamic": { "supported": true }
+    },
+    {
+      "name": "inset_y",
+      "params": [{ "name": "n", "type": "Int" }],
+      "fmt": "space",
+      "targets": [
+        { "slot": "top", "prop": "top" },
+        { "slot": "bottom", "prop": "bottom" }
+      ],
+      "dynamic": { "supported": true }
+    },
+    { "name": "top", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "top", "prop": "top" }], "dynamic": { "supported": true } },
+    { "name": "right", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "right", "prop": "right" }], "dynamic": { "supported": true } },
+    { "name": "bottom", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "bottom", "prop": "bottom" }], "dynamic": { "supported": true } },
+    { "name": "left", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "left", "prop": "left" }], "dynamic": { "supported": true } },
+    { "name": "top_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "top", "prop": "top" }], "dynamic": { "supported": true } },
+    { "name": "right_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "right", "prop": "right" }], "dynamic": { "supported": true } },
+    { "name": "bottom_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "bottom", "prop": "bottom" }], "dynamic": { "supported": true } },
+    { "name": "left_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "left", "prop": "left" }], "dynamic": { "supported": true } },
+    { "name": "z", "params": [{ "name": "n", "type": "Int" }], "fmt": "int", "targets": [{ "slot": "z", "prop": "z-index" }], "dynamic": { "supported": true } },
+
+    {
+      "name": "p",
+      "params": [{ "name": "n", "type": "Int" }],
+      "fmt": "space",
+      "targets": [
+        { "slot": "pt", "prop": "padding-top" },
+        { "slot": "pr", "prop": "padding-right" },
+        { "slot": "pb", "prop": "padding-bottom" },
+        { "slot": "pl", "prop": "padding-left" }
+      ],
+      "dynamic": { "supported": true }
+    },
+    {
+      "name": "px",
+      "params": [{ "name": "n", "type": "Int" }],
+      "fmt": "space",
+      "targets": [
+        { "slot": "pl", "prop": "padding-left" },
+        { "slot": "pr", "prop": "padding-right" }
+      ],
+      "dynamic": { "supported": true }
+    },
+    {
+      "name": "py",
+      "params": [{ "name": "n", "type": "Int" }],
+      "fmt": "space",
+      "targets": [
+        { "slot": "pt", "prop": "padding-top" },
+        { "slot": "pb", "prop": "padding-bottom" }
+      ],
+      "dynamic": { "supported": true }
+    },
+    { "name": "pt", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "pt", "prop": "padding-top" }], "dynamic": { "supported": true } },
+    { "name": "pr", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "pr", "prop": "padding-right" }], "dynamic": { "supported": true } },
+    { "name": "pb", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "pb", "prop": "padding-bottom" }], "dynamic": { "supported": true } },
+    { "name": "pl", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "pl", "prop": "padding-left" }], "dynamic": { "supported": true } },
+    {
+      "name": "p_px",
+      "params": [{ "name": "n", "type": "Int" }],
+      "fmt": "px",
+      "targets": [
+        { "slot": "pt", "prop": "padding-top" },
+        { "slot": "pr", "prop": "padding-right" },
+        { "slot": "pb", "prop": "padding-bottom" },
+        { "slot": "pl", "prop": "padding-left" }
+      ],
+      "dynamic": { "supported": true }
+    },
+    {
+      "name": "px_px",
+      "params": [{ "name": "n", "type": "Int" }],
+      "fmt": "px",
+      "targets": [
+        { "slot": "pl", "prop": "padding-left" },
+        { "slot": "pr", "prop": "padding-right" }
+      ],
+      "dynamic": { "supported": true }
+    },
+    {
+      "name": "py_px",
+      "params": [{ "name": "n", "type": "Int" }],
+      "fmt": "px",
+      "targets": [
+        { "slot": "pt", "prop": "padding-top" },
+        { "slot": "pb", "prop": "padding-bottom" }
+      ],
+      "dynamic": { "supported": true }
+    },
+    { "name": "pt_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "pt", "prop": "padding-top" }], "dynamic": { "supported": true } },
+    { "name": "pr_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "pr", "prop": "padding-right" }], "dynamic": { "supported": true } },
+    { "name": "pb_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "pb", "prop": "padding-bottom" }], "dynamic": { "supported": true } },
+    { "name": "pl_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "pl", "prop": "padding-left" }], "dynamic": { "supported": true } },
+    {
+      "name": "p_rem",
+      "params": [{ "name": "n", "type": "Float" }],
+      "fmt": "rem",
+      "targets": [
+        { "slot": "pt", "prop": "padding-top" },
+        { "slot": "pr", "prop": "padding-right" },
+        { "slot": "pb", "prop": "padding-bottom" },
+        { "slot": "pl", "prop": "padding-left" }
+      ],
+      "dynamic": { "supported": true }
+    },
+    {
+      "name": "p_raw",
+      "params": [{ "name": "raw", "type": "String" }],
+      "fmt": "raw",
+      "targets": [
+        { "slot": "pt", "prop": "padding-top" },
+        { "slot": "pr", "prop": "padding-right" },
+        { "slot": "pb", "prop": "padding-bottom" },
+        { "slot": "pl", "prop": "padding-left" }
+      ],
+      "dynamic": { "supported": true }
+    },
+
+    {
+      "name": "m",
+      "params": [{ "name": "n", "type": "Int" }],
+      "fmt": "space",
+      "targets": [
+        { "slot": "mt", "prop": "margin-top" },
+        { "slot": "mr", "prop": "margin-right" },
+        { "slot": "mb", "prop": "margin-bottom" },
+        { "slot": "ml", "prop": "margin-left" }
+      ],
+      "dynamic": { "supported": true }
+    },
+    {
+      "name": "mx",
+      "params": [{ "name": "n", "type": "Int" }],
+      "fmt": "space",
+      "targets": [
+        { "slot": "ml", "prop": "margin-left" },
+        { "slot": "mr", "prop": "margin-right" }
+      ],
+      "dynamic": { "supported": true }
+    },
+    {
+      "name": "my",
+      "params": [{ "name": "n", "type": "Int" }],
+      "fmt": "space",
+      "targets": [
+        { "slot": "mt", "prop": "margin-top" },
+        { "slot": "mb", "prop": "margin-bottom" }
+      ],
+      "dynamic": { "supported": true }
+    },
+    { "name": "mt", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "mt", "prop": "margin-top" }], "dynamic": { "supported": true } },
+    { "name": "mr", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "mr", "prop": "margin-right" }], "dynamic": { "supported": true } },
+    { "name": "mb", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "mb", "prop": "margin-bottom" }], "dynamic": { "supported": true } },
+    { "name": "ml", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "ml", "prop": "margin-left" }], "dynamic": { "supported": true } },
+    {
+      "name": "m_px",
+      "params": [{ "name": "n", "type": "Int" }],
+      "fmt": "px",
+      "targets": [
+        { "slot": "mt", "prop": "margin-top" },
+        { "slot": "mr", "prop": "margin-right" },
+        { "slot": "mb", "prop": "margin-bottom" },
+        { "slot": "ml", "prop": "margin-left" }
+      ],
+      "dynamic": { "supported": true }
+    },
+    { "name": "mt_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "mt", "prop": "margin-top" }], "dynamic": { "supported": true } },
+    { "name": "mr_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "mr", "prop": "margin-right" }], "dynamic": { "supported": true } },
+    { "name": "mb_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "mb", "prop": "margin-bottom" }], "dynamic": { "supported": true } },
+    { "name": "ml_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "ml", "prop": "margin-left" }], "dynamic": { "supported": true } },
+
+    {
+      "name": "gap",
+      "params": [{ "name": "n", "type": "Int" }],
+      "fmt": "space",
+      "targets": [
+        { "slot": "row_gap", "prop": "row-gap" },
+        { "slot": "col_gap", "prop": "column-gap" }
+      ],
+      "dynamic": { "supported": true }
+    },
+    { "name": "gap_x", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "col_gap", "prop": "column-gap" }], "dynamic": { "supported": true } },
+    { "name": "gap_y", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "row_gap", "prop": "row-gap" }], "dynamic": { "supported": true } },
+    {
+      "name": "gap_px",
+      "params": [{ "name": "n", "type": "Int" }],
+      "fmt": "px",
+      "targets": [
+        { "slot": "row_gap", "prop": "row-gap" },
+        { "slot": "col_gap", "prop": "column-gap" }
+      ],
+      "dynamic": { "supported": true }
+    },
+
+    { "name": "w", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "w", "prop": "width" }], "dynamic": { "supported": true } },
+    { "name": "h", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "h", "prop": "height" }], "dynamic": { "supported": true } },
+    {
+      "name": "size",
+      "params": [{ "name": "n", "type": "Int" }],
+      "fmt": "space",
+      "targets": [
+        { "slot": "w", "prop": "width" },
+        { "slot": "h", "prop": "height" }
+      ],
+      "dynamic": { "supported": true }
+    },
+    { "name": "w_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "w", "prop": "width" }], "dynamic": { "supported": true } },
+    { "name": "h_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "h", "prop": "height" }], "dynamic": { "supported": true } },
+    { "name": "w_rem", "params": [{ "name": "n", "type": "Float" }], "fmt": "rem", "targets": [{ "slot": "w", "prop": "width" }], "dynamic": { "supported": true } },
+    { "name": "h_rem", "params": [{ "name": "n", "type": "Float" }], "fmt": "rem", "targets": [{ "slot": "h", "prop": "height" }], "dynamic": { "supported": true } },
+    { "name": "w_pct", "params": [{ "name": "n", "type": "Float" }], "fmt": "pct", "targets": [{ "slot": "w", "prop": "width" }], "dynamic": { "supported": true } },
+    { "name": "h_pct", "params": [{ "name": "n", "type": "Float" }], "fmt": "pct", "targets": [{ "slot": "h", "prop": "height" }], "dynamic": { "supported": true } },
+    {
+      "name": "w_frac",
+      "params": [
+        { "name": "num", "type": "Int" },
+        { "name": "den", "type": "Int" }
+      ],
+      "fmt": "frac",
+      "targets": [{ "slot": "w", "prop": "width" }],
+      "dynamic": { "supported": true }
+    },
+    {
+      "name": "h_frac",
+      "params": [
+        { "name": "num", "type": "Int" },
+        { "name": "den", "type": "Int" }
+      ],
+      "fmt": "frac",
+      "targets": [{ "slot": "h", "prop": "height" }],
+      "dynamic": { "supported": true }
+    },
+    { "name": "w_raw", "params": [{ "name": "raw", "type": "String" }], "fmt": "raw", "targets": [{ "slot": "w", "prop": "width" }], "dynamic": { "supported": true } },
+    { "name": "h_raw", "params": [{ "name": "raw", "type": "String" }], "fmt": "raw", "targets": [{ "slot": "h", "prop": "height" }], "dynamic": { "supported": true } },
+    {
+      "name": "w_var",
+      "params": [{ "name": "token", "type": "LenVar" }],
+      "fmt": "len_var",
+      "targets": [{ "slot": "w", "prop": "width" }],
+      "dynamic": { "supported": false, "reason": "len_var_token_must_be_static_const" }
+    },
+    {
+      "name": "h_var",
+      "params": [{ "name": "token", "type": "LenVar" }],
+      "fmt": "len_var",
+      "targets": [{ "slot": "h", "prop": "height" }],
+      "dynamic": { "supported": false, "reason": "len_var_token_must_be_static_const" }
+    },
+    { "name": "min_w", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "min_w", "prop": "min-width" }], "dynamic": { "supported": true } },
+    { "name": "min_h", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "min_h", "prop": "min-height" }], "dynamic": { "supported": true } },
+    { "name": "max_w", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "max_w", "prop": "max-width" }], "dynamic": { "supported": true } },
+    { "name": "max_h", "params": [{ "name": "n", "type": "Int" }], "fmt": "space", "targets": [{ "slot": "max_h", "prop": "max-height" }], "dynamic": { "supported": true } },
+    { "name": "max_w_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "max_w", "prop": "max-width" }], "dynamic": { "supported": true } },
+
+    { "name": "color", "params": [{ "name": "val", "type": "Color" }], "fmt": "color", "targets": [{ "slot": "color", "prop": "color" }], "dynamic": { "supported": true } },
+    { "name": "text_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "font_size", "prop": "font-size" }], "dynamic": { "supported": true } },
+
+    { "name": "bg", "params": [{ "name": "val", "type": "Color" }], "fmt": "color", "targets": [{ "slot": "bg", "prop": "background-color" }], "dynamic": { "supported": true } },
+    { "name": "border_color", "params": [{ "name": "val", "type": "Color" }], "fmt": "color", "targets": [{ "slot": "border_color", "prop": "border-color" }], "dynamic": { "supported": true } },
+    {
+      "name": "border_w",
+      "params": [{ "name": "px", "type": "Int" }],
+      "fmt": "border_w",
+      "targets": [
+        { "slot": "btw", "prop": "border-top-width" },
+        { "slot": "brw", "prop": "border-right-width" },
+        { "slot": "bbw", "prop": "border-bottom-width" },
+        { "slot": "blw", "prop": "border-left-width" },
+        { "slot": "border_style", "prop": "border-style", "conditional_non_zero": "solid" }
+      ],
+      "dynamic": { "supported": false, "reason": "conditional_border_style_depends_on_zero_check" }
+    },
+    {
+      "name": "rounded_px",
+      "params": [{ "name": "n", "type": "Int" }],
+      "fmt": "px",
+      "targets": [
+        { "slot": "rtl", "prop": "border-top-left-radius" },
+        { "slot": "rtr", "prop": "border-top-right-radius" },
+        { "slot": "rbr", "prop": "border-bottom-right-radius" },
+        { "slot": "rbl", "prop": "border-bottom-left-radius" }
+      ],
+      "dynamic": { "supported": true }
+    },
+    {
+      "name": "rounded_var",
+      "params": [{ "name": "token", "type": "LenVar" }],
+      "fmt": "len_var",
+      "targets": [
+        { "slot": "rtl", "prop": "border-top-left-radius" },
+        { "slot": "rtr", "prop": "border-top-right-radius" },
+        { "slot": "rbr", "prop": "border-bottom-right-radius" },
+        { "slot": "rbl", "prop": "border-bottom-left-radius" }
+      ],
+      "dynamic": { "supported": false, "reason": "len_var_token_must_be_static_const" }
+    },
+    { "name": "rounded_tl_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "rtl", "prop": "border-top-left-radius" }], "dynamic": { "supported": true } },
+    { "name": "rounded_tr_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "rtr", "prop": "border-top-right-radius" }], "dynamic": { "supported": true } },
+    { "name": "rounded_br_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "rbr", "prop": "border-bottom-right-radius" }], "dynamic": { "supported": true } },
+    { "name": "rounded_bl_px", "params": [{ "name": "n", "type": "Int" }], "fmt": "px", "targets": [{ "slot": "rbl", "prop": "border-bottom-left-radius" }], "dynamic": { "supported": true } },
+
+    { "name": "opacity", "params": [{ "name": "n", "type": "Int" }], "fmt": "opacity", "targets": [{ "slot": "opacity", "prop": "opacity" }], "dynamic": { "supported": true } },
+    { "name": "duration", "params": [{ "name": "ms", "type": "Int" }], "fmt": "ms", "targets": [{ "slot": "trans_dur", "prop": "transition-duration" }], "dynamic": { "supported": true } },
+    { "name": "content", "params": [{ "name": "text", "type": "String" }], "fmt": "content", "targets": [{ "slot": "content", "prop": "content" }], "dynamic": { "supported": true } }
+  ],
+  "var_setters": [
+    { "name": "set_color", "var_kind": "ColorVar", "fmt": "color" },
+    { "name": "set_len_px", "var_kind": "LenVar", "fmt": "px" },
+    { "name": "set_len_rem", "var_kind": "LenVar", "fmt": "rem" },
+    { "name": "set_len_raw", "var_kind": "LenVar", "fmt": "raw" }
+  ],
+  "unsets": [
+    { "name": "unset_p", "slots": ["pt", "pr", "pb", "pl"] },
+    { "name": "unset_px", "slots": ["pl", "pr"] },
+    { "name": "unset_py", "slots": ["pt", "pb"] },
+    { "name": "unset_pt", "slots": ["pt"] },
+    { "name": "unset_pr", "slots": ["pr"] },
+    { "name": "unset_pb", "slots": ["pb"] },
+    { "name": "unset_pl", "slots": ["pl"] },
+    { "name": "unset_m", "slots": ["mt", "mr", "mb", "ml"] },
+    { "name": "unset_mx", "slots": ["ml", "mr"] },
+    { "name": "unset_my", "slots": ["mt", "mb"] },
+    { "name": "unset_mt", "slots": ["mt"] },
+    { "name": "unset_mr", "slots": ["mr"] },
+    { "name": "unset_mb", "slots": ["mb"] },
+    { "name": "unset_ml", "slots": ["ml"] },
+    { "name": "unset_w", "slots": ["w"] },
+    { "name": "unset_h", "slots": ["h"] },
+    { "name": "unset_bg", "slots": ["bg"] },
+    { "name": "unset_color", "slots": ["color"] },
+    { "name": "unset_border", "slots": ["btw", "brw", "bbw", "blw", "border_style"] },
+    { "name": "unset_rounded", "slots": ["rtl", "rtr", "rbr", "rbl"] },
+    { "name": "unset_shadow", "slots": ["shadow"] }
+  ],
+  "conditions": [
+    { "name": "hover", "kind": "hover", "category": "pseudo_class", "selector": ":hover", "tier": 304, "arity": 0 },
+    { "name": "focus", "kind": "focus", "category": "pseudo_class", "selector": ":focus", "tier": 305, "arity": 0 },
+    { "name": "focus_visible", "kind": "focus_visible", "category": "pseudo_class", "selector": ":focus-visible", "tier": 306, "arity": 0 },
+    { "name": "focus_within", "kind": "focus_within", "category": "pseudo_class", "selector": ":focus-within", "tier": 303, "arity": 0 },
+    { "name": "active", "kind": "active", "category": "pseudo_class", "selector": ":active", "tier": 307, "arity": 0 },
+    { "name": "disabled", "kind": "disabled", "category": "pseudo_class", "selector": ":disabled", "tier": 308, "arity": 0 },
+    { "name": "checked", "kind": "checked", "category": "pseudo_class", "selector": ":checked", "tier": 309, "arity": 0 },
+    { "name": "before", "kind": "before", "category": "pseudo_elem", "selector": "::before", "tier": 401, "arity": 0 },
+    { "name": "after", "kind": "after", "category": "pseudo_elem", "selector": "::after", "tier": 402, "arity": 0 },
+    { "name": "placeholder", "kind": "placeholder", "category": "pseudo_elem", "selector": "::placeholder", "tier": 403, "arity": 0 },
+    { "name": "dark", "kind": "dark", "category": "dark", "tier": 505, "arity": 0 },
+    { "name": "sm", "kind": "sm", "category": "breakpoint", "token_key": "sm", "tier": 510, "arity": 0 },
+    { "name": "md", "kind": "md", "category": "breakpoint", "token_key": "md", "tier": 520, "arity": 0 },
+    { "name": "lg", "kind": "lg", "category": "breakpoint", "token_key": "lg", "tier": 530, "arity": 0 },
+    { "name": "xl", "kind": "xl", "category": "breakpoint", "token_key": "xl", "tier": 540, "arity": 0 },
+    { "name": "xl2", "kind": "xl2", "category": "breakpoint", "token_key": "2xl", "tier": 550, "arity": 0 },
+    { "name": "media", "kind": "media", "category": "at_rule", "tier": 600, "arity": 1 },
+    { "name": "container", "kind": "container", "category": "at_rule", "tier": 620, "arity": 2 },
+    { "name": "data", "kind": "data", "category": "attr", "tier": 350, "arity": 2 },
+    { "name": "aria", "kind": "aria", "category": "attr", "tier": 350, "arity": 2 },
+    { "name": "aria_expanded", "kind": "aria", "category": "attr_preset", "tier": 350, "arity": 0, "preset": ["expanded", "true"] },
+    { "name": "aria_selected", "kind": "aria", "category": "attr_preset", "tier": 350, "arity": 0, "preset": ["selected", "true"] },
+    { "name": "aria_disabled", "kind": "aria", "category": "attr_preset", "tier": 350, "arity": 0, "preset": ["disabled", "true"] }
+  ]
+}

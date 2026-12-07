@@ -1,0 +1,7 @@
+{
+  "package": "tailwindcss",
+  "version": "4.3.5",
+  "source": "npm:tailwindcss@4.3.5/theme.css",
+  "license": "MIT",
+  "sha256": "443d7af364200f8ec8352dc78e39485a118a1840d498c97967bf0ae402b39167"
+}

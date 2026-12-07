@@ -16,6 +16,18 @@ export function __c(slots) {
   return { s: slots };
 }
 
+// Convert uncompiled Gleam fold slot entries List(#(String, Bool, String)) into a Style.
+export function __from_fold_slots(entries) {
+  const s = Object.create(null);
+  let cur = entries;
+  while (cur && cur.head !== undefined) {
+    const [key, active, cls] = cur.head;
+    s[key] = active ? cls : null;
+    cur = cur.tail;
+  }
+  return { s };
+}
+
 // Construct a Style combining static base slots with dynamic entries:
 // entries: Array<[slotKey, cls, varName, formattedValue] | Array<[slotKey, cls, varName, formattedValue]>>
 export function __d(baseSlots, dynamicEntries) {
@@ -169,16 +181,26 @@ export function __fmt_px(n) {
   return n === 0 ? "0" : `${n}px`;
 }
 
+export function __fmt_float(n) {
+  const v = n === 0 ? 0 : n;
+  return String(v).replace("e+", "e");
+}
+
 export function __fmt_rem(n) {
-  return n === 0 ? "0" : `${n}rem`;
+  return n === 0 ? "0" : `${__fmt_float(n)}rem`;
 }
 
 export function __fmt_pct(n) {
-  return `${n}%`;
+  return `${__fmt_float(n)}%`;
 }
 
 export function __fmt_frac(num, den) {
-  return den <= 0 ? "0%" : `${(num * 100) / den}%`;
+  if (den <= 0) return "0%";
+  return `${__fmt_float((num * 100) / den)}%`;
+}
+
+export function __fmt_oklch(l, ch, h) {
+  return `oklch(${__fmt_float(l)} ${__fmt_float(ch)} ${__fmt_float(h)})`;
 }
 
 export function __fmt_raw(s) {
@@ -195,6 +217,12 @@ export function __fmt_ms(n) {
 
 export function __fmt_color(color) {
   return color && typeof color.css === "string" ? color.css : String(color);
+}
+
+export function __fmt_color_alpha(color, pct) {
+  const css = __fmt_color(color);
+  const clamped = pct < 0 ? 0 : pct > 100 ? 100 : pct;
+  return `color-mix(in oklab, ${css} ${clamped}%, transparent)`;
 }
 
 export function __fmt_opacity(n) {

@@ -6,6 +6,7 @@
 import gleam/option.{type Option, None, Some}
 import lui/part.{type PartBuilder}
 import lui/view.{type Node}
+import lusx/internal/uncompiled
 import lusx/s.{type Decl as SDecl}
 import lusx/var.{type ColorVar as VarColor, type LenVar as VarLen}
 
@@ -42,7 +43,7 @@ pub const empty: Style = Empty
 /// Construct a reusable `Style` from atomic declarations.
 /// Folded at compile time by the `lusx` Rolldown plugin.
 pub fn style(decls: List(Decl)) -> Style {
-  compile_decls_ffi(decls)
+  from_fold_slots_ffi(uncompiled.fold_to_slot_entries(decls))
 }
 
 /// Merge multiple styles left-to-right (last-wins per `(condition, slot)`).
@@ -127,8 +128,8 @@ pub fn slot_var(styles: List(Style), slot_key: String) -> String {
 // FFI Bindings
 // ---------------------------------------------------------------------------
 
-@external(javascript, "./lusx_uncompiled_ffi.mjs", "compile_decls")
-fn compile_decls_ffi(decls: List(Decl)) -> Style
+@external(javascript, "./lusx_runtime_ffi.mjs", "__from_fold_slots")
+fn from_fold_slots_ffi(entries: List(#(String, Bool, String))) -> Style
 
 @external(javascript, "./lusx_runtime_ffi.mjs", "merge_styles")
 fn merge_styles_ffi(styles: List(Style)) -> Style
