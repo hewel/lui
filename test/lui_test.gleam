@@ -1,31 +1,56 @@
+@target(javascript)
 import gleam/dynamic/decode
+@target(javascript)
 import gleam/int
+@target(javascript)
 import gleam/json
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import gleam/string
 import gleeunit
+@target(javascript)
 import gleeunit/should
+@target(javascript)
 import lui
+@target(javascript)
 import lui/codec
+@target(javascript)
 import lui/component
+@target(javascript)
 import lui/feature
+@target(javascript)
 import lui/head.{
   BodyClass, BodyData, Dir, HtmlClass, HtmlData, JsonLd, Lang, Link, Meta, Rtl,
   Title, TitleTemplate,
 }
+@target(javascript)
 import lui/html
+@target(javascript)
 import lui/html/browser_host.{type DomNode}
+@target(javascript)
 import lui/html/hydrate
+@target(javascript)
 import lui/html/server
+@target(javascript)
 import lui/internal/ffi
+@target(javascript)
 import lui/renderer
+@target(javascript)
 import lui/route
+@target(javascript)
 import lui/router
+@target(javascript)
 import lui/step
+@target(javascript)
 import lui/testing/play
+@target(javascript)
 import lui/testing/scene
+@target(javascript)
 import lui/testing/story
+@target(javascript)
 import lui/testing/test_host
+@target(javascript)
 import lui/view.{
   Attribute, EmptyPayload, EventOptions, PreventAlways, PreventOnHandled,
 }
@@ -36,6 +61,7 @@ pub fn main() {
 
 // --- Node DOM Shim FFI (test-only) ---
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "install_fresh_document")
 fn dom_install(
   html_attrs: String,
@@ -44,51 +70,67 @@ fn dom_install(
   body_html: String,
 ) -> DomNode
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "get_inner_html")
 fn dom_inner_html(node: DomNode) -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "get_document_title")
 fn dom_title() -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "get_html_attr")
 fn dom_html_attr(name: String) -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "get_body_attr")
 fn dom_body_attr(name: String) -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "get_head_html")
 fn dom_head_html() -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "add_shell_html_class")
 fn dom_add_shell_html_class(cls: String) -> Nil
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "query_in")
 fn dom_query(container: DomNode, selector: String) -> DomNode
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "same_dom_node")
 fn dom_same(a: DomNode, b: DomNode) -> Bool
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "dispatch_click")
 fn dom_click(el: DomNode) -> Bool
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "dispatch_ctrl_click")
 fn dom_ctrl_click(el: DomNode) -> Bool
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "dispatch_input")
 fn dom_input(el: DomNode, value: String) -> Bool
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "get_prop_value")
 fn dom_prop_value(el: DomNode) -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "get_prop_checked")
 fn dom_prop_checked(el: DomNode) -> Bool
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "get_attr")
 fn dom_get_attr(el: DomNode, name: String) -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "throw_error")
 fn throw_error(message: String) -> Nil
 
+@target(javascript)
 fn mount_ssr_doc(ssr: server.SsrResult) -> DomNode {
   let hm = server.render_head_markup(ssr.head)
   dom_install(hm.html_attrs, hm.body_attrs, hm.head_html, ssr.html)
@@ -98,16 +140,19 @@ fn mount_ssr_doc(ssr: server.SsrResult) -> DomNode {
 // 1. Normal Components: SSR + Hydration, State Codec, Special-Char Paths, Props
 // =============================================================================
 
+@target(javascript)
 type CounterMsg {
   Inc
   SetText(String)
   ToggleCheck
 }
 
+@target(javascript)
 type CounterModel {
   CounterModel(count: Int, note: String, done: Bool)
 }
 
+@target(javascript)
 pub fn normal_component_ssr_and_hydrate_test() {
   let counter_codec =
     codec.json(
@@ -206,6 +251,7 @@ pub fn normal_component_ssr_and_hydrate_test() {
   lui.dispose(root)
 }
 
+@target(javascript)
 pub fn restore_false_skips_state_serialization_test() {
   let comp =
     component.logic(
@@ -228,19 +274,23 @@ pub fn restore_false_skips_state_serialization_test() {
 // 2. Headless `parts`: SSR + Hydration, BoundEvent Layering, PreventDefault
 // =============================================================================
 
+@target(javascript)
 type ToggleParts {
   ToggleParts(is_open: Bool, trigger: lui.Part, panel: lui.Part)
 }
 
+@target(javascript)
 type ToggleMsg {
   Toggle
 }
 
+@target(javascript)
 type HostMsg {
   ParentClicked
   Toggled(Bool)
 }
 
+@target(javascript)
 pub fn headless_parts_ssr_and_hydrate_test() {
   let disclosure =
     component.logic(
@@ -361,15 +411,18 @@ pub fn headless_parts_ssr_and_hydrate_test() {
 // 3. `shares` / `reads` / `step.send` & `feature` (Registry + FeatureChild SSR)
 // =============================================================================
 
+@target(javascript)
 type ThemeMsg {
   SetTheme(String)
 }
 
+@target(javascript)
 type ReaderMsg {
   RequestDark
   ThemeObserved(String)
 }
 
+@target(javascript)
 pub fn shares_reads_and_features_ssr_and_hydrate_test() {
   let theme_key: step.SharedKey(String, ThemeMsg) =
     step.shared_key("test:theme")
@@ -471,6 +524,7 @@ pub fn shares_reads_and_features_ssr_and_hydrate_test() {
 // 4. `slots`: Named Slots, Forwarded Slots, Slot inside Headless, Slot Paths
 // =============================================================================
 
+@target(javascript)
 pub fn slots_forwarded_and_headless_ssr_hydrate_test() {
   let inner_box =
     component.new(
@@ -571,6 +625,7 @@ pub fn slots_forwarded_and_headless_ssr_hydrate_test() {
 // 5. `lazy`: `view.lazy` Memoization & `LazyComponent` Deferred SSR -> Hydration
 // =============================================================================
 
+@target(javascript)
 pub fn lazy_deferred_ssr_and_hydration_settlement_test() {
   let resolve_ref: ffi.Ref(
     Option(fn(component.Component(String, Int, Nil, Nil)) -> Nil),
@@ -664,11 +719,13 @@ pub fn lazy_deferred_ssr_and_hydration_settlement_test() {
 // 6. `keep_alive`: SSR + Hydration + Parking/Restoring + `KeepWhen` Eviction
 // =============================================================================
 
+@target(javascript)
 type TabMsg {
   SwitchTab(String)
   DropTabA
 }
 
+@target(javascript)
 pub fn keep_alive_ssr_hydrate_park_restore_and_evict_test() {
   let tab_panel =
     component.new(
@@ -771,10 +828,12 @@ pub fn keep_alive_ssr_hydrate_park_restore_and_evict_test() {
 // 7. `head`: TitleTemplate, Meta, Link Attr Cleanup, Html/Body Classes & Data
 // =============================================================================
 
+@target(javascript)
 type HeadMsg {
   SwitchPage
 }
 
+@target(javascript)
 pub fn head_ssr_hydrate_and_cleanup_test() {
   let child_page =
     component.logic(
@@ -871,6 +930,7 @@ pub fn head_ssr_hydrate_and_cleanup_test() {
 // 8. Error Boundaries: SSR Rollback + In-Place Hydration Adoption + Missing Read
 // =============================================================================
 
+@target(javascript)
 pub fn error_boundary_ssr_rollback_and_hydrate_adoption_test() {
   let missing_key: step.SharedKey(String, Nil) = step.shared_key("missing:key")
   let missing_read = step.to_read_key(missing_key)
@@ -1003,6 +1063,7 @@ pub fn error_boundary_ssr_rollback_and_hydrate_adoption_test() {
   renderer.dispose(root)
 }
 
+@target(javascript)
 pub fn failed_root_fallback_child_preserves_head_test() {
   let fb_page =
     component.logic(
@@ -1039,16 +1100,19 @@ pub fn failed_root_fallback_child_preserves_head_test() {
 // 9. Testing Pyramid (`Play`, `Scene`, `Story`) & `Router` + `RouteStack`
 // =============================================================================
 
+@target(javascript)
 type AppRoute {
   Home
   Item(Int)
 }
 
+@target(javascript)
 type RouterMsg {
   LocChanged(router.Location(AppRoute))
   ExtraClick
 }
 
+@target(javascript)
 pub fn router_stack_eviction_and_ctrl_click_test() {
   let routes =
     route.one_of([
@@ -1172,6 +1236,7 @@ pub fn router_stack_eviction_and_ctrl_click_test() {
   router.dispose(r)
 }
 
+@target(javascript)
 pub fn testing_pyramid_play_scene_story_consistency_test() {
   let comp =
     component.simple(
@@ -1241,6 +1306,7 @@ pub fn testing_pyramid_play_scene_story_consistency_test() {
 // 10. FeatureRegistry Provider, Headless Slot, LazyLoaded/Failed & Head Reducer
 // =============================================================================
 
+@target(javascript)
 pub fn feature_registry_headless_slot_and_lazy_states_ssr_hydrate_test() {
   let banner_key: feature.FeatureKey(String, Nil) = feature.define("Banner")
   let ok_lazy_key: feature.FeatureKey(String, Nil) = feature.define("OkLazy")

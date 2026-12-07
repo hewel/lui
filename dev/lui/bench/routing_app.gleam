@@ -1,29 +1,46 @@
+@target(javascript)
 import gleam/int
+@target(javascript)
 import gleam/list
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import gleam/string
+@target(javascript)
 import lui/component.{type Component, type LazyComponent}
+@target(javascript)
 import lui/head
+@target(javascript)
 import lui/html
+@target(javascript)
 import lui/html/browser_host
+@target(javascript)
 import lui/query.{
   type QueryClient, type QueryDef, Failure, Initial, Loading, Success,
 }
+@target(javascript)
 import lui/route.{type Route}
+@target(javascript)
 import lui/router.{
   type Location, type NavigationError, type PatchOutcome, type Router, PushEntry,
 }
+@target(javascript)
 import lui/step
+@target(javascript)
 import lui/view.{type Node}
 
+@target(javascript)
 type TimerHandle
 
+@target(javascript)
 @external(javascript, "./bench_ffi.mjs", "schedule_microtask")
 fn schedule_microtask(task: fn() -> Nil) -> Nil
 
+@target(javascript)
 @external(javascript, "./bench_ffi.mjs", "set_timeout")
 fn set_timeout(delay_ms: Int, callback: fn() -> Nil) -> TimerHandle
 
+@target(javascript)
 @external(javascript, "./bench_ffi.mjs", "clear_timeout")
 fn clear_timeout(timer: TimerHandle) -> Nil
 
@@ -31,6 +48,7 @@ fn clear_timeout(timer: TimerHandle) -> Nil
 // Typed Routes (ported faithfully from @effect/ui examples/routing/src/routes.ts)
 // =============================================================================
 
+@target(javascript)
 pub type AppRoute {
   Home
   Nested
@@ -41,6 +59,7 @@ pub type AppRoute {
   NotFound(path: String)
 }
 
+@target(javascript)
 pub fn app_route() -> Route(AppRoute) {
   route.one_of([
     route.root() |> route.map_exact(Home),
@@ -103,11 +122,13 @@ pub fn app_route() -> Route(AppRoute) {
 // Domain Models (FileTree, Person, SearchHistory, SearchPeople Query)
 // =============================================================================
 
+@target(javascript)
 pub type FileTreeEntry {
   File(name: String, size_in_bytes: Int)
   Directory(name: String, entries: List(FileTreeEntry))
 }
 
+@target(javascript)
 fn file_tree() -> List(FileTreeEntry) {
   [
     Directory(name: "documents", entries: [
@@ -127,6 +148,7 @@ fn file_tree() -> List(FileTreeEntry) {
   ]
 }
 
+@target(javascript)
 fn entry_name(entry: FileTreeEntry) -> String {
   case entry {
     File(name: name, ..) -> name
@@ -134,6 +156,7 @@ fn entry_name(entry: FileTreeEntry) -> String {
   }
 }
 
+@target(javascript)
 fn find_entry(
   path: List(String),
   entries: List(FileTreeEntry),
@@ -156,11 +179,13 @@ fn find_entry(
   }
 }
 
+@target(javascript)
 fn format_tenths(numerator: Int, divisor: Int) -> String {
   let tenths = { numerator * 10 + divisor / 2 } / divisor
   int.to_string(tenths / 10) <> "." <> int.to_string(tenths % 10)
 }
 
+@target(javascript)
 fn format_file_size(size_in_bytes: Int) -> String {
   let kb = 1024
   let mb = 1024 * 1024
@@ -171,10 +196,12 @@ fn format_file_size(size_in_bytes: Int) -> String {
   }
 }
 
+@target(javascript)
 pub type PersonRecord {
   PersonRecord(id: Int, name: String, role: String)
 }
 
+@target(javascript)
 fn all_people() -> List(PersonRecord) {
   [
     PersonRecord(id: 1, name: "Alice Johnson", role: "Designer"),
@@ -185,6 +212,7 @@ fn all_people() -> List(PersonRecord) {
   ]
 }
 
+@target(javascript)
 fn search_people(search_text: String) -> List(PersonRecord) {
   let needle = string.lowercase(search_text)
   list.filter(all_people(), fn(person) {
@@ -193,11 +221,13 @@ fn search_people(search_text: String) -> List(PersonRecord) {
   })
 }
 
+@target(javascript)
 fn find_person(id: Int) -> Option(PersonRecord) {
   list.find(all_people(), fn(person) { person.id == id })
   |> option.from_result
 }
 
+@target(javascript)
 fn add_search_to_history(
   history: List(String),
   search_text: String,
@@ -210,6 +240,7 @@ fn add_search_to_history(
   }
 }
 
+@target(javascript)
 fn search_people_query() -> QueryDef(String, List(PersonRecord), String) {
   query.define(
     name: "people/SearchPeople",
@@ -227,6 +258,7 @@ fn search_people_query() -> QueryDef(String, List(PersonRecord), String) {
 // Pages & Components
 // =============================================================================
 
+@target(javascript)
 fn home_page() -> Node(msg) {
   html.div([
     html.h1([html.text("Welcome Home")])
@@ -240,6 +272,7 @@ fn home_page() -> Node(msg) {
   ])
 }
 
+@target(javascript)
 fn nested_page() -> Node(msg) {
   html.div([
     html.h1([html.text("Very Nested Route!")])
@@ -253,6 +286,7 @@ fn nested_page() -> Node(msg) {
   ])
 }
 
+@target(javascript)
 fn not_found_page(
   routes: Route(AppRoute),
   path: String,
@@ -269,6 +303,7 @@ fn not_found_page(
   ])
 }
 
+@target(javascript)
 fn entry_count_label(count: Int) -> String {
   case count {
     1 -> "1 item"
@@ -276,6 +311,7 @@ fn entry_count_label(count: Int) -> String {
   }
 }
 
+@target(javascript)
 fn entry_list(
   routes: Route(AppRoute),
   parent_path: List(String),
@@ -304,6 +340,7 @@ fn entry_list(
   |> html.class("divide-y divide-gray-200 border border-gray-200 rounded-lg")
 }
 
+@target(javascript)
 fn files_index_page(
   routes: Route(AppRoute),
   on_nav: fn(AppRoute) -> msg,
@@ -321,6 +358,7 @@ fn files_index_page(
   ])
 }
 
+@target(javascript)
 fn files_page(
   routes: Route(AppRoute),
   path: List(String),
@@ -388,6 +426,7 @@ fn files_page(
   ])
 }
 
+@target(javascript)
 fn person_detail(label: String, value: String) -> Node(msg) {
   html.div([
     html.h2([html.text(label)])
@@ -396,6 +435,7 @@ fn person_detail(label: String, value: String) -> Node(msg) {
   ])
 }
 
+@target(javascript)
 fn person_page(
   routes: Route(AppRoute),
   person_id: Int,
@@ -439,6 +479,7 @@ fn person_page(
 // PeoplePage (Lazy-Loaded Component with query.with_view + patch_search_command)
 // =============================================================================
 
+@target(javascript)
 pub type PeoplePageProps {
   PeoplePageProps(
     routes: Route(AppRoute),
@@ -450,6 +491,7 @@ pub type PeoplePageProps {
   )
 }
 
+@target(javascript)
 pub type PeoplePageMessage {
   ChangedSearchInput(String)
   SubmittedSearch
@@ -457,10 +499,12 @@ pub type PeoplePageMessage {
   NavigateFromPeople(AppRoute)
 }
 
+@target(javascript)
 pub type PeoplePageEvent {
   SearchInputChanged(String)
 }
 
+@target(javascript)
 fn people_status_text(
   search_text: String,
   found: List(PersonRecord),
@@ -478,6 +522,7 @@ fn people_status_text(
   }
 }
 
+@target(javascript)
 fn render_people_list(
   routes: Route(AppRoute),
   people: List(PersonRecord),
@@ -504,6 +549,7 @@ fn render_people_list(
   |> html.class("space-y-3")
 }
 
+@target(javascript)
 pub fn people_page() -> Component(
   PeoplePageProps,
   Nil,
@@ -627,6 +673,7 @@ pub fn people_page() -> Component(
 // Root App Shell (Nav + Head.Title + Router.subscription + Route Dispatch)
 // =============================================================================
 
+@target(javascript)
 pub type AppProps {
   AppProps(
     routes: Route(AppRoute),
@@ -641,16 +688,19 @@ pub type AppProps {
   )
 }
 
+@target(javascript)
 pub type AppModel {
   AppModel(route: AppRoute, search_input: String, search_history: List(String))
 }
 
+@target(javascript)
 pub type AppMessage {
   Navigate(AppRoute)
   ChangedRoute(Location(AppRoute))
   AppSearchInputChanged(String)
 }
 
+@target(javascript)
 fn route_title(current_route: AppRoute) -> String {
   case current_route {
     Home -> "Routing"
@@ -669,6 +719,7 @@ fn route_title(current_route: AppRoute) -> String {
   }
 }
 
+@target(javascript)
 fn search_text_of(current_route: AppRoute) -> String {
   case current_route {
     People(search_text: search_text) -> search_text
@@ -676,6 +727,7 @@ fn search_text_of(current_route: AppRoute) -> String {
   }
 }
 
+@target(javascript)
 fn nav_link(
   routes: Route(AppRoute),
   label: String,
@@ -696,6 +748,7 @@ fn nav_link(
   |> html.key(label)
 }
 
+@target(javascript)
 pub fn app() -> Component(AppProps, AppModel, AppMessage, Nil) {
   component.logic(
     name: "App",
@@ -822,6 +875,7 @@ pub fn app() -> Component(AppProps, AppModel, AppMessage, Nil) {
   })
 }
 
+@target(javascript)
 pub fn main() -> Nil {
   let routes = app_route()
   let active_router = case router.browser(routes, NotFound("/")) {
@@ -850,3 +904,6 @@ pub fn main() -> Nil {
     Error(reason) -> panic as reason
   }
 }
+
+@internal
+pub type JsOnlyTarget

@@ -1,15 +1,24 @@
+@target(javascript)
 import gleam/list
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import lui/internal/ffi.{type Ref}
 
+@internal
+pub type JsOnly
+
+@target(javascript)
 pub opaque type Slot(t) {
   Slot(run: Ref(Option(Run(t))))
 }
 
+@target(javascript)
 pub opaque type Run(t) {
   Run(id: Int, status: Ref(Status), waiters: Ref(List(Waiter(t))))
 }
 
+@target(javascript)
 type Status {
   Launching
   Running(cancel: fn() -> Nil)
@@ -17,18 +26,22 @@ type Status {
   Cancelled
 }
 
+@target(javascript)
 type Waiter(t) {
   Waiter(id: Int, on_done: fn(t) -> Nil, on_cancel: fn() -> Nil)
 }
 
+@target(javascript)
 pub fn new_slot() -> Slot(t) {
   Slot(ffi.new_ref(None))
 }
 
+@target(javascript)
 pub fn current(slot: Slot(t)) -> Option(Run(t)) {
   ffi.get_ref(slot.run)
 }
 
+@target(javascript)
 /// Installs a run. Callers replacing one should detach it before committing cache state.
 pub fn begin(slot: Slot(t)) -> Run(t) {
   let cancel = detach(slot)
@@ -38,6 +51,7 @@ pub fn begin(slot: Slot(t)) -> Run(t) {
   run
 }
 
+@target(javascript)
 pub fn active(slot: Slot(t), run: Run(t)) -> Bool {
   case current(slot) {
     Some(current_run) -> current_run.id == run.id
@@ -45,6 +59,7 @@ pub fn active(slot: Slot(t), run: Run(t)) -> Bool {
   }
 }
 
+@target(javascript)
 pub fn join(
   slot: Slot(t),
   run: Run(t),
@@ -80,10 +95,12 @@ pub fn join(
   }
 }
 
+@target(javascript)
 pub fn has_waiters(run: Run(t)) -> Bool {
   !list.is_empty(ffi.get_ref(run.waiters))
 }
 
+@target(javascript)
 pub fn launch(
   slot: Slot(t),
   run: Run(t),
@@ -125,6 +142,7 @@ pub fn launch(
   }
 }
 
+@target(javascript)
 pub fn finish(
   slot: Slot(t),
   run: Run(t),
@@ -143,6 +161,7 @@ pub fn finish(
   }
 }
 
+@target(javascript)
 pub fn detach(slot: Slot(t)) -> fn() -> Nil {
   case current(slot) {
     None -> noop
@@ -176,11 +195,13 @@ pub fn detach(slot: Slot(t)) -> fn() -> Nil {
   }
 }
 
+@target(javascript)
 pub fn warm(value: t, on_done: fn(t) -> Nil) -> fn() -> Nil {
   deliver(value, on_done)
   noop
 }
 
+@target(javascript)
 fn take_waiters(slot: Slot(t), run: Run(t), status: Status) -> List(Waiter(t)) {
   let waiters = ffi.get_ref(run.waiters)
   ffi.set_ref(run.status, status)
@@ -189,16 +210,19 @@ fn take_waiters(slot: Slot(t), run: Run(t), status: Status) -> List(Waiter(t)) {
   list.reverse(waiters)
 }
 
+@target(javascript)
 fn deliver(value: t, on_done: fn(t) -> Nil) -> Nil {
   let _ = ffi.try_call1(on_done, value)
   Nil
 }
 
+@target(javascript)
 fn guarded(callback: fn() -> Nil) -> Nil {
   let _ = ffi.try_call(callback)
   Nil
 }
 
+@target(javascript)
 fn noop() -> Nil {
   Nil
 }

@@ -1,37 +1,59 @@
+@target(javascript)
 import gleam/dict
+@target(javascript)
 import gleam/int
+@target(javascript)
 import gleam/list
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import gleam/set
+@target(javascript)
 import gleam/string
+@target(javascript)
 import gleeunit/should
+@target(javascript)
 import lui
+@target(javascript)
 import lui/command
+@target(javascript)
 import lui/component
+@target(javascript)
 import lui/head.{HtmlClass, Lang, Meta, Title, TitleTemplate}
+@target(javascript)
 import lui/html
+@target(javascript)
 import lui/internal/ffi.{type Ref}
+@target(javascript)
 import lui/mount
+@target(javascript)
 import lui/renderer
+@target(javascript)
 import lui/subscription
+@target(javascript)
 import lui/testing/play
+@target(javascript)
 import lui/testing/test_host
+@target(javascript)
 import lui/view.{EmptyPayload}
 
 // =============================================================================
 // Shared Test Helpers
 // =============================================================================
 
+@target(javascript)
 fn inc_ref(r: Ref(Int)) -> Int {
   let next = ffi.get_ref(r) + 1
   ffi.set_ref(r, next)
   next
 }
 
+@target(javascript)
 fn push_log(r: Ref(List(a)), item: a) -> Nil {
   ffi.set_ref(r, list.append(ffi.get_ref(r), [item]))
 }
 
+@target(javascript)
 fn int_range_loop(from: Int, current: Int, acc: List(Int)) -> List(Int) {
   case current < from {
     True -> acc
@@ -39,10 +61,12 @@ fn int_range_loop(from: Int, current: Int, acc: List(Int)) -> List(Int) {
   }
 }
 
+@target(javascript)
 fn int_range(from: Int, to: Int) -> List(Int) {
   int_range_loop(from, to, [])
 }
 
+@target(javascript)
 fn nth_or_panic(items: List(a), idx: Int) -> a {
   case list.drop(items, idx) {
     [x, ..] -> x
@@ -50,6 +74,7 @@ fn nth_or_panic(items: List(a), idx: Int) -> a {
   }
 }
 
+@target(javascript)
 fn swap_at(items: List(a), i: Int, j: Int) -> List(a) {
   let vi = nth_or_panic(items, i)
   let vj = nth_or_panic(items, j)
@@ -62,16 +87,19 @@ fn swap_at(items: List(a), i: Int, j: Int) -> List(a) {
   })
 }
 
+@target(javascript)
 fn li_node_ids(p: play.Play(props, model, msg, event)) -> List(Int) {
   play.query_tag(p, "li")
   |> list.map(test_host.node_id)
 }
 
+@target(javascript)
 fn li_texts(p: play.Play(props, model, msg, event)) -> List(String) {
   play.query_tag(p, "li")
   |> list.map(test_host.text_content)
 }
 
+@target(javascript)
 fn meta_content(
   resolved: head.ResolvedHead,
   meta_name: String,
@@ -89,6 +117,7 @@ fn meta_content(
 // 1. Keyed Reconciliation
 // =============================================================================
 
+@target(javascript)
 type KeyedListMsg {
   SetRows(List(Int))
   SwapRows(Int, Int)
@@ -99,6 +128,7 @@ type KeyedListMsg {
   ClearRows
 }
 
+@target(javascript)
 fn keyed_list_component() {
   lui.component(
     name: "keyed-list",
@@ -131,6 +161,7 @@ fn keyed_list_component() {
   )
 }
 
+@target(javascript)
 pub fn keyed_reconcile_1000_rows_swap_1_and_998_preserves_exact_node_identity_test() {
   let initial_rows = int_range(0, 999)
   let p = play.mount(keyed_list_component(), initial_rows)
@@ -161,6 +192,7 @@ pub fn keyed_reconcile_1000_rows_swap_1_and_998_preserves_exact_node_identity_te
   play.dispose(p)
 }
 
+@target(javascript)
 pub fn keyed_reconcile_reverse_1000_rows_preserves_exact_node_identity_test() {
   let initial_rows = int_range(0, 999)
   let p = play.mount(keyed_list_component(), initial_rows)
@@ -182,6 +214,7 @@ pub fn keyed_reconcile_reverse_1000_rows_preserves_exact_node_identity_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 pub fn keyed_reconcile_remove_middle_preserves_remaining_identities_test() {
   let initial_rows = int_range(0, 24)
   let p = play.mount(keyed_list_component(), initial_rows)
@@ -204,6 +237,7 @@ pub fn keyed_reconcile_remove_middle_preserves_remaining_identities_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 pub fn keyed_reconcile_prepend_and_append_preserves_existing_identities_test() {
   let p = play.mount(keyed_list_component(), [10, 11, 12, 13, 14])
 
@@ -253,6 +287,7 @@ pub fn keyed_reconcile_prepend_and_append_preserves_existing_identities_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 pub fn keyed_reconcile_full_replace_and_clear_test() {
   let p = play.mount(keyed_list_component(), [1, 2, 3, 4, 5])
 
@@ -286,6 +321,7 @@ pub fn keyed_reconcile_full_replace_and_clear_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 pub fn keyed_reconcile_mixed_lis_reorder_insert_and_delete_test() {
   let initial = [1, 2, 3, 4, 5, 6, 7, 8]
   let p = play.mount(keyed_list_component(), initial)
@@ -321,20 +357,24 @@ pub fn keyed_reconcile_mixed_lis_reorder_insert_and_delete_test() {
 // 2. html.lazy & html.lazy2 Memoization
 // =============================================================================
 
+@target(javascript)
 type LazyArg {
   LazyArg(label: String, level: Int)
 }
 
+@target(javascript)
 type LazyModel {
   LazyModel(arg: LazyArg, unrelated: Int, clicked: Int)
 }
 
+@target(javascript)
 type LazyMsg {
   BumpUnrelated
   SetLazyArg(LazyArg)
   LazyBtnClicked
 }
 
+@target(javascript)
 pub fn html_lazy_skips_when_arg_equal_and_reinvokes_when_changed_test() {
   let invocations = ffi.new_ref(0)
 
@@ -411,10 +451,12 @@ pub fn html_lazy_skips_when_arg_equal_and_reinvokes_when_changed_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 type Lazy2Model {
   Lazy2Model(first: String, second: Int, unrelated: Int)
 }
 
+@target(javascript)
 type Lazy2Msg {
   BumpLazy2Unrelated
   SetFirst(String)
@@ -422,6 +464,7 @@ type Lazy2Msg {
   SetBoth(String, Int)
 }
 
+@target(javascript)
 pub fn html_lazy2_skips_when_both_args_equal_and_reinvokes_on_either_change_test() {
   let invocations = ffi.new_ref(0)
 
@@ -495,24 +538,29 @@ pub fn html_lazy2_skips_when_both_args_equal_and_reinvokes_on_either_change_test
 // 3. Child Component Props-Equality Skip & Same-Flush on_emit
 // =============================================================================
 
+@target(javascript)
 type SkipChildProps {
   SkipChildProps(label: String, version: Int)
 }
 
+@target(javascript)
 type SkipChildMsg {
   ChildLocalInc
 }
 
+@target(javascript)
 type SkipParentModel {
   SkipParentModel(label: String, version: Int, parent_tick: Int)
 }
 
+@target(javascript)
 type SkipParentMsg {
   BumpParentTick
   SetChildLabel(String)
   SetChildVersion(Int)
 }
 
+@target(javascript)
 pub fn child_props_equality_skip_default_and_custom_predicate_test() {
   let default_views = ffi.new_ref(0)
   let custom_views = ffi.new_ref(0)
@@ -632,23 +680,28 @@ pub fn child_props_equality_skip_default_and_custom_predicate_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 type EmitChildMsg {
   FireEmit
 }
 
+@target(javascript)
 type EmitChildEvent {
   EmittedValue(Int)
 }
 
+@target(javascript)
 type EmitParentModel {
   EmitParentModel(ack: Int, tag: String, log: List(String))
 }
 
+@target(javascript)
 type EmitParentMsg {
   OnChildEmitted(String, Int)
   SetParentTag(String)
 }
 
+@target(javascript)
 pub fn child_on_emit_bubbles_to_parent_in_same_flush_and_avoids_stale_closures_test() {
   let child_views = ffi.new_ref(0)
   let scheduled_flushes = ffi.new_ref([])
@@ -778,19 +831,23 @@ pub fn child_on_emit_bubbles_to_parent_in_same_flush_and_avoids_stale_closures_t
 // 4. Slots: Update Without Re-Rendering Child & Dispatch Events to Parent
 // =============================================================================
 
+@target(javascript)
 type SlotCardMsg {
   CardOwnClick
 }
 
+@target(javascript)
 type SlotParentModel {
   SlotParentModel(header: String, slot_clicks: Int, child_prop: String)
 }
 
+@target(javascript)
 type SlotParentMsg {
   UpdateSlotHeader(String)
   SlotButtonClicked
 }
 
+@target(javascript)
 pub fn slots_update_without_rerendering_child_and_events_dispatch_to_parent_test() {
   let child_views = ffi.new_ref(0)
   let child_updates = ffi.new_ref(0)
@@ -902,14 +959,17 @@ pub fn slots_update_without_rerendering_child_and_events_dispatch_to_parent_test
 // 5. keep_alive: Model Preservation & Off-DOM Detachment
 // =============================================================================
 
+@target(javascript)
 type KeptChildMsg {
   KeptInc
 }
 
+@target(javascript)
 type KeptParentMsg {
   ToggleVisible
 }
 
+@target(javascript)
 pub fn keep_alive_preserves_model_and_detaches_dom_when_hidden_test() {
   let init_count = ffi.new_ref(0)
   let mount_starts = ffi.new_ref(0)
@@ -1020,6 +1080,7 @@ pub fn keep_alive_preserves_model_and_detaches_dom_when_hidden_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 pub fn keep_alive_when_predicate_evicts_or_retains_based_on_model_test() {
   let init_count = ffi.new_ref(0)
 
@@ -1097,21 +1158,25 @@ pub fn keep_alive_when_predicate_evicts_or_retains_based_on_model_test() {
 // 6. Head Folding: Title, TitleTemplate, Nested Override & Unmount Cleanup
 // =============================================================================
 
+@target(javascript)
 type HeadPage {
   RootOnly
   SectionOnly
   SectionWithLeaf
 }
 
+@target(javascript)
 type HeadParentMsg {
   ShowHeadPage(HeadPage)
   SetRootTitle(String)
 }
 
+@target(javascript)
 type HeadParentModel {
   HeadParentModel(root_title: String, page: HeadPage)
 }
 
+@target(javascript)
 pub fn head_folding_title_template_nested_override_and_unmount_cleanup_test() {
   let leaf =
     component.logic(
@@ -1232,10 +1297,12 @@ pub fn head_folding_title_template_nested_override_and_unmount_cleanup_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 type HeadCleanMsg {
   SetActiveChildren(Bool, Bool)
 }
 
+@target(javascript)
 pub fn head_unmount_clears_to_empty_and_resolves_sibling_conflicts_test() {
   let child_a =
     component.logic(
@@ -1305,21 +1372,25 @@ pub fn head_unmount_clears_to_empty_and_resolves_sibling_conflicts_test() {
 // 7. Error Boundaries (on_failure + fallback)
 // =============================================================================
 
+@target(javascript)
 type CrashUpdateChildMsg {
   CrashNow
   SafeInc
 }
 
+@target(javascript)
 type CrashParentModel {
   CrashParentModel(caught: Option(String), child_key: String, pings: Int)
 }
 
+@target(javascript)
 type CrashParentMsg {
   ChildFailed(String)
   RemountChild(String)
   ParentPing
 }
 
+@target(javascript)
 pub fn error_boundary_catches_child_throw_in_update_test() {
   let reported_errors = ffi.new_ref([])
   let sub_stopped = ffi.new_ref(False)
@@ -1452,15 +1523,18 @@ pub fn error_boundary_catches_child_throw_in_update_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 type ViewCrashParentModel {
   ViewCrashParentModel(should_crash: Bool, caught: Option(String))
 }
 
+@target(javascript)
 type ViewCrashParentMsg {
   TriggerViewCrash
   ViewCrashReported(String)
 }
 
+@target(javascript)
 pub fn error_boundary_catches_child_throw_in_view_initial_and_rerender_test() {
   let reported_phases = ffi.new_ref([])
 
@@ -1561,16 +1635,19 @@ pub fn error_boundary_catches_child_throw_in_view_initial_and_rerender_test() {
 // 8. Command Modes, Subscription Diffing, and Mount Lifecycle
 // =============================================================================
 
+@target(javascript)
 type CmdTestMsg {
   IssueCmd(String)
   CmdDone(String)
   InterruptSearch
 }
 
+@target(javascript)
 type PendingTaskHandle {
   PendingTaskHandle(tag: String, resolve: fn() -> Nil)
 }
 
+@target(javascript)
 pub fn command_concurrent_mode_runs_all_in_parallel_test() {
   let started = ffi.new_ref([])
   let handles = ffi.new_ref([])
@@ -1641,6 +1718,7 @@ pub fn command_concurrent_mode_runs_all_in_parallel_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 pub fn command_queue_mode_executes_strictly_fifo_test() {
   let started = ffi.new_ref([])
   let handles = ffi.new_ref([])
@@ -1720,6 +1798,7 @@ pub fn command_queue_mode_executes_strictly_fifo_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 pub fn command_switch_mode_cancels_previous_and_ignores_stale_resolve_test() {
   let started = ffi.new_ref([])
   let cancelled = ffi.new_ref([])
@@ -1790,15 +1869,18 @@ pub fn command_switch_mode_cancels_previous_and_ignores_stale_resolve_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 type UnmountCmdChildMsg {
   TaskResult(String)
   StreamChunk(String)
 }
 
+@target(javascript)
 type UnmountCmdParentMsg {
   UnmountChild
 }
 
+@target(javascript)
 pub fn command_unmount_cancels_active_task_and_stream_test() {
   let task_cancelled = ffi.new_ref(False)
   let stream_cancelled = ffi.new_ref(False)
@@ -1888,6 +1970,7 @@ pub fn command_unmount_cancels_active_task_and_stream_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 type SubModel {
   SubModel(
     room: String,
@@ -1899,6 +1982,7 @@ type SubModel {
   )
 }
 
+@target(javascript)
 type SubMsg {
   ChangeRoom(String)
   ChangePrefix(String)
@@ -1909,6 +1993,7 @@ type SubMsg {
   GotDirectVal(Int)
 }
 
+@target(javascript)
 pub fn subscription_lifecycle_diffing_teardown_before_start_and_direct_test() {
   let events = ffi.new_ref([])
   let room_emitters = ffi.new_ref(dict.new())
@@ -2065,6 +2150,7 @@ pub fn subscription_lifecycle_diffing_teardown_before_start_and_direct_test() {
   sub_m4.messages |> should.equal(["p1:hi", "p2:yo", "p2:fresh"])
 }
 
+@target(javascript)
 type MountSimpleModel {
   MountSimpleModel(
     args_key: String,
@@ -2075,6 +2161,7 @@ type MountSimpleModel {
   )
 }
 
+@target(javascript)
 type MountSimpleMsg {
   SetMountArgs(String)
   SetMountAttached(Bool)
@@ -2083,6 +2170,7 @@ type MountSimpleMsg {
   FromMount(String)
 }
 
+@target(javascript)
 pub fn mount_simple_lifecycle_args_diff_map_and_cleanup_test() {
   let log = ffi.new_ref([])
   let seen_node_id = ffi.new_ref(-1)
@@ -2182,16 +2270,19 @@ pub fn mount_simple_lifecycle_args_diff_map_and_cleanup_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 type LiveMountModel {
   LiveMountModel(args_key: String, show: Bool, tick: Int)
 }
 
+@target(javascript)
 type LiveMountMsg {
   SetLiveArgs(String)
   HideLiveEl
   BumpLiveTick
 }
 
+@target(javascript)
 pub fn mount_live_updates_in_place_and_cleans_up_on_unmount_test() {
   let log = ffi.new_ref([])
 
@@ -2245,10 +2336,12 @@ pub fn mount_live_updates_in_place_and_cleans_up_on_unmount_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 type BeforeCommitMsg {
   MeasuredSync
 }
 
+@target(javascript)
 pub fn mount_before_commit_runs_pre_commit_and_folds_state_into_same_frame_test() {
   let commits_seen_inside = ffi.new_ref(-1)
   let tree_ref = ffi.new_ref(None)
@@ -2299,3 +2392,6 @@ pub fn mount_before_commit_runs_pre_commit_and_folds_state_into_same_frame_test(
 
   play.dispose(p)
 }
+
+@internal
+pub type JsOnlyTarget

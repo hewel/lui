@@ -1,15 +1,24 @@
+@target(javascript)
 import gleam/json.{type Json}
+@target(javascript)
 import gleam/list
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import lui/head.{type ResolvedHead}
+@target(javascript)
 import lui/internal/ffi.{type Erased, type MutSet}
+@target(javascript)
 import lui/internal/policy
+@target(javascript)
 import lui/step.{type ListAction}
+@target(javascript)
 import lui/view.{
   type Attr, type EventOptions, type EventPayload, type Node,
   type PreventDefault, type PropValue,
 }
 
+@target(javascript)
 /// Host DOM/virtual node category (used by hydration cursor and test assertions).
 pub type NodeType {
   ElementNode
@@ -18,6 +27,7 @@ pub type NodeType {
   OtherNode
 }
 
+@target(javascript)
 /// Result returned from a host event dispatch callback back to the host driver
 /// (e.g. `BrowserHost` applies `PreventOnHandled` and `capture_pointer` only when `handled == True`).
 pub type EventDispatchResult {
@@ -28,6 +38,7 @@ pub type EventDispatchResult {
   )
 }
 
+@target(javascript)
 /// Delegated per-element event record attached via `Host.set_event_record`
 /// (enables O(1) Symbol-expando capture delegation on `BrowserHost` with zero listener churn).
 pub type HostEventRecord {
@@ -38,6 +49,7 @@ pub type HostEventRecord {
   )
 }
 
+@target(javascript)
 /// Host-agnostic renderer interface implemented by `BrowserHost`, `TestHost`,
 /// and custom render hosts.
 pub type Host(host_node) {
@@ -94,6 +106,7 @@ pub type Host(host_node) {
   )
 }
 
+@target(javascript)
 /// Host-parameterized hydration capabilities paired with a `Host(h)` (used by
 /// `hydrate.hydrate_on_host` and `lui/testing/play.hydrate`).
 pub type HydrationHost(h) {
@@ -107,6 +120,7 @@ pub type HydrationHost(h) {
   )
 }
 
+@target(javascript)
 /// Configuration options passed to `browser_host.mount_with` and `hydrate` entrypoints.
 pub opaque type MountOptions {
   MountOptions(
@@ -122,6 +136,7 @@ pub opaque type MountOptions {
   )
 }
 
+@target(javascript)
 /// Handle to a live mounted application root.
 pub opaque type MountedRoot(msg) {
   MountedRoot(
@@ -135,6 +150,7 @@ pub opaque type MountedRoot(msg) {
   )
 }
 
+@target(javascript)
 /// Serializable structural snapshot of a rendered tree (produced by `runtime.snapshot_tree`).
 pub type SnapshotNode {
   SnapText(content: String)
@@ -158,6 +174,7 @@ pub type SnapshotNode {
   SnapEmpty
 }
 
+@target(javascript)
 /// Full tree snapshot returned by `runtime.snapshot_tree`.
 pub type TreeSnapshot {
   TreeSnapshot(
@@ -171,6 +188,7 @@ pub type TreeSnapshot {
   )
 }
 
+@target(javascript)
 /// Runtime lifecycle event category for diagnostic logs and `Story.from_log`.
 pub type LogKind {
   LogMounted
@@ -188,11 +206,13 @@ pub type LogKind {
   LogFailed
 }
 
+@target(javascript)
 /// Single entry recorded in a runtime instance log.
 pub type LogEntry {
   LogEntry(seq: Int, path: String, kind: LogKind, detail: String)
 }
 
+@target(javascript)
 /// Summary of an in-flight or queued command inspected by `TestHost`.
 pub type PendingCommandInfo {
   PendingCommandInfo(
@@ -203,6 +223,7 @@ pub type PendingCommandInfo {
   )
 }
 
+@target(javascript)
 /// Default `MountOptions` for standard browser or test mounts.
 pub fn default_mount_options() -> MountOptions {
   MountOptions(
@@ -218,11 +239,13 @@ pub fn default_mount_options() -> MountOptions {
   )
 }
 
+@target(javascript)
 /// Set the canonical root component key used for SSR/hydration path stability.
 pub fn with_root_key(opts: MountOptions, root_key: String) -> MountOptions {
   MountOptions(..opts, root_key: root_key)
 }
 
+@target(javascript)
 /// Attach a runtime error callback receiving `(path, phase, message)`.
 pub fn with_on_error(
   opts: MountOptions,
@@ -231,6 +254,7 @@ pub fn with_on_error(
   MountOptions(..opts, on_error: Some(on_error))
 }
 
+@target(javascript)
 /// Attach a callback invoked when components emit pagination `ListAction`s.
 pub fn with_on_list_action(
   opts: MountOptions,
@@ -239,6 +263,7 @@ pub fn with_on_list_action(
   MountOptions(..opts, on_list_action: Some(on_list_action))
 }
 
+@target(javascript)
 /// Attach a callback invoked whenever the resolved document `ResolvedHead` changes.
 pub fn with_on_head_change(
   opts: MountOptions,
@@ -247,6 +272,7 @@ pub fn with_on_head_change(
   MountOptions(..opts, on_head_change: Some(on_head_change))
 }
 
+@target(javascript)
 /// Compose an invalidation callback onto `opts`, invoking `on_invalidate` before
 /// any previously registered callback.
 pub fn add_on_invalidate(
@@ -263,6 +289,7 @@ pub fn add_on_invalidate(
   MountOptions(..opts, on_invalidate: Some(next))
 }
 
+@target(javascript)
 /// Package-internal feature map setter (replaces any prior entry for `feature_id`).
 @internal
 pub fn put_feature(
@@ -284,11 +311,13 @@ pub fn put_feature(
   MountOptions(..opts, features: next_features)
 }
 
+@target(javascript)
 @internal
 pub fn with_server_mode(opts: MountOptions, is_server: Bool) -> MountOptions {
   MountOptions(..opts, is_server: is_server)
 }
 
+@target(javascript)
 @internal
 pub fn with_deferred_paths(
   opts: MountOptions,
@@ -297,6 +326,7 @@ pub fn with_deferred_paths(
   MountOptions(..opts, deferred_paths: deferred_paths)
 }
 
+@target(javascript)
 @internal
 pub fn with_root_fallback(
   opts: MountOptions,
@@ -305,16 +335,19 @@ pub fn with_root_fallback(
   MountOptions(..opts, root_fallback: fallback)
 }
 
+@target(javascript)
 @internal
 pub fn mount_root_key(opts: MountOptions) -> String {
   opts.root_key
 }
 
+@target(javascript)
 @internal
 pub fn mount_features(opts: MountOptions) -> List(#(String, Erased)) {
   opts.features
 }
 
+@target(javascript)
 @internal
 pub fn mount_on_invalidate(
   opts: MountOptions,
@@ -322,6 +355,7 @@ pub fn mount_on_invalidate(
   opts.on_invalidate
 }
 
+@target(javascript)
 @internal
 pub fn mount_on_list_action(
   opts: MountOptions,
@@ -329,6 +363,7 @@ pub fn mount_on_list_action(
   opts.on_list_action
 }
 
+@target(javascript)
 @internal
 pub fn mount_on_error(
   opts: MountOptions,
@@ -336,6 +371,7 @@ pub fn mount_on_error(
   opts.on_error
 }
 
+@target(javascript)
 @internal
 pub fn mount_root_fallback(
   opts: MountOptions,
@@ -343,16 +379,19 @@ pub fn mount_root_fallback(
   opts.root_fallback
 }
 
+@target(javascript)
 @internal
 pub fn mount_is_server(opts: MountOptions) -> Bool {
   opts.is_server
 }
 
+@target(javascript)
 @internal
 pub fn mount_deferred_paths(opts: MountOptions) -> Option(MutSet(String)) {
   opts.deferred_paths
 }
 
+@target(javascript)
 @internal
 pub fn mount_on_head_change(
   opts: MountOptions,
@@ -360,6 +399,7 @@ pub fn mount_on_head_change(
   opts.on_head_change
 }
 
+@target(javascript)
 /// Package-internal `MountedRoot` constructor used by `lui/internal/runtime`.
 @internal
 pub fn make_mounted_root(
@@ -382,43 +422,54 @@ pub fn make_mounted_root(
   )
 }
 
+@target(javascript)
 /// Package-internal handle to the underlying runtime tree.
 @internal
 pub fn mounted_root_tree(root: MountedRoot(msg)) -> Erased {
   root.internal_tree
 }
 
+@target(javascript)
 /// Dispatch a message to the mounted root component.
 pub fn send(root: MountedRoot(msg), msg: msg) -> Nil {
   root.send(msg)
 }
 
+@target(javascript)
 /// Flush all pending dirty renders synchronously.
 pub fn flush_sync(root: MountedRoot(msg)) -> Nil {
   root.flush_sync()
 }
 
+@target(javascript)
 /// Unmount the root component tree, cancel commands/subscriptions/mounts, and dispose the host.
 pub fn dispose(root: MountedRoot(msg)) -> Nil {
   root.dispose()
 }
 
+@target(javascript)
 /// Register a callback invoked once SSR hydration adoption completes (or immediately if already adopted).
 pub fn on_adopted(root: MountedRoot(msg), cb: fn() -> Nil) -> Nil {
   root.on_adopted(cb)
 }
 
+@target(javascript)
 /// Return `True` once mount or SSR hydration adoption has settled.
 pub fn is_adopted(root: MountedRoot(msg)) -> Bool {
   root.is_adopted()
 }
 
+@target(javascript)
 /// Return the currently resolved document head.
 pub fn head(root: MountedRoot(msg)) -> ResolvedHead {
   root.get_head()
 }
 
+@target(javascript)
 /// Returns `True` for the 5 controlled HTML properties tracked by `BrowserHost` and `TestHost`.
 pub fn is_controlled_prop(name: String) -> Bool {
   policy.is_controlled_prop(name)
 }
+
+@internal
+pub type JsOnlyTarget

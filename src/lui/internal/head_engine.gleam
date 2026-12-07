@@ -1,8 +1,13 @@
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import lui/head.{type HeadEntry, type HeadNode, type ResolvedHead, HeadNode}
+@target(javascript)
 import lui/internal/ffi.{type Erased, type Ref, type Vec}
+@target(javascript)
 import lui/internal/instance.{type Instance}
 
+@target(javascript)
 /// Zero-class tuple alias so `head_engine.mjs` contributes 0 bytes when unused.
 pub type HeadTreeEnv(
   h,
@@ -26,6 +31,7 @@ pub type HeadTreeEnv(
     fn(Instance(h)) -> Option(fn(Erased, Erased, ResolvedHead) -> ResolvedHead),
   )
 
+@target(javascript)
 pub fn register() -> Nil {
   ffi.register_head_tree_engine(
     ffi.unsafe_coerce(sync_head_impl),
@@ -33,6 +39,7 @@ pub fn register() -> Nil {
   )
 }
 
+@target(javascript)
 fn sync_head_impl(env: HeadTreeEnv(h)) -> Nil {
   case ffi.get_ref(env.1) <= 0 {
     True ->
@@ -51,6 +58,7 @@ fn sync_head_impl(env: HeadTreeEnv(h)) -> Nil {
   }
 }
 
+@target(javascript)
 fn apply_head(env: HeadTreeEnv(h), resolved: ResolvedHead, sig: String) -> Nil {
   ffi.set_ref(env.2, resolved)
   ffi.set_ref(env.3, sig)
@@ -61,6 +69,7 @@ fn apply_head(env: HeadTreeEnv(h), resolved: ResolvedHead, sig: String) -> Nil {
   }
 }
 
+@target(javascript)
 fn compute_current_head_impl(
   env: HeadTreeEnv(h),
   fallback: ResolvedHead,
@@ -79,6 +88,7 @@ fn compute_current_head_impl(
   }
 }
 
+@target(javascript)
 fn build_head_node(env: HeadTreeEnv(h), inst: Instance(h)) -> Option(HeadNode) {
   let subtree_count = instance.head_subtree_count(inst)
   case
@@ -140,6 +150,7 @@ fn build_head_node(env: HeadTreeEnv(h), inst: Instance(h)) -> Option(HeadNode) {
   }
 }
 
+@target(javascript)
 fn collect_head_children(
   env: HeadTreeEnv(h),
   vec: Vec(Instance(h)),
@@ -163,3 +174,6 @@ fn collect_head_children(
     }
   }
 }
+
+@internal
+pub type JsOnlyTarget

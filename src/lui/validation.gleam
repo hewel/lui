@@ -480,6 +480,7 @@ pub fn parse_int(message: e) -> Validator(String, Int, e) {
   }
 }
 
+@target(javascript)
 /// Parse a string as a finite floating-point number (accepting integer literals as well).
 pub fn parse_float(message: e) -> Validator(String, Float, e) {
   fn(input) {
@@ -499,6 +500,26 @@ pub fn parse_float(message: e) -> Validator(String, Float, e) {
               False -> Error([message])
             }
           }
+          Error(Nil) -> Error([message])
+        }
+    }
+  }
+}
+
+@target(erlang)
+/// Parse a string as a finite floating-point number (accepting integer literals as well).
+pub fn parse_float(message: e) -> Validator(String, Float, e) {
+  fn(input) {
+    let trimmed = string.trim(input)
+    case float.parse(trimmed) {
+      Ok(value) -> Ok(value)
+      Error(Nil) ->
+        case int.parse(trimmed) {
+          Ok(value) ->
+            case ffi.try_call1(int.to_float, value) {
+              Ok(converted) -> Ok(converted)
+              Error(_) -> Error([message])
+            }
           Error(Nil) -> Error([message])
         }
     }

@@ -2,8 +2,10 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import lui/command.{type Command}
+@target(javascript)
 import lui/internal/cmd_engine
 import lui/internal/ffi.{type Erased}
+@target(javascript)
 import lui/internal/share_engine
 
 /// Typed read-only shared-state token linking an ancestor owner (`shares` /
@@ -29,6 +31,13 @@ pub opaque type SharedKey(value, owner_msg) {
 /// Create a fresh read-only `ReadKey` with a human-readable `name`.
 pub fn read_key(name: String) -> ReadKey(value) {
   ReadKey(id: "k#" <> int.to_string(ffi.next_uid()) <> "/" <> name, name: name)
+}
+
+@target(erlang)
+/// Internal reserved framework singleton `ReadKey` (disjoint from `k#<uid>/...`).
+@internal
+pub fn reserved_read_key(reserved_id: String, name: String) -> ReadKey(value) {
+  ReadKey(id: "r#" <> reserved_id, name: name)
 }
 
 /// Create a fresh bidirectional `SharedKey` with a human-readable `name`.
@@ -144,6 +153,7 @@ pub fn evolve_step(
   Step(..step, model: f(step.model))
 }
 
+@target(javascript)
 /// Queue a `Command(msg)` onto the transition (skips `command.None`).
 pub fn run(
   step: Step(model, msg, event),
@@ -161,6 +171,22 @@ pub fn run(
   }
 }
 
+@target(erlang)
+pub fn run(
+  step: Step(model, msg, event),
+  cmd: Command(msg),
+) -> Step(model, msg, event) {
+  case cmd {
+    command.None -> step
+    _ ->
+      case step.commands {
+        [] -> Step(..step, commands: [cmd])
+        existing -> Step(..step, commands: list.append(existing, [cmd]))
+      }
+  }
+}
+
+@target(javascript)
 /// Queue multiple commands onto the transition in FIFO order.
 pub fn run_all(
   step: Step(model, msg, event),
@@ -182,6 +208,28 @@ pub fn run_all(
         existing -> Step(..step, commands: list.append(existing, non_empty))
       }
     }
+  }
+}
+
+@target(erlang)
+pub fn run_all(
+  step: Step(model, msg, event),
+  cmds: List(Command(msg)),
+) -> Step(model, msg, event) {
+  let non_empty =
+    list.filter(cmds, fn(c) {
+      case c {
+        command.None -> False
+        _ -> True
+      }
+    })
+  case non_empty {
+    [] -> step
+    _ ->
+      case step.commands {
+        [] -> Step(..step, commands: non_empty)
+        existing -> Step(..step, commands: list.append(existing, non_empty))
+      }
   }
 }
 
@@ -211,6 +259,7 @@ pub fn emit_all(
   }
 }
 
+@target(javascript)
 /// Send a typed message upward to the nearest enclosing shared-state owner for `key`.
 pub fn send(
   step: Step(model, msg, event),
@@ -218,6 +267,20 @@ pub fn send(
   owner_msg: owner_msg,
 ) -> Step(model, msg, event) {
   share_engine.register()
+  let item =
+    OwnerSend(key_id: key.read.id, message: ffi.unsafe_coerce(owner_msg))
+  case step.owner_sends {
+    [] -> Step(..step, owner_sends: [item])
+    existing -> Step(..step, owner_sends: list.append(existing, [item]))
+  }
+}
+
+@target(erlang)
+pub fn send(
+  step: Step(model, msg, event),
+  key: SharedKey(value, owner_msg),
+  owner_msg: owner_msg,
+) -> Step(model, msg, event) {
   let item =
     OwnerSend(key_id: key.read.id, message: ffi.unsafe_coerce(owner_msg))
   case step.owner_sends {

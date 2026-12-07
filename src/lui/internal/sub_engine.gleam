@@ -1,8 +1,13 @@
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import lui/internal/ffi.{type Erased, type MutMap, type Ref, type Vec}
+@target(javascript)
 import lui/internal/instance.{type Instance}
+@target(javascript)
 import lui/subscription.{type SubFamily, type Subscription}
 
+@target(javascript)
 pub type ActiveSub {
   ActiveSub(
     full_key: String,
@@ -15,6 +20,7 @@ pub type ActiveSub {
   )
 }
 
+@target(javascript)
 pub type SubEnv(h) {
   SubEnv(
     tree_disposed: Ref(Bool),
@@ -25,6 +31,7 @@ pub type SubEnv(h) {
   )
 }
 
+@target(javascript)
 /// Internal unpacked observer descriptor (avoids cycle with `lui/component`).
 pub type ObserverData {
   ObserverData(
@@ -35,6 +42,7 @@ pub type ObserverData {
   )
 }
 
+@target(javascript)
 pub type ActiveObserver {
   ActiveObserver(
     key: String,
@@ -47,6 +55,7 @@ pub type ActiveObserver {
   )
 }
 
+@target(javascript)
 pub type ObserverEnv(h) {
   ObserverEnv(
     tree_disposed: Ref(Bool),
@@ -56,6 +65,7 @@ pub type ObserverEnv(h) {
   )
 }
 
+@target(javascript)
 /// Register the subscription engine (called lazily by `with_subscriptions`).
 pub fn register() -> Nil {
   ffi.register_sub_engine(
@@ -64,6 +74,7 @@ pub fn register() -> Nil {
   )
 }
 
+@target(javascript)
 /// Register the render-observer engine (called lazily by `with_observer`).
 pub fn register_observers() -> Nil {
   ffi.register_observer_engine(
@@ -78,6 +89,7 @@ pub fn register_observers() -> Nil {
 // Subscription Reconciliation Engine
 // =============================================================================
 
+@target(javascript)
 fn reconcile_sub_tree_impl(
   env: SubEnv(h),
   inst: Instance(h),
@@ -108,6 +120,7 @@ fn reconcile_sub_tree_impl(
   start_or_update_subs(env, inst, order, 0, ffi.vec_length(order), desired)
 }
 
+@target(javascript)
 fn collect_desired_subs(
   subs: List(Subscription(Erased)),
   desired: MutMap(String, Subscription(Erased)),
@@ -131,14 +144,17 @@ fn collect_desired_subs(
   }
 }
 
+@target(javascript)
 fn sub_full_key(s: Subscription(Erased)) -> Option(String) {
   subscription.entry_full_key(s)
 }
 
+@target(javascript)
 fn is_direct_sub(s: Subscription(Erased)) -> Bool {
   subscription.is_direct(s)
 }
 
+@target(javascript)
 fn teardown_removed_subs(
   env: SubEnv(h),
   inst: Instance(h),
@@ -171,6 +187,7 @@ fn teardown_removed_subs(
   }
 }
 
+@target(javascript)
 fn start_or_update_subs(
   env: SubEnv(h),
   inst: Instance(h),
@@ -207,6 +224,7 @@ fn start_or_update_subs(
   }
 }
 
+@target(javascript)
 fn start_new_sub(
   env: SubEnv(h),
   inst: Instance(h),
@@ -290,6 +308,7 @@ fn start_new_sub(
   )
 }
 
+@target(javascript)
 fn stop_all_subscriptions_impl(env: SubEnv(h), inst: Instance(h)) -> Nil {
   case instance.has_active_subs(inst) {
     False -> Nil
@@ -301,6 +320,7 @@ fn stop_all_subscriptions_impl(env: SubEnv(h), inst: Instance(h)) -> Nil {
   }
 }
 
+@target(javascript)
 fn stop_subs_loop(
   env: SubEnv(h),
   inst: Instance(h),
@@ -324,6 +344,7 @@ fn stop_subs_loop(
 // Render-Observer Lifecycle Engine (Post-Commit, Zero-Message Invalidation)
 // =============================================================================
 
+@target(javascript)
 fn detach_observer_entry(entry: ActiveObserver) -> Nil {
   ffi.set_ref(entry.active, False)
   ffi.set_ref(entry.attaching, False)
@@ -338,6 +359,7 @@ fn detach_observer_entry(entry: ActiveObserver) -> Nil {
   }
 }
 
+@target(javascript)
 fn collect_desired_observers(
   items: List(ObserverData),
   desired: MutMap(String, ObserverData),
@@ -356,6 +378,7 @@ fn collect_desired_observers(
   }
 }
 
+@target(javascript)
 fn make_detached_observer(obs: ObserverData) -> ActiveObserver {
   ActiveObserver(
     key: obs.key,
@@ -368,6 +391,7 @@ fn make_detached_observer(obs: ObserverData) -> ActiveObserver {
   )
 }
 
+@target(javascript)
 fn reconcile_observers_impl(
   env: ObserverEnv(h),
   inst: Instance(h),
@@ -442,6 +466,7 @@ fn reconcile_observers_impl(
   }
 }
 
+@target(javascript)
 fn store_detached_observers(
   inst: Instance(h),
   order: Vec(String),
@@ -467,6 +492,7 @@ fn store_detached_observers(
   }
 }
 
+@target(javascript)
 fn teardown_removed_observers(
   inst: Instance(h),
   existing: Vec(ActiveObserver),
@@ -490,6 +516,7 @@ fn teardown_removed_observers(
   }
 }
 
+@target(javascript)
 fn reconcile_desired_observers(
   env: ObserverEnv(h),
   inst: Instance(h),
@@ -540,6 +567,7 @@ fn reconcile_desired_observers(
   }
 }
 
+@target(javascript)
 fn check_observer_drift(
   env: ObserverEnv(h),
   inst: Instance(h),
@@ -556,6 +584,7 @@ fn check_observer_drift(
   }
 }
 
+@target(javascript)
 fn attach_observer(
   env: ObserverEnv(h),
   inst: Instance(h),
@@ -629,6 +658,7 @@ fn attach_observer(
   }
 }
 
+@target(javascript)
 fn stop_all_observers_impl(inst: Instance(h)) -> Nil {
   instance.set_pending_observers(inst, None)
   case instance.has_active_observers(inst) {
@@ -641,6 +671,7 @@ fn stop_all_observers_impl(inst: Instance(h)) -> Nil {
   }
 }
 
+@target(javascript)
 fn detach_observers_loop(vec: Vec(ActiveObserver), idx: Int, len: Int) -> Nil {
   case idx >= len {
     True -> Nil
@@ -651,6 +682,7 @@ fn detach_observers_loop(vec: Vec(ActiveObserver), idx: Int, len: Int) -> Nil {
   }
 }
 
+@target(javascript)
 fn park_observers_impl(inst: Instance(h)) -> Nil {
   case instance.has_active_observers(inst) {
     True -> {
@@ -673,6 +705,7 @@ fn park_observers_impl(inst: Instance(h)) -> Nil {
   }
 }
 
+@target(javascript)
 fn unpark_observers_impl(
   env: ObserverEnv(h),
   inst: Instance(h),
@@ -709,6 +742,7 @@ fn unpark_observers_impl(
   }
 }
 
+@target(javascript)
 fn check_unpark_drift_loop(
   env: ObserverEnv(h),
   inst: Instance(h),
@@ -760,3 +794,6 @@ fn check_unpark_drift_loop(
     }
   }
 }
+
+@internal
+pub type JsOnlyTarget

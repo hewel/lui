@@ -1,39 +1,75 @@
+@target(javascript)
 import gleam/dynamic/decode
+@target(javascript)
 import gleam/int
+@target(javascript)
 import gleam/json
+@target(javascript)
 import gleam/list
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import gleam/result
+@target(javascript)
 import gleam/string
+@target(javascript)
 import gleeunit/should
+@target(javascript)
 import lui
+@target(javascript)
 import lui/codec
+@target(javascript)
 import lui/command
+@target(javascript)
 import lui/component
+@target(javascript)
 import lui/feature
+@target(javascript)
 import lui/head
+@target(javascript)
 import lui/html
+@target(javascript)
 import lui/html/browser_host.{type DomNode}
+@target(javascript)
 import lui/html/hydrate
+@target(javascript)
 import lui/html/server
+@target(javascript)
 import lui/internal/ffi
+@target(javascript)
 import lui/internal/history_traversal as traversal
+@target(javascript)
 import lui/internal/query_settlement as settlement
+@target(javascript)
 import lui/mount
+@target(javascript)
 import lui/part
+@target(javascript)
 import lui/query
+@target(javascript)
 import lui/renderer
+@target(javascript)
 import lui/route
+@target(javascript)
 import lui/router
+@target(javascript)
 import lui/step
+@target(javascript)
 import lui/subscription
+@target(javascript)
 import lui/testing/play
+@target(javascript)
 import lui/testing/scene
+@target(javascript)
 import lui/testing/story
+@target(javascript)
 import lui/testing/test_host
+@target(javascript)
 import lui/validation
+@target(javascript)
 import lui/view
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "install_fresh_document")
 fn install_document(
   html: String,
@@ -42,65 +78,84 @@ fn install_document(
   content: String,
 ) -> DomNode
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "get_attr")
 fn dom_attr(node: DomNode, name: String) -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "has_attr")
 fn dom_has_attr(node: DomNode, name: String) -> Bool
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "get_prop_checked")
 fn dom_checked(node: DomNode) -> Bool
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "same_dom_node")
 fn same_node(first: DomNode, second: DomNode) -> Bool
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "listener_count")
 fn listener_count(node: DomNode, event: String) -> Int
 
 // The shim exports only a scroll dispatcher for non-bubbling events. Reuse
 // its event and change just its type before it reaches the target.
+@target(javascript)
 @external(javascript, "node:vm", "runInThisContext")
 fn compile_direct_dispatch(
   source: String,
 ) -> fn(DomNode, String, fn(DomNode) -> Nil) -> Nil
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "dispatch_click")
 fn click(node: DomNode) -> Bool
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "dispatch_input")
 fn input(node: DomNode, value: String) -> Bool
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "dispatch_scroll")
 fn scroll(node: DomNode) -> Nil
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "throw_error")
 fn throw_error(message: String) -> a
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "throw_null_proto")
 fn throw_null_proto() -> Nil
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "dispatch_nonfinite_pointer")
 fn dispatch_nonfinite_pointer(node: DomNode) -> Bool
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "install_history")
 fn install_history() -> Nil
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "history_replace_max_safe_stamp")
 fn history_replace_max_safe_stamp(url: String) -> Nil
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "unpaired_surrogate")
 fn unpaired_surrogate() -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "query_in")
 fn query_in(node: DomNode, selector: String) -> DomNode
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "fake_dom_shaped_host_node")
 fn fake_dom_shaped_host_node() -> ffi.HostNode
 
+@target(javascript)
 fn by_id(id: String) -> DomNode {
   browser_host.get_element_by_id(id) |> should.be_some
 }
 
+@target(javascript)
 fn static_view(name: String, render: fn(props) -> view.Node(Nil)) {
   component.new(
     name: name,
@@ -110,21 +165,25 @@ fn static_view(name: String, render: fn(props) -> view.Node(Nil)) {
   )
 }
 
+@target(javascript)
 fn client_options() -> query.ClientOptions {
   query.default_client_options() |> query.with_clock(fn() { 100 })
 }
 
+@target(javascript)
 fn increment(counter: ffi.Ref(Int)) -> Nil {
   ffi.set_ref(counter, ffi.get_ref(counter) + 1)
 }
 
 // 1. Codecs and private wire diagnostics
 
+@target(javascript)
 fn assert_wire(codec: codec.Codec(a), value: a, wire: String) -> Nil {
   codec.to_json_string(codec, value) |> should.equal(Ok(wire))
   codec.from_json_string(codec, wire) |> should.equal(Ok(value))
 }
 
+@target(javascript)
 pub fn scalar_and_list_codecs_preserve_typed_json_values_test() {
   assert_wire(codec.int(), -42, "-42")
   assert_wire(codec.int(), 9_007_199_254_740_991, "9007199254740991")
@@ -150,6 +209,7 @@ pub fn scalar_and_list_codecs_preserve_typed_json_values_test() {
   Nil
 }
 
+@target(javascript)
 pub fn nested_option_codec_distinguishes_absent_from_present_absent_test() {
   let maybe = codec.option(codec.string())
   assert_wire(maybe, None, "[]")
@@ -164,12 +224,15 @@ pub fn nested_option_codec_distinguishes_absent_from_present_absent_test() {
   })
 }
 
+@target(javascript)
 type Profile {
   Profile(id: Int, label: String)
 }
 
+@target(javascript)
 const codec_canary = "PRIVATE_020_CANARY_49D7"
 
+@target(javascript)
 fn profile_decoder() -> decode.Decoder(Profile) {
   use id <- decode.field("id", decode.int)
   use label <- decode.field("label", decode.string)
@@ -179,6 +242,7 @@ fn profile_decoder() -> decode.Decoder(Profile) {
   }
 }
 
+@target(javascript)
 fn profile_codec() -> codec.Codec(Profile) {
   codec.json(
     encode: fn(profile: Profile) {
@@ -191,6 +255,7 @@ fn profile_codec() -> codec.Codec(Profile) {
   )
 }
 
+@target(javascript)
 fn profile_app(state_codec: codec.Codec(Profile)) {
   component.logic(
     name: "Profile",
@@ -206,12 +271,14 @@ fn profile_app(state_codec: codec.Codec(Profile)) {
   })
 }
 
+@target(javascript)
 fn manual_query(name: String) -> query.QueryDef(String, a, String) {
   query.define(name: name, key_fn: fn(key) { key }, fetch: fn(_, _) {
     fn() { Nil }
   })
 }
 
+@target(javascript)
 pub fn one_validated_json_codec_restores_component_and_query_state_test() {
   let wire_codec = profile_codec()
   let saved = Profile(41, "Mara")
@@ -240,6 +307,7 @@ pub fn one_validated_json_codec_restores_component_and_query_state_test() {
   |> should.equal(query.Success(saved, False, 100))
 }
 
+@target(javascript)
 fn assert_diagnostic(
   diag: codec.CodecDiagnostic,
   target: String,
@@ -253,6 +321,7 @@ fn assert_diagnostic(
   string.contains(diag.message, codec_canary) |> should.be_false
 }
 
+@target(javascript)
 fn invalid_profile_wires() -> List(String) {
   [
     "[\"" <> codec_canary <> "\"]",
@@ -260,6 +329,7 @@ fn invalid_profile_wires() -> List(String) {
   ]
 }
 
+@target(javascript)
 pub fn invalid_component_wire_falls_back_to_a_live_initial_model_test() {
   let wire_codec = profile_codec()
   let app = profile_app(wire_codec)
@@ -298,6 +368,7 @@ pub fn invalid_component_wire_falls_back_to_a_live_initial_model_test() {
   })
 }
 
+@target(javascript)
 pub fn invalid_query_rows_do_not_replace_usable_cache_data_test() {
   let diagnostics = ffi.vec_new()
   let client =
@@ -339,6 +410,7 @@ pub fn invalid_query_rows_do_not_replace_usable_cache_data_test() {
   assert_diagnostic(shape, "query[1]", codec.Decode, "decoder failed")
 }
 
+@target(javascript)
 pub fn failed_encoders_diagnose_without_exposing_paths_keys_or_values_test() {
   let diagnostics = ffi.vec_new()
   let broken =
@@ -399,12 +471,14 @@ pub fn failed_encoders_diagnose_without_exposing_paths_keys_or_values_test() {
 
 // 2. Bound parts
 
+@target(javascript)
 type PartUpdate {
   FirstClick
   SecondClick
   Typed(String)
 }
 
+@target(javascript)
 pub fn composed_parts_keep_markup_and_dispatch_to_the_headless_owner_test() {
   let controls =
     component.logic(
@@ -521,6 +595,7 @@ pub fn composed_parts_keep_markup_and_dispatch_to_the_headless_owner_test() {
 
 // 3. Query observers, subscriptions, and settlement
 
+@target(javascript)
 fn controlled_query(name: String) {
   let starts = ffi.vec_new()
   let cancellations = ffi.vec_new()
@@ -537,6 +612,7 @@ fn controlled_query(name: String) {
   #(def, starts, cancellations)
 }
 
+@target(javascript)
 pub fn watch_subscription_moves_between_clients_for_the_same_definition_and_args_test() {
   let #(def, starts, _) = controlled_query("watch")
   let old = query.new_client_with_options(client_options())
@@ -576,6 +652,7 @@ pub fn watch_subscription_moves_between_clients_for_the_same_definition_and_args
   ffi.vec_to_list(seen) |> should.equal(["old", "new", "live"])
 }
 
+@target(javascript)
 pub fn query_view_reads_ssr_and_mount_then_repaints_without_query_messages_test() {
   let #(def, starts, cancelled) = controlled_query("view")
   // An ordinary watch would fetch immediately even with a seeded row.
@@ -670,6 +747,7 @@ pub fn query_view_reads_ssr_and_mount_then_repaints_without_query_messages_test(
   ffi.get_ref(cleanups) |> should.equal(1)
 }
 
+@target(javascript)
 pub fn throwing_warm_callback_is_contained_like_a_live_waiter_test() {
   let direct = ffi.vec_new()
   let done =
@@ -717,6 +795,7 @@ pub fn throwing_warm_callback_is_contained_like_a_live_waiter_test() {
   |> should.equal(query.Success("stored", False, 100))
 }
 
+@target(javascript)
 fn start_task(
   task: command.Command(msg),
   receive: fn(Option(msg)) -> Nil,
@@ -725,6 +804,7 @@ fn start_task(
   run(receive, fn(error) { panic as error })
 }
 
+@target(javascript)
 type QueryCancellation {
   InvalidateQuery
   RemoveQuery
@@ -732,6 +812,7 @@ type QueryCancellation {
   DetachWaiters
 }
 
+@target(javascript)
 pub fn query_commands_distinguish_cancellation_from_failure_and_ignore_stale_runs_test() {
   list.each(
     [InvalidateQuery, RemoveQuery, ClearQueries, DetachWaiters],
@@ -793,6 +874,7 @@ pub fn query_commands_distinguish_cancellation_from_failure_and_ignore_stale_run
 
 // 4. Native history traversal without browser globals
 
+@target(javascript)
 type FakeHistory {
   FakeHistory(
     driver: traversal.Driver,
@@ -802,10 +884,12 @@ type FakeHistory {
   )
 }
 
+@target(javascript)
 fn as_history_entry(entry: traversal.ObservedEntry) -> router.HistoryEntry {
   router.HistoryEntry(entry.0, option_map_stamp(entry.1))
 }
 
+@target(javascript)
 fn option_map_stamp(stamp: Option(traversal.Stamp)) -> Option(router.EntryId) {
   case stamp {
     Some(#(lineage, key, index)) -> Some(router.EntryId(lineage, key, index))
@@ -813,10 +897,12 @@ fn option_map_stamp(stamp: Option(traversal.Stamp)) -> Option(router.EntryId) {
   }
 }
 
+@target(javascript)
 fn observe_entry(entry: traversal.ManagedEntry) -> traversal.ObservedEntry {
   #(entry.0, Some(entry.1))
 }
 
+@target(javascript)
 fn fake_history(initial_url: String) -> FakeHistory {
   let entries = ffi.new_ref([#(initial_url, #("test-lineage", "entry-0", 0))])
   let index = ffi.new_ref(0)
@@ -911,6 +997,7 @@ fn fake_history(initial_url: String) -> FakeHistory {
   FakeHistory(driver, port, turn, go_calls)
 }
 
+@target(javascript)
 pub fn accepted_pop_becomes_compensation_target_and_its_echo_is_silent_test() {
   let fake = fake_history("/zero")
   let driver = fake.driver
@@ -941,6 +1028,7 @@ pub fn accepted_pop_becomes_compensation_target_and_its_echo_is_silent_test() {
   unlisten()
 }
 
+@target(javascript)
 pub fn reentrant_go_during_handling_runs_after_commit_test() {
   let fake = fake_history("/zero")
   let driver = fake.driver
@@ -972,6 +1060,7 @@ pub fn reentrant_go_during_handling_runs_after_commit_test() {
   unlisten()
 }
 
+@target(javascript)
 pub fn go_queued_during_compensation_waits_for_the_restored_stamp_test() {
   list.each([True, False], fn(request_during_pop) {
     let fake = fake_history("/zero")
@@ -1012,6 +1101,7 @@ pub fn go_queued_during_compensation_waits_for_the_restored_stamp_test() {
   })
 }
 
+@target(javascript)
 type BrowserMessage {
   PushHref(String)
   ReplaceHref(String)
@@ -1019,6 +1109,7 @@ type BrowserMessage {
   PopRoute(String)
 }
 
+@target(javascript)
 pub fn browser_router_helpers_use_the_provided_history_port_test() {
   let fake = fake_history("/start#first")
   let r = router.make(route.param("page"), fake.port, "missing") |> should.be_ok
@@ -1082,8 +1173,10 @@ pub fn browser_router_helpers_use_the_provided_history_port_test() {
 
 // 5. Shared host policy
 
+@target(javascript)
 const blocked_url = "javascript:blocked()"
 
+@target(javascript)
 pub fn animation_url_attributes_are_filtered_only_in_the_svg_namespace_test() {
   let names = ["to", "from", "by", "values"]
   let app =
@@ -1134,6 +1227,7 @@ pub fn animation_url_attributes_are_filtered_only_in_the_svg_namespace_test() {
   })
 }
 
+@target(javascript)
 pub fn boolean_presence_and_checked_property_agree_across_hosts_test() {
   let app =
     static_view("BooleanPolicy", fn(enabled) {
@@ -1180,6 +1274,7 @@ pub fn boolean_presence_and_checked_property_agree_across_hosts_test() {
   })
 }
 
+@target(javascript)
 pub fn direct_events_stay_on_target_while_unhandled_clicks_bubble_test() {
   let direct = ["focus", "blur", "scroll", "mouseenter", "mouseleave"]
   let app =
@@ -1266,6 +1361,7 @@ pub fn direct_events_stay_on_target_while_unhandled_clicks_bubble_test() {
 
 // 6. Atomic SSR subtree rollback, including a previous value at the same path
 
+@target(javascript)
 pub fn ssr_rollback_restores_overwritten_state_and_all_four_journal_streams_test() {
   let marker =
     component.logic(
@@ -1360,11 +1456,13 @@ pub fn ssr_rollback_restores_overwritten_state_and_all_four_journal_streams_test
 
 // 7. Runtime identity and the read capability
 
+@target(javascript)
 type ThemeMessage {
   SetLight(String)
   SetDark(String)
 }
 
+@target(javascript)
 pub fn shared_keys_with_the_same_name_route_reads_and_sends_by_identity_test() {
   let light = step.shared_key("theme")
   let dark = step.shared_key("theme")
@@ -1423,6 +1521,7 @@ pub fn shared_keys_with_the_same_name_route_reads_and_sends_by_identity_test() {
   play.text(p) |> should.equal("ivorynavy")
 }
 
+@target(javascript)
 pub fn independently_defined_badges_do_not_overwrite_each_other_in_one_registry_test() {
   let first = feature.define("Badge")
   let second = feature.define("Badge")
@@ -1463,6 +1562,7 @@ pub fn independently_defined_badges_do_not_overwrite_each_other_in_one_registry_
   play.text(p) |> should.equal("gold:onesilver:two")
 }
 
+@target(javascript)
 pub fn read_only_shares_refresh_views_parts_and_context_aware_updates_test() {
   let raw: step.ReadKey(Int) = step.read_key("temperature")
   let formatted: step.ReadKey(String) = step.read_key("temperature")
@@ -1528,10 +1628,12 @@ pub fn read_only_shares_refresh_views_parts_and_context_aware_updates_test() {
 
 // 8. Typed keep-alive, Logic reuse, child options, routing, and scoped play
 
+@target(javascript)
 type CounterProps {
   CounterProps(id: String, keep: Bool)
 }
 
+@target(javascript)
 pub fn typed_keep_alive_children_preserve_live_state_only_when_their_predicate_accepts_test() {
   let disposed = ffi.vec_new()
   let counter =
@@ -1619,6 +1721,7 @@ pub fn typed_keep_alive_children_preserve_live_state_only_when_their_predicate_a
   play.text(p) |> should.equal("000")
 }
 
+@target(javascript)
 pub fn one_logic_definition_runs_in_view_parts_query_view_and_story_test() {
   let logic =
     component.logic(
@@ -1686,11 +1789,13 @@ pub fn one_logic_definition_runs_in_view_parts_query_view_and_story_test() {
   play.emitted(p) |> should.equal([9])
 }
 
+@target(javascript)
 type ChildEvent {
   Accepted(String)
   Ignored
 }
 
+@target(javascript)
 pub fn child_options_scope_slots_and_choose_which_child_events_reach_the_parent_test() {
   let child =
     component.new(
@@ -1752,6 +1857,7 @@ pub fn child_options_scope_slots_and_choose_which_child_events_reach_the_parent_
   |> should.equal(Ok(["applied", "parent slot", "total", "total"]))
 }
 
+@target(javascript)
 pub fn lazy_child_options_replace_loading_with_fallback_and_notify_once_test() {
   let reject = ffi.new_ref(None)
   let lazy: component.LazyComponent(Nil, Nil, Nil, Nil) =
@@ -1792,6 +1898,7 @@ pub fn lazy_child_options_replace_loading_with_fallback_and_notify_once_test() {
   play.model(p) |> should.equal(Ok(["unavailable"]))
 }
 
+@target(javascript)
 pub fn head_markup_separates_escaped_head_html_and_shell_attributes_test() {
   let app =
     component.logic(
@@ -1820,12 +1927,14 @@ pub fn head_markup_separates_escaped_head_html_and_shell_attributes_test() {
   ))
 }
 
+@target(javascript)
 fn search_routes() -> route.Route(#(String, String)) {
   route.lit("items")
   |> route.slash_param("id")
   |> route.with_query(route.query_string_or("q", ""))
 }
 
+@target(javascript)
 pub fn route_printing_returns_errors_for_unencodable_values_test() {
   let routes = search_routes() |> route.set_base("/app")
   let value = #("a/b", "x+y")
@@ -1839,11 +1948,13 @@ pub fn route_printing_returns_errors_for_unencodable_values_test() {
   |> should.equal(Error(route.NoMatchingEncoder))
 }
 
+@target(javascript)
 type PatchMessage {
   PatchTo(#(String, String))
   PatchResult(Result(router.PatchOutcome, router.NavigationError))
 }
 
+@target(javascript)
 pub fn patch_search_command_reports_navigated_stale_and_blocked_test() {
   let history = router.memory_history("/items/one?q=before#details")
   let r =
@@ -1897,6 +2008,7 @@ pub fn patch_search_command_reports_navigated_stale_and_blocked_test() {
   router.current_url(history) |> should.equal(Ok("/items/one?q=after#details"))
 }
 
+@target(javascript)
 fn scoped_lifecycle(log: ffi.Vec(String)) {
   component.logic(
     name: "ScopedPlay",
@@ -1920,6 +2032,7 @@ fn scoped_lifecycle(log: ffi.Vec(String)) {
   })
 }
 
+@target(javascript)
 pub fn with_mounted_returns_the_callback_value_and_cleans_up_before_return_test() {
   let log = ffi.vec_new()
   let #(value, tree) =
@@ -1934,6 +2047,7 @@ pub fn with_mounted_returns_the_callback_value_and_cleans_up_before_return_test(
   |> should.equal(["mount", "subscribe", "unmount", "unsubscribe"])
 }
 
+@target(javascript)
 pub fn with_mounted_options_keeps_options_and_cleans_up_when_callback_throws_test() {
   let log = ffi.vec_new()
   let captured = ffi.new_ref(None)
@@ -1957,6 +2071,7 @@ pub fn with_mounted_options_keeps_options_and_cleans_up_when_callback_throws_tes
 // 9. Sign-Off P1 Soundness & Isolation Regressions
 // =============================================================================
 
+@target(javascript)
 pub fn query_definitions_with_same_name_do_not_alias_live_values_or_codecs_test() {
   let client = query.new_client_with_options(client_options())
   let int_fetches = ffi.new_ref(0)
@@ -2003,6 +2118,7 @@ pub fn query_definitions_with_same_name_do_not_alias_live_values_or_codecs_test(
   string.contains(snap, "shared") |> should.be_false
 }
 
+@target(javascript)
 pub fn query_dehydrate_excludes_row_redacted_by_later_callback_test() {
   let client = query.new_client_with_options(client_options())
   let alpha_def = manual_query("alpha")
@@ -2050,6 +2166,7 @@ pub fn query_dehydrate_excludes_row_redacted_by_later_callback_test() {
   string.contains(script_snap, "public-beta") |> should.be_true
 }
 
+@target(javascript)
 pub fn child_and_keep_alive_reconciliation_remounts_different_definitions_with_same_name_and_key_test() {
   let int_row =
     component.logic(
@@ -2144,6 +2261,7 @@ pub fn child_and_keep_alive_reconciliation_remounts_different_definitions_with_s
   play.text(p) |> should.equal("str:ok!abc")
 }
 
+@target(javascript)
 pub fn subscriptions_and_mounts_restart_on_incompatible_resource_families_test() {
   let sub_log = ffi.vec_new()
   let trigger_int = ffi.new_ref(fn() { Nil })
@@ -2238,6 +2356,7 @@ pub fn subscriptions_and_mounts_restart_on_incompatible_resource_families_test()
   play.model(p) |> should.equal(Ok(["str:OK", "int:6"]))
 }
 
+@target(javascript)
 pub fn host_downcasts_and_uninitialized_play_model_return_errors_safely_test() {
   let dom_root = install_document("", "", "", "<div id=\"probe\"></div>")
   let #(_host, tree) = test_host.make_test_host()
@@ -2322,6 +2441,7 @@ pub fn host_downcasts_and_uninitialized_play_model_return_errors_safely_test() {
   play.model(p) |> should.equal(Ok(Nil))
 }
 
+@target(javascript)
 pub fn numeric_ingress_validates_safe_ints_finite_floats_dom_payloads_and_history_overflow_test() {
   // validation.parse_int & parse_float reject unsafe integers and non-finite floats.
   let parse_i = validation.parse_int("invalid int")
@@ -2398,6 +2518,7 @@ pub fn numeric_ingress_validates_safe_ints_finite_floats_dom_payloads_and_histor
   should.not_equal(entry_id.lineage, "old-lineage")
 }
 
+@target(javascript)
 pub fn public_result_apis_return_error_instead_of_throwing_on_bad_input_test() {
   let _ = install_document("", "", "", "<div id=\"ok\"></div>")
   let app = static_view("SafeMount", fn(_: Nil) { html.text("hi") })
@@ -2420,6 +2541,7 @@ pub fn public_result_apis_return_error_instead_of_throwing_on_bad_input_test() {
   string.contains(lossy, "#") |> should.be_false
 }
 
+@target(javascript)
 pub fn play_hydrate_records_emitted_events_and_lifecycle_log_test() {
   let app =
     component.logic(
@@ -2450,6 +2572,7 @@ pub fn play_hydrate_records_emitted_events_and_lifecycle_log_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 pub fn query_reclaims_inactive_revision_tombstones_while_preserving_declarative_resubscribe_test() {
   let client = query.new_client_with_options(client_options())
   let def = manual_query("ephemeral")
@@ -2484,6 +2607,7 @@ pub fn query_reclaims_inactive_revision_tombstones_while_preserving_declarative_
   play.text(p) |> should.equal("reborn")
 }
 
+@target(javascript)
 pub fn switching_to_unregistered_mounted_feature_unmounts_old_feature_without_rewiring_callbacks_test() {
   let feat_a: feature.FeatureKey(Nil, Int) = feature.define("Panel")
   let feat_b: feature.FeatureKey(Nil, String) = feature.define("Panel")
@@ -2554,6 +2678,7 @@ pub fn switching_to_unregistered_mounted_feature_unmounts_old_feature_without_re
   play.model(p) |> should.equal(Ok(["int:42"]))
 }
 
+@target(javascript)
 pub fn removing_one_of_two_same_name_mounts_stops_removed_mount_and_blocks_stale_dispatch_test() {
   let log = ffi.vec_new()
   let emit_a = ffi.new_ref(fn(_: Int) { Nil })
@@ -2605,3 +2730,6 @@ pub fn removing_one_of_two_same_name_mounts_stops_removed_mount_and_blocks_stale
   play.flush(p)
   play.model(p) |> should.equal(Ok(["b:still-live", "b:ok", "a:1"]))
 }
+
+@internal
+pub type JsOnlyTarget

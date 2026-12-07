@@ -1,11 +1,17 @@
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import lui/internal/ffi.{type Erased, type MutSet, type Ref, type Vec}
+@target(javascript)
 import lui/internal/instance.{type Instance}
 
+@target(javascript)
 const eq_true = Ok(True)
 
+@target(javascript)
 const eq_false = Ok(False)
 
+@target(javascript)
 /// Internal unpacked share channel descriptor (avoids cycle with `lui/component`).
 pub type ShareSpecData {
   ShareSpecData(
@@ -16,6 +22,7 @@ pub type ShareSpecData {
   )
 }
 
+@target(javascript)
 /// Internal unpacked read descriptor.
 pub type ReadSpecData {
   ReadSpecData(
@@ -25,6 +32,7 @@ pub type ReadSpecData {
   )
 }
 
+@target(javascript)
 pub type SharedChannel(h) {
   SharedChannel(
     spec: ShareSpecData,
@@ -33,14 +41,17 @@ pub type SharedChannel(h) {
   )
 }
 
+@target(javascript)
 pub type ReaderReg(h) {
   ReaderReg(reader: Instance(h), spec: ReadSpecData)
 }
 
+@target(javascript)
 pub type ReadBinding(h) {
   ReadBinding(channel: SharedChannel(h), reg: ReaderReg(h))
 }
 
+@target(javascript)
 pub type ShareEnv(h) {
   ShareEnv(
     mark_dirty: fn(Instance(h)) -> Nil,
@@ -52,6 +63,7 @@ pub type ShareEnv(h) {
   )
 }
 
+@target(javascript)
 /// Register the shared-state engine (called lazily by `with_shares*`, `with_read*`, `step.send`).
 pub fn register() -> Nil {
   ffi.register_share_engine(
@@ -64,6 +76,7 @@ pub fn register() -> Nil {
   )
 }
 
+@target(javascript)
 fn init_shares_impl(
   inst: Instance(h),
   shares: List(Erased),
@@ -92,6 +105,7 @@ fn init_shares_impl(
   }
 }
 
+@target(javascript)
 fn bind_reads_impl(
   inst: Instance(h),
   reads: List(Erased),
@@ -124,12 +138,14 @@ fn bind_reads_impl(
   }
 }
 
+@target(javascript)
 fn unbind_reads_impl(inst: Instance(h)) -> Nil {
   let bindings: Vec(ReadBinding(h)) = instance.read_bindings_vec(inst)
   unbind_reads_loop(bindings, 0, ffi.vec_length(bindings))
   instance.clear_read_bindings(inst)
 }
 
+@target(javascript)
 fn unbind_reads_loop(vec: Vec(ReadBinding(h)), idx: Int, len: Int) -> Nil {
   case idx >= len {
     True -> Nil
@@ -141,6 +157,7 @@ fn unbind_reads_loop(vec: Vec(ReadBinding(h)), idx: Int, len: Int) -> Nil {
   }
 }
 
+@target(javascript)
 fn find_shared_owner(
   cursor: Option(Instance(h)),
   key_id: String,
@@ -162,6 +179,7 @@ fn find_shared_owner(
   }
 }
 
+@target(javascript)
 fn read_bound_channel(
   bindings: Vec(ReadBinding(h)),
   idx: Int,
@@ -180,6 +198,7 @@ fn read_bound_channel(
   }
 }
 
+@target(javascript)
 fn find_shared_owner_value(
   cursor: Option(Instance(h)),
   key_id: String,
@@ -201,6 +220,7 @@ fn find_shared_owner_value(
   }
 }
 
+@target(javascript)
 fn read_shared_for_impl(inst: Instance(h), key_id: String) -> Option(Erased) {
   let bindings: Vec(ReadBinding(h)) = instance.read_bindings_vec(inst)
   let len = ffi.vec_length(bindings)
@@ -214,6 +234,7 @@ fn read_shared_for_impl(inst: Instance(h), key_id: String) -> Option(Erased) {
   }
 }
 
+@target(javascript)
 fn sync_shares_impl(env: ShareEnv(h), inst: Instance(h)) -> Nil {
   let channels: Vec(SharedChannel(h)) = instance.shared_channels_vec(inst)
   let model = instance.model(inst)
@@ -229,6 +250,7 @@ fn sync_shares_impl(env: ShareEnv(h), inst: Instance(h)) -> Nil {
   )
 }
 
+@target(javascript)
 fn sync_shares_loop(
   env: ShareEnv(h),
   inst: Instance(h),
@@ -290,6 +312,7 @@ fn sync_shares_loop(
   }
 }
 
+@target(javascript)
 fn notify_readers_loop(
   env: ShareEnv(h),
   readers: Vec(ReaderReg(h)),
@@ -316,6 +339,7 @@ fn notify_readers_loop(
   }
 }
 
+@target(javascript)
 fn deliver_owner_send_impl(
   env: ShareEnv(h),
   inst: Instance(h),
@@ -357,3 +381,6 @@ fn deliver_owner_send_impl(
       }
   }
 }
+
+@internal
+pub type JsOnlyTarget

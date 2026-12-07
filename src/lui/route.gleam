@@ -1,3 +1,5 @@
+@target(erlang)
+import gleam/bit_array
 import gleam/dict.{type Dict}
 import gleam/int
 import gleam/list
@@ -724,7 +726,7 @@ pub fn base(route: Route(a)) -> String {
 
 /// Normalize a route base string (`""`/`"/"`/`"./"` -> `""`, `"#..."` -> `"#"`, else `"/prefix"`).
 pub fn normalize_base(raw: String) -> String {
-  let trimmed = string.trim(raw)
+  let trimmed = trim_base(raw)
   case trimmed {
     "" | "/" | "./" -> ""
     _ ->
@@ -808,11 +810,11 @@ pub fn print_path(route: Route(a), value: a) -> Result(String, PrintError) {
 /// Decompose a URL string into pathname, search string, hash, decoded segments, and query dict.
 pub fn split_url(raw_url: String) -> UrlParts {
   let stripped = strip_origin(raw_url)
-  let #(before_hash, hash) = case string.split_once(stripped, on: "#") {
+  let #(before_hash, hash) = case split_once_hash(stripped) {
     Ok(#(before, fragment)) -> #(before, "#" <> fragment)
     Error(Nil) -> #(stripped, "")
   }
-  let #(raw_path, raw_search) = case string.split_once(before_hash, on: "?") {
+  let #(raw_path, raw_search) = case split_once_question(before_hash) {
     Ok(#(path, query)) -> #(path, query)
     Error(Nil) -> #(before_hash, "")
   }
@@ -827,7 +829,7 @@ pub fn split_url(raw_url: String) -> UrlParts {
   let trailing_slash = pathname != "/" && string.ends_with(pathname, "/")
   let segments =
     pathname
-    |> string.split(on: "/")
+    |> split_slash
     |> list.filter(fn(segment) { segment != "" })
     |> list.map(decode_path_segment_lossy)
   let query = parse_query_string(raw_search)
@@ -847,19 +849,19 @@ pub fn split_url(raw_url: String) -> UrlParts {
 /// Parse a URL query string (with or without leading `"?"`) into a multi-value `Dict`.
 pub fn parse_query_string(raw: String) -> Dict(String, List(String)) {
   let cleaned = case string.starts_with(raw, "?") {
-    True -> string.drop_start(from: raw, up_to: 1)
+    True -> drop_prefix_str(raw, "?")
     False -> raw
   }
   case cleaned {
     "" -> dict.new()
     _ ->
       cleaned
-      |> string.split(on: "&")
+      |> split_amp
       |> list.fold(dict.new(), fn(query, part) {
         case part {
           "" -> query
           _ -> {
-            let #(raw_key, raw_value) = case string.split_once(part, on: "=") {
+            let #(raw_key, raw_value) = case split_once_equals(part) {
               Ok(#(key, value)) -> #(key, value)
               Error(Nil) -> #(part, "")
             }
@@ -914,11 +916,11 @@ pub fn print_query_string(pairs: List(#(String, String))) -> String {
 
 fn split_url_strict(raw_url: String) -> Result(UrlParts, Nil) {
   let stripped = strip_origin(raw_url)
-  let #(before_hash, hash) = case string.split_once(stripped, on: "#") {
+  let #(before_hash, hash) = case split_once_hash(stripped) {
     Ok(#(before, fragment)) -> #(before, "#" <> fragment)
     Error(Nil) -> #(stripped, "")
   }
-  let #(raw_path, raw_search) = case string.split_once(before_hash, on: "?") {
+  let #(raw_path, raw_search) = case split_once_question(before_hash) {
     Ok(#(path, query)) -> #(path, query)
     Error(Nil) -> #(before_hash, "")
   }
@@ -933,7 +935,7 @@ fn split_url_strict(raw_url: String) -> Result(UrlParts, Nil) {
   let trailing_slash = pathname != "/" && string.ends_with(pathname, "/")
   let raw_segments =
     pathname
-    |> string.split(on: "/")
+    |> split_slash
     |> list.filter(fn(segment) { segment != "" })
   case decode_segments_strict(raw_segments, []) {
     Error(Nil) -> Error(Nil)
@@ -974,11 +976,59 @@ fn decode_path_segment_lossy(segment: String) -> String {
   }
 }
 
+@target(javascript)
 fn decode_query_component(raw: String) -> String {
   let spaced = string.replace(in: raw, each: "+", with: " ")
   case ffi.decode_uri_component(spaced) {
     Ok(decoded) -> decoded
     Error(_) -> spaced
+  }
+}
+
+@target(erlang)
+fn decode_query_component(raw: String) -> String {
+  let spaced = replace_plus_bytes(raw)
+  case ffi.decode_uri_component(spaced) {
+    Ok(decoded) -> decoded
+    Error(_) -> spaced
+  }
+}
+
+@target(erlang)
+fn replace_plus_bytes(raw: String) -> String {
+  let bytes = bit_array.from_string(raw)
+  case has_plus_byte(bytes) {
+    False -> raw
+    True ->
+      case
+        replace_plus_loop(bytes, [])
+        |> list.reverse
+        |> bit_array.concat
+        |> bit_array.to_string
+      {
+        Ok(s) -> s
+        Error(_) -> raw
+      }
+  }
+}
+
+@target(erlang)
+fn has_plus_byte(bytes: BitArray) -> Bool {
+  case bytes {
+    <<>> -> False
+    <<43:8, _rest:bits>> -> True
+    <<_b:8, rest:bits>> -> has_plus_byte(rest)
+    _ -> False
+  }
+}
+
+@target(erlang)
+fn replace_plus_loop(bytes: BitArray, acc: List(BitArray)) -> List(BitArray) {
+  case bytes {
+    <<>> -> acc
+    <<43:8, rest:bits>> -> replace_plus_loop(rest, [<<32:8>>, ..acc])
+    <<b:8, rest:bits>> -> replace_plus_loop(rest, [<<b:8>>, ..acc])
+    _ -> acc
   }
 }
 
@@ -1035,7 +1085,7 @@ fn encode_segments_strict(
 
 fn split_clean_segments(raw: String) -> List(String) {
   raw
-  |> string.split(on: "/")
+  |> split_slash
   |> list.filter(fn(segment) { segment != "" })
 }
 
@@ -1052,6 +1102,71 @@ fn consume_literals(
   }
 }
 
+@target(javascript)
+fn split_once_hash(s: String) -> Result(#(String, String), Nil) {
+  string.split_once(s, on: "#")
+}
+
+@target(erlang)
+fn split_once_hash(s: String) -> Result(#(String, String), Nil) {
+  ffi.split_once_ascii_byte(s, 35)
+}
+
+@target(javascript)
+fn split_once_question(s: String) -> Result(#(String, String), Nil) {
+  string.split_once(s, on: "?")
+}
+
+@target(erlang)
+fn split_once_question(s: String) -> Result(#(String, String), Nil) {
+  ffi.split_once_ascii_byte(s, 63)
+}
+
+@target(javascript)
+fn split_once_equals(s: String) -> Result(#(String, String), Nil) {
+  string.split_once(s, on: "=")
+}
+
+@target(erlang)
+fn split_once_equals(s: String) -> Result(#(String, String), Nil) {
+  ffi.split_once_ascii_byte(s, 61)
+}
+
+@target(javascript)
+fn split_slash(s: String) -> List(String) {
+  string.split(s, on: "/")
+}
+
+@target(erlang)
+fn split_slash(s: String) -> List(String) {
+  ffi.split_ascii_byte(s, 47)
+}
+
+@target(javascript)
+fn split_amp(s: String) -> List(String) {
+  string.split(s, on: "&")
+}
+
+@target(erlang)
+fn split_amp(s: String) -> List(String) {
+  ffi.split_ascii_byte(s, 38)
+}
+
+@target(javascript)
+fn drop_prefix_str(s: String, prefix: String) -> String {
+  // Use code-unit split_once instead of grapheme-based drop_start so combining marks after `?`/`:`/`prefix` survive.
+  case string.split_once(s, on: prefix) {
+    Ok(#("", rest)) -> rest
+    _ -> s
+  }
+}
+
+@target(erlang)
+fn drop_prefix_str(s: String, prefix: String) -> String {
+  ffi.drop_prefix_bytes(s, bit_array.byte_size(bit_array.from_string(prefix)))
+}
+
+@target(javascript)
 fn strip_origin(raw: String) -> String {
   case string.split_once(raw, on: "://") {
     Error(Nil) -> raw
@@ -1067,35 +1182,168 @@ fn strip_origin(raw: String) -> String {
   }
 }
 
-fn drop_authority(after_scheme: String) -> String {
-  let slash_index = find_char_index(after_scheme, "/")
-  let query_index = find_char_index(after_scheme, "?")
-  let hash_index = find_char_index(after_scheme, "#")
-  let best =
-    min_option_int(slash_index, min_option_int(query_index, hash_index))
-  case best {
-    None -> "/"
-    Some(index) -> string.drop_start(from: after_scheme, up_to: index)
+@target(erlang)
+fn strip_origin(raw: String) -> String {
+  let bytes = bit_array.from_string(raw)
+  case find_scheme_sep(bytes, bytes, 0) {
+    Error(Nil) -> raw
+    Ok(#(scheme_bytes, rest_bytes)) ->
+      case has_url_delim_byte(scheme_bytes) {
+        True -> raw
+        False -> erl_drop_authority(rest_bytes)
+      }
   }
 }
 
-fn find_char_index(haystack: String, needle: String) -> Option(Int) {
+@target(erlang)
+fn find_scheme_sep(
+  full: BitArray,
+  cursor: BitArray,
+  idx: Int,
+) -> Result(#(BitArray, BitArray), Nil) {
+  case cursor {
+    <<>> -> Error(Nil)
+    <<58:8, 47:8, 47:8, rest:bits>> ->
+      case bit_array.slice(full, 0, idx) {
+        Ok(scheme) -> Ok(#(scheme, rest))
+        Error(_) -> Error(Nil)
+      }
+    <<_b:8, rest:bits>> -> find_scheme_sep(full, rest, idx + 1)
+    _ -> Error(Nil)
+  }
+}
+
+@target(erlang)
+fn has_url_delim_byte(bytes: BitArray) -> Bool {
+  case bytes {
+    <<>> -> False
+    <<b:8, _rest:bits>> if b == 47 || b == 63 || b == 35 -> True
+    <<_b:8, rest:bits>> -> has_url_delim_byte(rest)
+    _ -> False
+  }
+}
+
+@target(erlang)
+fn erl_drop_authority(bytes: BitArray) -> String {
+  case find_first_url_delim(bytes, 0) {
+    None -> "/"
+    Some(idx) -> {
+      let total = bit_array.byte_size(bytes)
+      case bit_array.slice(bytes, idx, total - idx) {
+        Ok(rest) ->
+          case bit_array.to_string(rest) {
+            Ok(s) -> s
+            Error(_) -> "/"
+          }
+        Error(_) -> "/"
+      }
+    }
+  }
+}
+
+@target(erlang)
+fn find_first_url_delim(bytes: BitArray, idx: Int) -> Option(Int) {
+  case bytes {
+    <<>> -> None
+    <<b:8, _rest:bits>> if b == 47 || b == 63 || b == 35 -> Some(idx)
+    <<_b:8, rest:bits>> -> find_first_url_delim(rest, idx + 1)
+    _ -> None
+  }
+}
+
+@target(javascript)
+fn trim_base(s: String) -> String {
+  string.trim(s)
+}
+
+@target(erlang)
+fn trim_base(s: String) -> String {
+  ffi.trim_pattern_whitespace(s)
+}
+
+@target(javascript)
+fn drop_authority(after_scheme: String) -> String {
+  let best =
+    pick_earlier_delim(
+      find_delim_tail(after_scheme, "/"),
+      pick_earlier_delim(
+        find_delim_tail(after_scheme, "?"),
+        find_delim_tail(after_scheme, "#"),
+      ),
+    )
+  case best {
+    None -> "/"
+    Some(#(_, tail)) -> tail
+  }
+}
+
+@target(javascript)
+fn find_delim_tail(
+  haystack: String,
+  needle: String,
+) -> Option(#(String, String)) {
   case string.split_once(haystack, on: needle) {
-    Ok(#(before, _)) -> Some(string.length(before))
+    Ok(#(before, after)) -> Some(#(before, needle <> after))
     Error(Nil) -> None
   }
 }
 
-fn min_option_int(first: Option(Int), second: Option(Int)) -> Option(Int) {
+@target(javascript)
+fn pick_earlier_delim(
+  first: Option(#(String, String)),
+  second: Option(#(String, String)),
+) -> Option(#(String, String)) {
   case first, second {
     None, value | value, None -> value
-    Some(first), Some(second) -> Some(int.min(first, second))
+    Some(a), Some(b) ->
+      case string.starts_with(b.0, a.0) {
+        True -> Some(a)
+        False -> Some(b)
+      }
   }
 }
 
+@target(javascript)
 fn strip_trailing_slashes(path: String) -> String {
   case path != "/" && string.ends_with(path, "/") {
-    True -> strip_trailing_slashes(string.drop_end(from: path, up_to: 1))
+    False -> path
+    True -> {
+      let trimmed =
+        string.split(path, on: "/")
+        |> list.reverse
+        |> drop_leading_empty_strings
+        |> list.reverse
+      case trimmed {
+        [] -> "/"
+        _ -> string.join(trimmed, with: "/")
+      }
+    }
+  }
+}
+
+@target(javascript)
+fn drop_leading_empty_strings(items: List(String)) -> List(String) {
+  case items {
+    ["", ..rest] -> drop_leading_empty_strings(rest)
+    _ -> items
+  }
+}
+
+@target(erlang)
+fn strip_trailing_slashes(path: String) -> String {
+  case path != "/" && string.ends_with(path, "/") {
+    True -> {
+      let bytes = bit_array.from_string(path)
+      let len = bit_array.byte_size(bytes)
+      case bit_array.slice(bytes, 0, len - 1) {
+        Ok(trimmed) ->
+          case bit_array.to_string(trimmed) {
+            Ok(s) -> strip_trailing_slashes(s)
+            Error(_) -> path
+          }
+        Error(_) -> path
+      }
+    }
     False -> path
   }
 }
@@ -1108,7 +1356,7 @@ fn extract_for_base(
   case base_path {
     "" -> Some(#(stripped, False))
     "#" ->
-      case string.split_once(stripped, on: "#") {
+      case split_once_hash(stripped) {
         Ok(#(_, fragment)) ->
           case fragment {
             "" -> Some(#("/", False))
@@ -1125,11 +1373,11 @@ fn extract_for_base(
           }
       }
     prefix -> {
-      let #(before_hash, hash) = case string.split_once(stripped, on: "#") {
+      let #(before_hash, hash) = case split_once_hash(stripped) {
         Ok(#(before, fragment)) -> #(before, "#" <> fragment)
         Error(Nil) -> #(stripped, "")
       }
-      let #(raw_path, search) = case string.split_once(before_hash, on: "?") {
+      let #(raw_path, search) = case split_once_question(before_hash) {
         Ok(#(path, query)) -> #(path, "?" <> query)
         Error(Nil) -> #(before_hash, "")
       }
@@ -1138,8 +1386,7 @@ fn extract_for_base(
         False ->
           case string.starts_with(raw_path, prefix <> "/") {
             True -> {
-              let suffix =
-                string.drop_start(from: raw_path, up_to: string.length(prefix))
+              let suffix = drop_prefix_str(raw_path, prefix)
               Some(#(suffix <> search <> hash, False))
             }
             False -> None
@@ -1189,7 +1436,7 @@ fn parse_pattern(pattern: String) -> List(SegmentPattern) {
       "*" -> RestSegment
       _ ->
         case string.starts_with(segment, ":") {
-          True -> ParameterSegment(string.drop_start(from: segment, up_to: 1))
+          True -> ParameterSegment(drop_prefix_str(segment, ":"))
           False -> StaticSegment(segment)
         }
     }

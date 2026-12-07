@@ -1,19 +1,34 @@
+@target(javascript)
 import gleam/json.{type Json}
+@target(javascript)
 import gleam/list
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import lui/codec.{type Codec}
+@target(javascript)
 import lui/command.{type Command}
+@target(javascript)
 import lui/component.{
   type Component, type LogicData, type Observer, type ReadSpec, type ShareSpec,
 }
+@target(javascript)
 import lui/head.{type ResolvedHead}
+@target(javascript)
 import lui/internal/attribute.{type Namespace, Html, Svg}
+@target(javascript)
 import lui/internal/child_engine.{type ChildOps}
+@target(javascript)
 import lui/internal/cmd_engine.{type CmdEnv, CmdEnv}
+@target(javascript)
 import lui/internal/ffi.{type Erased, type MutMap, type Ref, type Vec}
+@target(javascript)
 import lui/internal/head_engine.{type HeadTreeEnv}
+@target(javascript)
 import lui/internal/headless_engine.{type HeadlessOps}
+@target(javascript)
 import lui/internal/instance.{type Instance}
+@target(javascript)
 import lui/internal/kernel.{
   type AdoptionAdapter, type ErasedComponent, type EventOps,
   type HydrationCursor, type KeptEntry, type MountedNode, type PendingOnChange,
@@ -21,15 +36,19 @@ import lui/internal/kernel.{
   MountedElement, MountedEmpty, MountedHeadless, PendingOnChange, RenderScope,
   RuntimeHooks, Tree,
 }
+@target(javascript)
 import lui/internal/path_ns
+@target(javascript)
 import lui/internal/share_engine.{
   type ReadSpecData, type ShareEnv, type ShareSpecData, ReadSpecData, ShareEnv,
   ShareSpecData,
 }
+@target(javascript)
 import lui/internal/sub_engine.{
   type ObserverData, type ObserverEnv, type SubEnv, ObserverData, ObserverEnv,
   SubEnv,
 }
+@target(javascript)
 import lui/renderer.{
   type Host, type LogEntry, type LogKind, type MountOptions, type MountedRoot,
   type PendingCommandInfo, type TreeSnapshot, LogCommandCompleted,
@@ -37,23 +56,32 @@ import lui/renderer.{
   LogFailed, LogMessage, LogMounted, LogSharedUpdated, LogSubscriptionStarted,
   LogSubscriptionStopped, LogUnmounted, PendingCommandInfo, TreeSnapshot,
 }
+@target(javascript)
 import lui/step.{type OwnerSend, type Step}
+@target(javascript)
 import lui/view.{type ChildSpec, type HeadlessSpec, type Node, ElementKind}
 
+@target(javascript)
 const max_start_rounds = 100
 
+@target(javascript)
 const max_flush_loops = 100
 
+@target(javascript)
 const max_shared_rounds = 100
 
+@target(javascript)
 const eq_true = Ok(True)
 
+@target(javascript)
 const eq_false = Ok(False)
 
+@target(javascript)
 const ok_empty = Ok([])
 
 // --- Public Runtime Entrypoints (matching DESIGN.md §4.1) ---
 
+@target(javascript)
 pub fn mount_root(
   host: Host(host_node),
   container: host_node,
@@ -74,6 +102,7 @@ pub fn mount_root(
   )
 }
 
+@target(javascript)
 /// Mount root with an explicit container namespace (e.g. mounting directly into an SVG element).
 pub fn mount_root_with_namespace(
   host: Host(host_node),
@@ -96,6 +125,7 @@ pub fn mount_root_with_namespace(
   )
 }
 
+@target(javascript)
 /// Mount root with per-root browser fast-path ops (single checked writer + live event bindings).
 pub fn mount_root_with_browser_ops(
   host: Host(h),
@@ -119,6 +149,7 @@ pub fn mount_root_with_browser_ops(
   )
 }
 
+@target(javascript)
 /// Mount root with runtime event logging enabled (used by `lui/testing/play`).
 pub fn mount_root_logged(
   host: Host(host_node),
@@ -140,6 +171,7 @@ pub fn mount_root_logged(
   )
 }
 
+@target(javascript)
 fn mount_root_internal(
   host: Host(host_node),
   container: host_node,
@@ -221,6 +253,7 @@ fn mount_root_internal(
   build_mounted_root(tree, root_inst)
 }
 
+@target(javascript)
 /// Hydrate a root component into pre-existing DOM using a unified `AdoptionAdapter(h)`
 /// (built by `lui/internal/dom_adoption`) and optional `RestoreSaved` decoder closure.
 pub fn hydrate_root(
@@ -250,6 +283,7 @@ pub fn hydrate_root(
   )
 }
 
+@target(javascript)
 /// Logged variant of `hydrate_root` used exclusively by `lui/testing/play.hydrate`
 /// so hydrated test roots record `play.emitted` and `play.log` without affecting production builds.
 pub fn hydrate_root_logged(
@@ -279,6 +313,7 @@ pub fn hydrate_root_logged(
   )
 }
 
+@target(javascript)
 fn hydrate_root_internal(
   adapter: AdoptionAdapter(host_node),
   container: host_node,
@@ -393,6 +428,7 @@ fn hydrate_root_internal(
   build_mounted_root(tree, root_inst)
 }
 
+@target(javascript)
 fn mount_or_hydrate(
   tree: Tree(host_node),
   scope: RenderScope(host_node),
@@ -407,10 +443,12 @@ fn mount_or_hydrate(
   }
 }
 
+@target(javascript)
 pub fn flush_sync(root: MountedRoot(msg)) -> Nil {
   renderer.flush_sync(root)
 }
 
+@target(javascript)
 pub fn snapshot_tree(
   root: MountedRoot(msg),
   encode: fn(Codec(Erased), Erased) -> Result(Json, String),
@@ -444,11 +482,13 @@ pub fn snapshot_tree(
   )
 }
 
+@target(javascript)
 pub fn mark_adopted(root: MountedRoot(msg)) -> Nil {
   let tree: Tree(Erased) = ffi.unsafe_coerce(renderer.mounted_root_tree(root))
   mark_adopted_tree(tree)
 }
 
+@target(javascript)
 pub fn get_root_model(root: MountedRoot(msg)) -> Result(Erased, String) {
   let tree: Tree(Erased) = ffi.unsafe_coerce(renderer.mounted_root_tree(root))
   case ffi.get_ref(tree.root) {
@@ -461,6 +501,7 @@ pub fn get_root_model(root: MountedRoot(msg)) -> Result(Erased, String) {
   }
 }
 
+@target(javascript)
 pub fn set_root_props(root: MountedRoot(msg), props: props) -> Nil {
   let tree: Tree(Erased) = ffi.unsafe_coerce(renderer.mounted_root_tree(root))
   case ffi.get_ref(tree.disposed), ffi.get_ref(tree.root) {
@@ -506,6 +547,7 @@ pub fn set_root_props(root: MountedRoot(msg), props: props) -> Nil {
   }
 }
 
+@target(javascript)
 pub fn get_emitted(root: MountedRoot(msg)) -> List(Erased) {
   let tree: Tree(Erased) = ffi.unsafe_coerce(renderer.mounted_root_tree(root))
   case tree.log_buffer {
@@ -514,6 +556,7 @@ pub fn get_emitted(root: MountedRoot(msg)) -> List(Erased) {
   }
 }
 
+@target(javascript)
 pub fn get_log(root: MountedRoot(msg)) -> List(LogEntry) {
   let tree: Tree(Erased) = ffi.unsafe_coerce(renderer.mounted_root_tree(root))
   case tree.log_buffer {
@@ -522,6 +565,7 @@ pub fn get_log(root: MountedRoot(msg)) -> List(LogEntry) {
   }
 }
 
+@target(javascript)
 pub fn get_pending_commands(
   root: MountedRoot(msg),
 ) -> List(PendingCommandInfo) {
@@ -539,12 +583,14 @@ pub fn get_pending_commands(
 
 // --- Tree Construction & Wiring ---
 
+@target(javascript)
 fn comp_logic_data(
   comp: ErasedComponent,
 ) -> LogicData(Erased, Erased, Erased, Erased) {
   component.component_logic_data(comp)
 }
 
+@target(javascript)
 fn inst_logic_data(
   inst: Instance(host_node),
 ) -> LogicData(Erased, Erased, Erased, Erased) {
@@ -554,6 +600,7 @@ fn inst_logic_data(
   }
 }
 
+@target(javascript)
 fn create_tree(
   host: Host(host_node),
   container: host_node,
@@ -653,6 +700,7 @@ fn create_tree(
   )
 }
 
+@target(javascript)
 fn build_mounted_root(
   tree: Tree(host_node),
   root_inst: Instance(host_node),
@@ -673,6 +721,7 @@ fn build_mounted_root(
   )
 }
 
+@target(javascript)
 fn dispose_tree(tree: Tree(host_node)) -> Nil {
   case ffi.get_ref(tree.disposed) {
     True -> Nil
@@ -717,6 +766,7 @@ fn dispose_tree(tree: Tree(host_node)) -> Nil {
   }
 }
 
+@target(javascript)
 fn mark_adopted_tree(tree: Tree(host_node)) -> Nil {
   case ffi.get_ref(tree.adopted) {
     True -> Nil
@@ -729,6 +779,7 @@ fn mark_adopted_tree(tree: Tree(host_node)) -> Nil {
   }
 }
 
+@target(javascript)
 fn resolve_deferred_path(tree: Tree(host_node), path: String) -> Nil {
   case ffi.set_delete(tree.deferred_paths, path) {
     True ->
@@ -742,6 +793,7 @@ fn resolve_deferred_path(tree: Tree(host_node), path: String) -> Nil {
 
 // --- Instance Creation & Mounting ---
 
+@target(javascript)
 fn inst_namespace(inst: Instance(host_node)) -> Namespace {
   case instance.is_svg(inst) {
     True -> Svg
@@ -749,6 +801,7 @@ fn inst_namespace(inst: Instance(host_node)) -> Namespace {
   }
 }
 
+@target(javascript)
 fn set_inst_namespace(inst: Instance(host_node), ns: Namespace) -> Nil {
   instance.set_svg(inst, case ns {
     Svg -> True
@@ -756,6 +809,7 @@ fn set_inst_namespace(inst: Instance(host_node), ns: Namespace) -> Nil {
   })
 }
 
+@target(javascript)
 fn make_base_instance(
   tree: Tree(host_node),
   parent: Option(Instance(host_node)),
@@ -833,6 +887,7 @@ fn make_base_instance(
   inst
 }
 
+@target(javascript)
 fn try_restore_state(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -854,6 +909,7 @@ fn try_restore_state(
   }
 }
 
+@target(javascript)
 fn mount_component_instance(
   tree: Tree(host_node),
   parent: Option(Instance(host_node)),
@@ -920,6 +976,7 @@ fn mount_component_instance(
   )
 }
 
+@target(javascript)
 fn mount_normal_instance(
   tree: Tree(host_node),
   parent: Option(Instance(host_node)),
@@ -966,6 +1023,7 @@ fn mount_normal_instance(
   )
 }
 
+@target(javascript)
 fn eval_observers_if_client(
   tree: Tree(host_node),
   observers: List(fn(Erased, Erased) -> Observer),
@@ -982,6 +1040,7 @@ fn eval_observers_if_client(
   }
 }
 
+@target(javascript)
 fn render_normal_initial_vnode(
   inst: Instance(host_node),
   initial_model: Erased,
@@ -997,6 +1056,7 @@ fn render_normal_initial_vnode(
   }
 }
 
+@target(javascript)
 fn fail_and_return(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -1008,6 +1068,7 @@ fn fail_and_return(
   inst
 }
 
+@target(javascript)
 fn mount_instance_body(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -1158,6 +1219,7 @@ fn mount_instance_body(
 
 // --- Child & Headless Spec Hooks (delegated to tree-shakeable engines via stateless cached ops) ---
 
+@target(javascript)
 fn sync_inst_namespace(
   scope: RenderScope(host_node),
   inst: Instance(host_node),
@@ -1171,6 +1233,7 @@ fn sync_inst_namespace(
   ns_changed
 }
 
+@target(javascript)
 fn replace_instance_anchor(
   inst: Instance(host_node),
   anchor: Option(host_node),
@@ -1181,6 +1244,7 @@ fn replace_instance_anchor(
   }
 }
 
+@target(javascript)
 fn teardown_replaced_instance(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -1191,6 +1255,7 @@ fn teardown_replaced_instance(
   kernel.remove_mounted_dom(tree.host, old_dom, parent_dom)
 }
 
+@target(javascript)
 fn commit_instance_update(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -1221,6 +1286,7 @@ fn commit_instance_update(
   render_instance_now(tree, inst)
 }
 
+@target(javascript)
 fn make_placeholder_instance(
   tree: Tree(host_node),
   scope: RenderScope(host_node),
@@ -1260,6 +1326,7 @@ fn make_placeholder_instance(
   inst
 }
 
+@target(javascript)
 fn wrap_mounted_child(
   spec: ChildSpec(Erased),
   inst: Instance(host_node),
@@ -1272,22 +1339,27 @@ fn wrap_mounted_child(
   )
 }
 
+@target(javascript)
 fn tree_is_server(tree: Tree(host_node)) -> Bool {
   renderer.mount_is_server(tree.opts)
 }
 
+@target(javascript)
 fn tree_disposed_ref(tree: Tree(host_node)) -> Ref(Bool) {
   tree.disposed
 }
 
+@target(javascript)
 fn tree_features_map(tree: Tree(host_node)) -> MutMap(String, Erased) {
   tree.features
 }
 
+@target(javascript)
 fn scope_declarer(scope: RenderScope(host_node)) -> Instance(host_node) {
   scope.dispatch_scope
 }
 
+@target(javascript)
 fn mount_normal_child_op(
   tree: Tree(host_node),
   scope: RenderScope(host_node),
@@ -1325,6 +1397,7 @@ fn mount_normal_child_op(
   wrap_mounted_child(spec, inst)
 }
 
+@target(javascript)
 fn mount_loading_placeholder_op(
   tree: Tree(host_node),
   scope: RenderScope(host_node),
@@ -1365,6 +1438,7 @@ fn mount_loading_placeholder_op(
   }
 }
 
+@target(javascript)
 fn mount_failed_placeholder_op(
   tree: Tree(host_node),
   scope: RenderScope(host_node),
@@ -1391,10 +1465,12 @@ fn mount_failed_placeholder_op(
   wrap_mounted_child(spec, placeholder)
 }
 
+@target(javascript)
 fn comp_def_id_op(raw: Erased) -> Int {
   component.component_def_id(ffi.unsafe_coerce(raw))
 }
 
+@target(javascript)
 fn props_equal_normal_op(
   raw: Erased,
   old_props: Erased,
@@ -1407,6 +1483,7 @@ fn props_equal_normal_op(
   )
 }
 
+@target(javascript)
 fn mark_dirty_and_schedule_op(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -1415,6 +1492,7 @@ fn mark_dirty_and_schedule_op(
   schedule_flush(tree)
 }
 
+@target(javascript)
 fn init_runtime_child_ops() -> ChildOps(
   Tree(host_node),
   host_node,
@@ -1444,6 +1522,7 @@ fn init_runtime_child_ops() -> ChildOps(
   )
 }
 
+@target(javascript)
 fn runtime_child_ops() -> ChildOps(
   Tree(host_node),
   host_node,
@@ -1454,6 +1533,7 @@ fn runtime_child_ops() -> ChildOps(
   ffi.cached_ops(1, init_runtime_child_ops)
 }
 
+@target(javascript)
 fn mount_headless_child_op(
   tree: Tree(host_node),
   scope: RenderScope(host_node),
@@ -1501,6 +1581,7 @@ fn mount_headless_child_op(
   )
 }
 
+@target(javascript)
 fn props_equal_headless_op(
   comp: Erased,
   old_props: Erased,
@@ -1511,6 +1592,7 @@ fn props_equal_headless_op(
   props_equal(ld.props_equal, old_props, next_props)
 }
 
+@target(javascript)
 fn eval_observers_for_inst_op(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -1525,6 +1607,7 @@ fn eval_observers_for_inst_op(
   ))
 }
 
+@target(javascript)
 fn queue_pending_observers_op(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -1533,6 +1616,7 @@ fn queue_pending_observers_op(
   queue_pending_observers(tree, inst, ffi.unsafe_coerce(xs))
 }
 
+@target(javascript)
 fn patch_headless_vnode_op(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -1546,6 +1630,7 @@ fn patch_headless_vnode_op(
   )
 }
 
+@target(javascript)
 fn init_runtime_headless_ops() -> HeadlessOps(
   Tree(host_node),
   host_node,
@@ -1568,6 +1653,7 @@ fn init_runtime_headless_ops() -> HeadlessOps(
   )
 }
 
+@target(javascript)
 fn runtime_headless_ops() -> HeadlessOps(
   Tree(host_node),
   host_node,
@@ -1578,6 +1664,7 @@ fn runtime_headless_ops() -> HeadlessOps(
   ffi.cached_ops(2, init_runtime_headless_ops)
 }
 
+@target(javascript)
 fn mount_child_dispatch(
   scope: RenderScope(host_node),
   spec: ChildSpec(Erased),
@@ -1596,6 +1683,7 @@ fn mount_child_dispatch(
   )
 }
 
+@target(javascript)
 fn patch_child_dispatch(
   scope: RenderScope(host_node),
   old_mounted: MountedNode(host_node),
@@ -1616,6 +1704,7 @@ fn patch_child_dispatch(
   )
 }
 
+@target(javascript)
 fn mount_headless_dispatch(
   scope: RenderScope(host_node),
   spec: HeadlessSpec(Erased),
@@ -1634,6 +1723,7 @@ fn mount_headless_dispatch(
   )
 }
 
+@target(javascript)
 fn patch_headless_dispatch(
   scope: RenderScope(host_node),
   old_mounted: MountedNode(host_node),
@@ -1654,6 +1744,7 @@ fn patch_headless_dispatch(
   )
 }
 
+@target(javascript)
 fn props_equal(
   custom: Option(fn(Erased, Erased) -> Bool),
   old_props: Erased,
@@ -1675,6 +1766,7 @@ fn props_equal(
 
 // --- Instance Re-Rendering ---
 
+@target(javascript)
 fn resolve_rerender_anchor(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -1700,6 +1792,7 @@ fn resolve_rerender_anchor(
   }
 }
 
+@target(javascript)
 fn patch_instance_vnode(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -1730,6 +1823,7 @@ fn patch_instance_vnode(
   }
 }
 
+@target(javascript)
 fn finish_instance_draw(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -1741,6 +1835,7 @@ fn finish_instance_draw(
   log_inst_event(tree, inst, LogDrawn, instance.name(inst))
 }
 
+@target(javascript)
 fn render_instance_now(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -1808,6 +1903,7 @@ fn render_instance_now(
 
 // --- Instance Disposal & KeepAlive Helpers ---
 
+@target(javascript)
 fn dispose_instance(tree: Tree(host_node), inst: Instance(host_node)) -> Nil {
   case instance.is_disposed(inst) {
     True -> Nil
@@ -1946,6 +2042,7 @@ fn dispose_instance(tree: Tree(host_node), inst: Instance(host_node)) -> Nil {
   }
 }
 
+@target(javascript)
 fn release_kept_vec(
   tree: Tree(host_node),
   vec: Vec(KeptEntry(host_node)),
@@ -1961,6 +2058,7 @@ fn release_kept_vec(
   }
 }
 
+@target(javascript)
 fn dispose_children_vec(
   tree: Tree(host_node),
   vec: Vec(Instance(host_node)),
@@ -1976,6 +2074,7 @@ fn dispose_children_vec(
   }
 }
 
+@target(javascript)
 fn sweep_owner_kept_evictions(
   tree: Tree(host_node),
   owner: Instance(host_node),
@@ -1985,6 +2084,7 @@ fn sweep_owner_kept_evictions(
 
 // --- Error Boundaries ---
 
+@target(javascript)
 fn fail_instance(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -1994,6 +2094,7 @@ fn fail_instance(
   fail_instance_at(tree, inst, phase, err, None)
 }
 
+@target(javascript)
 fn fail_instance_at(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -2112,6 +2213,7 @@ fn fail_instance_at(
   }
 }
 
+@target(javascript)
 fn resolve_fallback(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -2146,6 +2248,7 @@ fn resolve_fallback(
   }
 }
 
+@target(javascript)
 fn resolve_root_fallback(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -2161,6 +2264,7 @@ fn resolve_root_fallback(
   }
 }
 
+@target(javascript)
 fn report_error(
   tree: Tree(host_node),
   path: String,
@@ -2175,6 +2279,7 @@ fn report_error(
 
 // --- Shared State (delegated to tree-shakeable `share_engine`) ---
 
+@target(javascript)
 fn unpack_share_spec(raw: Erased) -> ShareSpecData {
   let spec: ShareSpec(Erased, Erased, Erased) = ffi.unsafe_coerce(raw)
   ShareSpecData(
@@ -2185,6 +2290,7 @@ fn unpack_share_spec(raw: Erased) -> ShareSpecData {
   )
 }
 
+@target(javascript)
 fn unpack_read_spec(raw: Erased) -> ReadSpecData {
   let spec: ReadSpec(Erased) = ffi.unsafe_coerce(raw)
   ReadSpecData(
@@ -2194,6 +2300,7 @@ fn unpack_read_spec(raw: Erased) -> ReadSpecData {
   )
 }
 
+@target(javascript)
 fn make_share_env(tree: Tree(host_node)) -> ShareEnv(host_node) {
   ShareEnv(
     mark_dirty: fn(inst) { mark_dirty(tree, inst) },
@@ -2214,6 +2321,7 @@ fn make_share_env(tree: Tree(host_node)) -> ShareEnv(host_node) {
   )
 }
 
+@target(javascript)
 fn init_shares(
   inst: Instance(host_node),
   shares: List(ShareSpec(Erased, Erased, Erased)),
@@ -2229,6 +2337,7 @@ fn init_shares(
   )
 }
 
+@target(javascript)
 fn bind_reads(
   inst: Instance(host_node),
   reads: List(ReadSpec(Erased)),
@@ -2236,10 +2345,12 @@ fn bind_reads(
   ffi.call_share_bind(inst, ffi.unsafe_coerce(reads), unpack_read_spec)
 }
 
+@target(javascript)
 fn unbind_reads(inst: Instance(host_node)) -> Nil {
   ffi.call_share_unbind(inst)
 }
 
+@target(javascript)
 fn sync_shares(tree: Tree(host_node), inst: Instance(host_node)) -> Nil {
   case instance.has_shared_channels(inst) {
     False -> Nil
@@ -2247,6 +2358,7 @@ fn sync_shares(tree: Tree(host_node), inst: Instance(host_node)) -> Nil {
   }
 }
 
+@target(javascript)
 fn deliver_owner_send(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -2262,16 +2374,19 @@ fn deliver_owner_send(
 
 // --- Zero-Closure Live ViewContext Builder (No `inst.extra` Caching) ---
 
+@target(javascript)
 fn make_view_context(inst: Instance(host_node)) -> view.ViewContext(Erased) {
   view.make_live_context(ffi.instance_context(inst))
 }
 
 // --- Scheduler: enter/leave, send, render_above, Microtask Flush (`hops === 0`) ---
 
+@target(javascript)
 fn enter(tree: Tree(host_node)) -> Nil {
   ffi.set_ref(tree.entered, ffi.get_ref(tree.entered) + 1)
 }
 
+@target(javascript)
 fn leave(tree: Tree(host_node)) -> Nil {
   let cur = ffi.get_ref(tree.entered)
   let next = case cur > 0 {
@@ -2285,6 +2400,7 @@ fn leave(tree: Tree(host_node)) -> Nil {
   }
 }
 
+@target(javascript)
 fn drain_starts(tree: Tree(host_node), rounds: Int) -> Nil {
   case
     ffi.vec_length(tree.starts) == 0
@@ -2324,6 +2440,7 @@ fn drain_starts(tree: Tree(host_node), rounds: Int) -> Nil {
   }
 }
 
+@target(javascript)
 fn mark_dirty(tree: Tree(host_node), inst: Instance(host_node)) -> Nil {
   case instance.is_disposed_or_failed(inst) || ffi.get_ref(tree.disposed) {
     True -> Nil
@@ -2338,6 +2455,7 @@ fn mark_dirty(tree: Tree(host_node), inst: Instance(host_node)) -> Nil {
   }
 }
 
+@target(javascript)
 fn mark_subs_dirty(tree: Tree(host_node), inst: Instance(host_node)) -> Nil {
   case
     renderer.mount_is_server(tree.opts)
@@ -2353,6 +2471,7 @@ fn mark_subs_dirty(tree: Tree(host_node), inst: Instance(host_node)) -> Nil {
   }
 }
 
+@target(javascript)
 fn mark_head_dirty_if_needed(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -2363,6 +2482,7 @@ fn mark_head_dirty_if_needed(
   }
 }
 
+@target(javascript)
 fn schedule_flush(tree: Tree(host_node)) -> Nil {
   case
     ffi.get_ref(tree.scheduled)
@@ -2381,6 +2501,7 @@ fn schedule_flush(tree: Tree(host_node)) -> Nil {
   }
 }
 
+@target(javascript)
 fn dispatch_by_id(tree: Tree(host_node), inst_id: Int, msg: Erased) -> Nil {
   case ffi.map_get(tree.instances_by_id, inst_id) {
     Some(inst) -> send_erased(tree, inst, msg)
@@ -2388,6 +2509,7 @@ fn dispatch_by_id(tree: Tree(host_node), inst_id: Int, msg: Erased) -> Nil {
   }
 }
 
+@target(javascript)
 /// Before running `update` on `inst`, synchronously render any dirty ancestors top-down
 /// so `inst`'s `props` are always fresh (and dead instances are skipped).
 fn render_above(tree: Tree(host_node), inst: Instance(host_node)) -> Nil {
@@ -2400,6 +2522,7 @@ fn render_above(tree: Tree(host_node), inst: Instance(host_node)) -> Nil {
   }
 }
 
+@target(javascript)
 fn collect_dirty_ancestors(
   cursor: Option(Instance(host_node)),
   acc: List(Instance(host_node)),
@@ -2420,6 +2543,7 @@ fn collect_dirty_ancestors(
   }
 }
 
+@target(javascript)
 fn render_ancestors_top_down(
   tree: Tree(host_node),
   ancestors: List(Instance(host_node)),
@@ -2444,6 +2568,7 @@ fn render_ancestors_top_down(
   }
 }
 
+@target(javascript)
 fn send_erased(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -2507,6 +2632,7 @@ fn send_erased(
   }
 }
 
+@target(javascript)
 fn apply_step(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -2572,6 +2698,7 @@ fn apply_step(
   }
 }
 
+@target(javascript)
 fn has_pending_flush_work(tree: Tree(host_node)) -> Bool {
   ffi.set_size(tree.dirty) > 0
   || ffi.set_size(tree.subs_dirty) > 0
@@ -2585,6 +2712,7 @@ fn has_pending_flush_work(tree: Tree(host_node)) -> Bool {
   || ffi.get_ref(tree.head_dirty)
 }
 
+@target(javascript)
 fn flush(tree: Tree(host_node)) -> Nil {
   case ffi.get_ref(tree.disposed) || ffi.get_ref(tree.flushing) {
     True -> Nil
@@ -2610,6 +2738,7 @@ fn flush(tree: Tree(host_node)) -> Nil {
   }
 }
 
+@target(javascript)
 fn flush_convergence_loop(tree: Tree(host_node), loop_count: Int) -> Nil {
   case ffi.get_ref(tree.disposed) || loop_count >= max_flush_loops {
     True -> Nil
@@ -2692,6 +2821,7 @@ fn flush_convergence_loop(tree: Tree(host_node), loop_count: Int) -> Nil {
   }
 }
 
+@target(javascript)
 fn drain_parked_evictions(tree: Tree(host_node)) -> Nil {
   case ffi.set_size(tree.parked_dirty) == 0 {
     True -> Nil
@@ -2703,6 +2833,7 @@ fn drain_parked_evictions(tree: Tree(host_node)) -> Nil {
   }
 }
 
+@target(javascript)
 fn drain_pending_on_change(tree: Tree(host_node)) -> Nil {
   case ffi.vec_length(tree.pending_on_change) == 0 {
     True -> Nil
@@ -2734,6 +2865,7 @@ fn drain_pending_on_change(tree: Tree(host_node)) -> Nil {
   }
 }
 
+@target(javascript)
 fn run_on_change_batch(
   tree: Tree(host_node),
   batch: Vec(PendingOnChange(host_node)),
@@ -2759,6 +2891,7 @@ fn run_on_change_batch(
   }
 }
 
+@target(javascript)
 fn render_dirty_batch(
   tree: Tree(host_node),
   batch: Vec(Instance(host_node)),
@@ -2781,6 +2914,7 @@ fn render_dirty_batch(
   }
 }
 
+@target(javascript)
 fn reconcile_subs_batch(
   tree: Tree(host_node),
   batch: Vec(Instance(host_node)),
@@ -2800,6 +2934,7 @@ fn reconcile_subs_batch(
   }
 }
 
+@target(javascript)
 fn drain_post_commit(tree: Tree(host_node)) -> Nil {
   let has_observers = ffi.set_size(tree.observers_dirty) > 0
   let has_after = ffi.vec_length(tree.after_commit_mounts) > 0
@@ -2859,6 +2994,7 @@ fn drain_post_commit(tree: Tree(host_node)) -> Nil {
   }
 }
 
+@target(javascript)
 fn run_thunks_vec(vec: Vec(fn() -> Nil), idx: Int, len: Int) -> Nil {
   case idx >= len {
     True -> Nil
@@ -2872,6 +3008,7 @@ fn run_thunks_vec(vec: Vec(fn() -> Nil), idx: Int, len: Int) -> Nil {
 
 // --- Command, Subscription & Observer Engines (delegated to tree-shakeable engines) ---
 
+@target(javascript)
 fn make_cmd_env(tree: Tree(host_node)) -> CmdEnv(host_node) {
   CmdEnv(
     is_server: renderer.mount_is_server(tree.opts),
@@ -2902,6 +3039,7 @@ fn make_cmd_env(tree: Tree(host_node)) -> CmdEnv(host_node) {
   )
 }
 
+@target(javascript)
 fn enqueue_command(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -2910,6 +3048,7 @@ fn enqueue_command(
   ffi.call_cmd_enqueue(make_cmd_env(tree), inst, cmd)
 }
 
+@target(javascript)
 fn cancel_all_commands(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -2920,6 +3059,7 @@ fn cancel_all_commands(
   }
 }
 
+@target(javascript)
 fn make_sub_env(tree: Tree(host_node)) -> SubEnv(host_node) {
   SubEnv(
     tree_disposed: tree.disposed,
@@ -2936,6 +3076,7 @@ fn make_sub_env(tree: Tree(host_node)) -> SubEnv(host_node) {
   )
 }
 
+@target(javascript)
 fn reconcile_subscriptions(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -2961,6 +3102,7 @@ fn reconcile_subscriptions(
   }
 }
 
+@target(javascript)
 fn stop_all_subscriptions(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -2971,6 +3113,7 @@ fn stop_all_subscriptions(
   }
 }
 
+@target(javascript)
 fn make_observer_env(tree: Tree(host_node)) -> ObserverEnv(host_node) {
   ObserverEnv(
     tree_disposed: tree.disposed,
@@ -2988,6 +3131,7 @@ fn make_observer_env(tree: Tree(host_node)) -> ObserverEnv(host_node) {
   )
 }
 
+@target(javascript)
 fn evaluate_observers(
   fns: List(fn(Erased, Erased) -> Observer),
   model: Erased,
@@ -2996,6 +3140,7 @@ fn evaluate_observers(
   evaluate_observers_loop(fns, model, props, [])
 }
 
+@target(javascript)
 fn evaluate_observers_loop(
   fns: List(fn(Erased, Erased) -> Observer),
   model: Erased,
@@ -3021,6 +3166,7 @@ fn evaluate_observers_loop(
   }
 }
 
+@target(javascript)
 fn queue_pending_observers(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -3030,6 +3176,7 @@ fn queue_pending_observers(
   ffi.set_add(tree.observers_dirty, inst)
 }
 
+@target(javascript)
 fn reconcile_observers_batch(
   tree: Tree(host_node),
   batch: Vec(Instance(host_node)),
@@ -3063,6 +3210,7 @@ fn reconcile_observers_batch(
   }
 }
 
+@target(javascript)
 fn stop_all_observers(inst: Instance(host_node)) -> Nil {
   instance.set_pending_observers(inst, None)
   case instance.has_active_observers(inst) {
@@ -3071,6 +3219,7 @@ fn stop_all_observers(inst: Instance(host_node)) -> Nil {
   }
 }
 
+@target(javascript)
 fn on_unpark_instance(tree: Tree(host_node), inst: Instance(host_node)) -> Nil {
   case
     renderer.mount_is_server(tree.opts)
@@ -3098,14 +3247,17 @@ fn on_unpark_instance(tree: Tree(host_node), inst: Instance(host_node)) -> Nil {
 
 // --- Head Folding Engine (delegated to tree-shakeable `head_engine`) ---
 
+@target(javascript)
 fn inst_head_fn(inst: Instance(host_node)) {
   inst_logic_data(inst).head
 }
 
+@target(javascript)
 fn inst_head_reducer(inst: Instance(host_node)) {
   inst_logic_data(inst).head_reducer
 }
 
+@target(javascript)
 fn make_head_tree_env(tree: Tree(host_node)) -> HeadTreeEnv(host_node) {
   #(
     tree.root,
@@ -3119,6 +3271,7 @@ fn make_head_tree_env(tree: Tree(host_node)) -> HeadTreeEnv(host_node) {
   )
 }
 
+@target(javascript)
 fn sync_head(tree: Tree(host_node)) -> Nil {
   case ffi.get_ref(tree.head_dirty) {
     False -> Nil
@@ -3129,6 +3282,7 @@ fn sync_head(tree: Tree(host_node)) -> Nil {
   }
 }
 
+@target(javascript)
 fn compute_current_head(tree: Tree(host_node)) -> ResolvedHead {
   case ffi.get_ref(tree.has_head_count) <= 0 {
     True -> head.empty_resolved()
@@ -3142,6 +3296,7 @@ fn compute_current_head(tree: Tree(host_node)) -> ResolvedHead {
 
 // --- Logging (Silent No-Op in Production, Enabled in `play`) ---
 
+@target(javascript)
 fn log_event(
   tree: Tree(host_node),
   path: String,
@@ -3161,6 +3316,7 @@ fn log_event(
   }
 }
 
+@target(javascript)
 fn log_inst_event(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -3172,3 +3328,6 @@ fn log_inst_event(
     Some(_) -> log_event(tree, instance.path(inst), kind, detail)
   }
 }
+
+@internal
+pub type JsOnlyTarget

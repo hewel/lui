@@ -1,15 +1,29 @@
+@target(erlang)
+import gleam/bit_array
+@target(erlang)
+import gleam/dict.{type Dict}
 import gleam/dynamic.{type Dynamic}
+@target(erlang)
+import gleam/dynamic/decode
 import gleam/int
 import gleam/json.{type Json}
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
+@target(erlang)
+import gleam/set.{type Set}
+@target(javascript)
 import gleam/string
 import lui/codec.{type Codec, type CodecDiagnostic, type CodecPhase}
 import lui/command.{type Command}
 import lui/component
+@target(javascript)
 import lui/internal/ffi.{type Erased, type MutMap, type MutSet, type Ref}
+@target(erlang)
+import lui/internal/ffi.{type Erased}
+@target(javascript)
 import lui/internal/query_settlement
+@target(javascript)
 import lui/renderer.{type MountOptions}
 import lui/step.{type ReadKey}
 import lui/subscription.{type Subscription}
@@ -63,6 +77,7 @@ pub opaque type QueryBinding(props, model, a, e) {
   )
 }
 
+@target(javascript)
 /// Opaque rollback handle returned by `set_data` and `update_data`.
 pub opaque type OptimisticSnapshot {
   OptimisticSnapshot(
@@ -90,12 +105,15 @@ type NameOwner {
   AmbiguousOwner
 }
 
+@target(javascript)
 type FetchTerminal =
   Result(Erased, Erased)
 
+@target(javascript)
 type FetchWaiter =
   #(fn(FetchTerminal) -> Nil, fn() -> Nil)
 
+@target(javascript)
 type StagedWire {
   StagedWire(
     key: String,
@@ -108,6 +126,7 @@ type StagedWire {
   )
 }
 
+@target(javascript)
 type EntryState {
   EntryState(
     result: AsyncResult(Erased, Erased),
@@ -116,6 +135,7 @@ type EntryState {
   )
 }
 
+@target(javascript)
 type CacheEntry {
   CacheEntry(
     id: Int,
@@ -132,6 +152,7 @@ type CacheEntry {
   )
 }
 
+@target(javascript)
 /// Keyed query cache with in-flight deduplication, stale-while-revalidate,
 /// key/prefix/tag invalidation, optimistic updates with rollback, and SSR dehydration.
 pub opaque type QueryClient {
@@ -147,6 +168,50 @@ pub opaque type QueryClient {
     floor_revision: Ref(Int),
     key_revisions: MutMap(String, Int),
     key_observers: MutMap(String, MutMap(Int, fn() -> Nil)),
+  )
+}
+
+@target(erlang)
+type SnapshotEntry {
+  SnapshotEntry(
+    def_id: Int,
+    name: String,
+    subkey: String,
+    value: Erased,
+    updated_at: Int,
+  )
+}
+
+@target(erlang)
+type WireRow {
+  WireRow(
+    key: String,
+    name: String,
+    subkey: String,
+    value: Dynamic,
+    updated_at: Int,
+  )
+}
+
+@target(erlang)
+type PendingWire {
+  PendingWire(row: WireRow, ordinal: Int, order: Int)
+}
+
+@target(erlang)
+/// Immutable request-local query snapshot.
+pub opaque type QueryClient {
+  QueryClient(
+    id: Int,
+    entries: Dict(String, SnapshotEntry),
+    entry_keys: Set(String),
+    newest_first: List(String),
+    pending_wire: Dict(String, PendingWire),
+    next_wire_order: Int,
+    name_owners: Dict(String, NameOwner),
+    codecs: Dict(String, OwnedCodec),
+    redacted_names: Set(String),
+    options: ClientOptions,
   )
 }
 
@@ -402,11 +467,52 @@ fn def_entry_key(def_id: Int, wire_key: String) -> String {
   "#" <> int.to_string(def_id) <> ":" <> wire_key
 }
 
+@target(javascript)
 fn escape_key_segment(segment: String) -> String {
   segment
   |> string.replace(each: "%", with: "%25")
   |> string.replace(each: ":", with: "%3A")
   |> string.replace(each: "*", with: "%2A")
+}
+
+@target(erlang)
+fn escape_key_segment(segment: String) -> String {
+  let bytes = bit_array.from_string(segment)
+  case has_key_escape_byte(bytes) {
+    False -> segment
+    True ->
+      case
+        escape_key_bytes(bytes, [])
+        |> list.reverse
+        |> bit_array.concat
+        |> bit_array.to_string
+      {
+        Ok(escaped) -> escaped
+        Error(_) -> segment
+      }
+  }
+}
+
+@target(erlang)
+fn has_key_escape_byte(bytes: BitArray) -> Bool {
+  case bytes {
+    <<>> -> False
+    <<b:8, _rest:bits>> if b == 37 || b == 58 || b == 42 -> True
+    <<_b:8, rest:bits>> -> has_key_escape_byte(rest)
+    _ -> False
+  }
+}
+
+@target(erlang)
+fn escape_key_bytes(bytes: BitArray, acc: List(BitArray)) -> List(BitArray) {
+  case bytes {
+    <<>> -> acc
+    <<37:8, rest:bits>> -> escape_key_bytes(rest, [<<"%25":utf8>>, ..acc])
+    <<58:8, rest:bits>> -> escape_key_bytes(rest, [<<"%3A":utf8>>, ..acc])
+    <<42:8, rest:bits>> -> escape_key_bytes(rest, [<<"%2A":utf8>>, ..acc])
+    <<b:8, rest:bits>> -> escape_key_bytes(rest, [<<b:8>>, ..acc])
+    _ -> acc
+  }
 }
 
 // --- QueryClient Lifecycle ---
@@ -430,6 +536,7 @@ pub fn new_client() -> QueryClient {
   new_client_with_options(default_client_options())
 }
 
+@target(javascript)
 pub fn new_client_with_options(options: ClientOptions) -> QueryClient {
   QueryClient(
     id: ffi.next_uid(),
@@ -446,11 +553,13 @@ pub fn new_client_with_options(options: ClientOptions) -> QueryClient {
   )
 }
 
+@target(javascript)
 /// Read-only singleton key for injecting a client through component trees.
 pub fn client_key() -> ReadKey(QueryClient) {
   ffi.query_client_key_once(fn() { step.read_key("lui/query:client") })
 }
 
+@target(javascript)
 /// Register the JSON codec for `def`, also decoding matching pending hydrated rows
 /// when `def` is the unambiguous owner of `def.name` on `client`.
 pub fn register_codec(
@@ -492,6 +601,7 @@ pub fn peek(
   peek_entry_key(client, def_entry_key(def.id, cache_key(def, args)))
 }
 
+@target(javascript)
 fn peek_entry_key(client: QueryClient, entry_key: String) -> AsyncResult(a, e) {
   case ffi.map_get(client.entries, entry_key) {
     None -> Initial
@@ -528,6 +638,7 @@ pub fn read(
   peek_entry_key(client, binding.select_entry_key(model, props))
 }
 
+@target(javascript)
 pub fn observe(
   logic: component.Logic(props, model, msg, event),
   binding: QueryBinding(props, model, a, e),
@@ -546,6 +657,7 @@ pub fn observe(
   })
 }
 
+@target(javascript)
 pub fn with_view(
   logic: component.Logic(props, model, msg, event),
   binding: QueryBinding(props, model, a, e),
@@ -563,12 +675,14 @@ fn live_key(client: QueryClient, entry_key: String) -> String {
   "query:" <> int.to_string(client.id) <> ":" <> entry_key
 }
 
+@target(javascript)
 /// Check whether the cache contains this exact canonical key (either live or pending hydration).
 pub fn has_key(client: QueryClient, key: String) -> Bool {
   ffi.map_has(client.pending_wire, key)
   || list.any(ffi.map_values(client.entries), fn(entry) { entry.key == key })
 }
 
+@target(javascript)
 /// Return the number of entries currently stored in the cache.
 pub fn size(client: QueryClient) -> Int {
   let live_entries = ffi.map_values(client.entries)
@@ -582,6 +696,7 @@ pub fn size(client: QueryClient) -> Int {
   ffi.map_size(client.entries) + pending_only
 }
 
+@target(javascript)
 /// Fetch `(def, args)` with caching, in-flight deduplication, and stale-while-revalidate.
 ///
 /// Returns a cancel thunk that detaches this caller's waiter (and cancels the underlying
@@ -595,6 +710,7 @@ pub fn fetch(
   fetch_with(client, def, args, on_done, noop)
 }
 
+@target(javascript)
 /// Force an immediate refetch for `(def, args)`, cancelling any superseded in-flight fetch.
 pub fn refetch(
   client: QueryClient,
@@ -607,6 +723,7 @@ pub fn refetch(
   start_or_join(client, entry, def, args, Some(fetch_waiter(on_done, noop)))
 }
 
+@target(javascript)
 /// Warm the cache for `(def, args)` if stale and not already in flight.
 pub fn prefetch(
   client: QueryClient,
@@ -627,6 +744,7 @@ pub fn prefetch(
   }
 }
 
+@target(javascript)
 /// Subscribe to live `AsyncResult` transitions for `(def, args)`.
 ///
 /// Immediately emits the current state or starts a stale-while-revalidate fetch.
@@ -671,6 +789,7 @@ pub fn subscribe(
 
 // --- Optimistic Updates & Rollback ---
 
+@target(javascript)
 /// Optimistically write `value` into the cache for `(def, args)`, notifying subscribers,
 /// and return an `OptimisticSnapshot` that can undo the write via `rollback`.
 pub fn set_data(
@@ -696,6 +815,7 @@ pub fn set_data(
   OptimisticSnapshot(client, entry, write_token, previous, previous_wire)
 }
 
+@target(javascript)
 /// Optimistically transform the current cached value (`Option(a)`) for `(def, args)`,
 /// returning an `OptimisticSnapshot` for rollback on mutation error.
 pub fn update_data(
@@ -708,6 +828,7 @@ pub fn update_data(
   set_data(client, def, args, updater(current))
 }
 
+@target(javascript)
 /// Restore the preceding state if this optimistic write still owns the live entry.
 pub fn rollback(snapshot: OptimisticSnapshot) -> Nil {
   let entry = snapshot.entry
@@ -735,6 +856,7 @@ pub fn rollback(snapshot: OptimisticSnapshot) -> Nil {
   }
 }
 
+@target(javascript)
 /// Remove a single cached entry and cancel any in-flight request for it.
 pub fn remove_data(
   client: QueryClient,
@@ -759,6 +881,7 @@ pub fn remove_data(
   }
 }
 
+@target(javascript)
 /// Cancel all in-flight fetches and clear every entry from the cache.
 pub fn clear(client: QueryClient) -> Nil {
   let entries = ffi.map_values(client.entries)
@@ -777,6 +900,7 @@ pub fn clear(client: QueryClient) -> Nil {
   })
 }
 
+@target(javascript)
 /// Alias of `clear` for tearing down a `QueryClient`.
 pub fn dispose(client: QueryClient) -> Nil {
   clear(client)
@@ -784,12 +908,14 @@ pub fn dispose(client: QueryClient) -> Nil {
 
 // --- Invalidation (Key, Entry, Query, Prefix, Tag) ---
 
+@target(javascript)
 /// Invalidate all entries matching this exact canonical cache key string.
 pub fn invalidate_key(client: QueryClient, key: String) -> Nil {
   let _ = ffi.map_delete(client.pending_wire, key)
   invalidate_matching(client, fn(entry) { entry.key == key })
 }
 
+@target(javascript)
 /// Invalidate a specific `(def, args)` entry.
 pub fn invalidate_entry(
   client: QueryClient,
@@ -804,12 +930,14 @@ pub fn invalidate_entry(
   }
 }
 
+@target(javascript)
 /// Invalidate all cached entries belonging to `def`.
 pub fn invalidate_query(client: QueryClient, def: QueryDef(args, a, e)) -> Nil {
   delete_pending_wire_matching(client, fn(wire) { wire.name == def.name })
   invalidate_matching(client, fn(entry) { entry.def_id == def.id })
 }
 
+@target(javascript)
 /// Invalidate every cached entry whose canonical cache key starts with `prefix`.
 pub fn invalidate_prefix(client: QueryClient, prefix: String) -> Nil {
   delete_pending_wire_matching(client, fn(wire) {
@@ -820,6 +948,7 @@ pub fn invalidate_prefix(client: QueryClient, prefix: String) -> Nil {
   })
 }
 
+@target(javascript)
 /// Invalidate every cached entry tagged with `tag`.
 pub fn invalidate_tag(client: QueryClient, tag: String) -> Nil {
   invalidate_matching(client, fn(entry) {
@@ -827,6 +956,7 @@ pub fn invalidate_tag(client: QueryClient, tag: String) -> Nil {
   })
 }
 
+@target(javascript)
 /// Invalidate a batch of keys, prefixes, or tags (used by `MountOptions.on_invalidate`).
 ///
 /// Matches exact canonical keys, query names, canonical key prefixes ending in `*`
@@ -840,6 +970,7 @@ pub fn invalidate_keys(client: QueryClient, keys: List(String)) -> Nil {
   })
 }
 
+@target(javascript)
 fn matches_wire_invalidation(wire: StagedWire, token: String) -> Bool {
   case token {
     "tag:" <> _ -> False
@@ -853,6 +984,7 @@ fn matches_wire_invalidation(wire: StagedWire, token: String) -> Bool {
   }
 }
 
+@target(javascript)
 fn matches_invalidation(entry: CacheEntry, token: String) -> Bool {
   case token {
     "tag:" <> tag -> list.contains(ffi.get_ref(entry.tags), tag)
@@ -867,6 +999,7 @@ fn matches_invalidation(entry: CacheEntry, token: String) -> Bool {
   }
 }
 
+@target(javascript)
 fn invalidate_matching(
   client: QueryClient,
   matches: fn(CacheEntry) -> Bool,
@@ -878,6 +1011,7 @@ fn invalidate_matching(
 
 // --- SSR Dehydration & Hydration ---
 
+@target(javascript)
 /// Serialize non-redacted `Success` entries with unambiguously registered codecs into a v2 snapshot.
 pub fn dehydrate(client: QueryClient) -> String {
   let staged_rows =
@@ -941,6 +1075,7 @@ pub fn dehydrate_for_script(client: QueryClient) -> String {
   ffi.escape_json_for_script(dehydrate(client))
 }
 
+@target(javascript)
 /// Restore a dehydrated JSON snapshot into `client`, updating existing or creating new cache
 /// entries and notifying any already-attached subscribers.
 pub fn hydrate(client: QueryClient, raw_json: String) -> Result(Nil, String) {
@@ -982,6 +1117,7 @@ pub fn hydrate(client: QueryClient, raw_json: String) -> Result(Nil, String) {
 
 // --- Command & Subscription Integration Helpers ---
 
+@target(javascript)
 /// Build a cancellable `Command(msg)` that fetches `(def, args)` through `client`.
 pub fn fetch_command(
   client: QueryClient,
@@ -996,6 +1132,7 @@ pub fn fetch_command(
   })
 }
 
+@target(javascript)
 /// Build a command with typed fetch failures and an explicit cancellation outcome.
 pub fn fallible_fetch_command(
   client: QueryClient,
@@ -1013,6 +1150,7 @@ pub fn fallible_fetch_command(
   })
 }
 
+@target(javascript)
 /// Build a silent fire-and-forget `Command` that prefetches `(def, args)` into `client`.
 pub fn prefetch_command(
   client: QueryClient,
@@ -1024,6 +1162,7 @@ pub fn prefetch_command(
   })
 }
 
+@target(javascript)
 /// Build a silent `Command` that invalidates `keys` on `client`.
 pub fn invalidate_command(
   client: QueryClient,
@@ -1032,6 +1171,7 @@ pub fn invalidate_command(
   command.noop_task("query:invalidate", fn() { invalidate_keys(client, keys) })
 }
 
+@target(javascript)
 /// Build a keyed `Subscription(msg)` watching `(def, args)` on `client`.
 ///
 /// Re-renders with the same cache key keep the underlying cache subscription alive
@@ -1059,6 +1199,7 @@ pub fn subscription(
   watch_subscription(client, def, args, to_msg)
 }
 
+@target(javascript)
 /// Wire `MountOptions.on_invalidate` so `command.invalidate` / `command.with_invalidate`
 /// automatically invalidate matching entries on `client`.
 pub fn attach_to_mount_options(
@@ -1074,10 +1215,12 @@ fn noop() -> Nil {
   Nil
 }
 
+@target(javascript)
 fn coerce_result(raw: AsyncResult(Erased, Erased)) -> AsyncResult(a, e) {
   ffi.unsafe_coerce(raw)
 }
 
+@target(javascript)
 fn get_or_create_entry(
   client: QueryClient,
   def: QueryDef(args, a, e),
@@ -1097,6 +1240,7 @@ fn get_or_create_entry(
   entry
 }
 
+@target(javascript)
 fn find_or_create_entry(
   client: QueryClient,
   def_id: Int,
@@ -1128,6 +1272,7 @@ fn find_or_create_entry(
   }
 }
 
+@target(javascript)
 fn is_live(client: QueryClient, entry: CacheEntry) -> Bool {
   case ffi.map_get(client.entries, entry.entry_key) {
     Some(current) -> current.id == entry.id
@@ -1135,6 +1280,7 @@ fn is_live(client: QueryClient, entry: CacheEntry) -> Bool {
   }
 }
 
+@target(javascript)
 fn is_ambiguous_name(client: QueryClient, name: String) -> Bool {
   case ffi.map_get(client.name_owners, name) {
     Some(AmbiguousOwner) -> True
@@ -1142,6 +1288,7 @@ fn is_ambiguous_name(client: QueryClient, name: String) -> Bool {
   }
 }
 
+@target(javascript)
 fn record_name_owner(client: QueryClient, name: String, def_id: Int) -> Nil {
   case ffi.map_get(client.name_owners, name) {
     None -> ffi.map_set(client.name_owners, name, SingleOwner(def_id))
@@ -1155,6 +1302,7 @@ fn record_name_owner(client: QueryClient, name: String, def_id: Int) -> Nil {
   }
 }
 
+@target(javascript)
 fn delete_pending_wire_matching(
   client: QueryClient,
   matches: fn(StagedWire) -> Bool,
@@ -1170,6 +1318,7 @@ fn delete_pending_wire_matching(
   })
 }
 
+@target(javascript)
 fn remember_redaction(client: QueryClient, def: QueryDef(args, a, e)) -> Nil {
   case def.redacted && !ffi.set_has(client.redacted_names, def.name) {
     False -> Nil
@@ -1181,6 +1330,7 @@ fn remember_redaction(client: QueryClient, def: QueryDef(args, a, e)) -> Nil {
   }
 }
 
+@target(javascript)
 fn decode_staged_wire(
   client: QueryClient,
   wire: StagedWire,
@@ -1269,6 +1419,7 @@ fn diagnose(
   }
 }
 
+@target(javascript)
 fn fresh_value(
   client: QueryClient,
   entry: CacheEntry,
@@ -1289,6 +1440,7 @@ fn fresh_value(
   }
 }
 
+@target(javascript)
 fn is_entry_fresh(
   client: QueryClient,
   entry: CacheEntry,
@@ -1297,6 +1449,7 @@ fn is_entry_fresh(
   option.is_some(fresh_value(client, entry, stale_ms))
 }
 
+@target(javascript)
 fn fetch_with(
   client: QueryClient,
   def: QueryDef(args, a, e),
@@ -1324,6 +1477,7 @@ fn fetch_with(
   }
 }
 
+@target(javascript)
 fn fetch_waiter(
   on_done: fn(Result(a, e)) -> Nil,
   on_cancel: fn() -> Nil,
@@ -1331,6 +1485,7 @@ fn fetch_waiter(
   #(fn(outcome) { on_done(ffi.unsafe_coerce(outcome)) }, on_cancel)
 }
 
+@target(javascript)
 fn start_or_join(
   client: QueryClient,
   entry: CacheEntry,
@@ -1353,6 +1508,7 @@ fn start_or_join(
   }
 }
 
+@target(javascript)
 fn join_fetch(
   client: QueryClient,
   entry: CacheEntry,
@@ -1366,6 +1522,7 @@ fn join_fetch(
   })
 }
 
+@target(javascript)
 fn to_waiting_state(
   current: AsyncResult(Erased, Erased),
   drop_previous: Bool,
@@ -1385,6 +1542,7 @@ fn to_waiting_state(
   }
 }
 
+@target(javascript)
 fn to_idle_state(
   current: AsyncResult(Erased, Erased),
 ) -> AsyncResult(Erased, Erased) {
@@ -1397,6 +1555,7 @@ fn to_idle_state(
   }
 }
 
+@target(javascript)
 fn start_fetch(
   client: QueryClient,
   entry: CacheEntry,
@@ -1429,6 +1588,7 @@ fn start_fetch(
   unsubscribe
 }
 
+@target(javascript)
 fn settle_fetch(
   client: QueryClient,
   entry: CacheEntry,
@@ -1461,6 +1621,7 @@ fn settle_fetch(
   })
 }
 
+@target(javascript)
 fn maybe_cancel_if_unused(client: QueryClient, entry: CacheEntry) -> Nil {
   case
     query_settlement.current(entry.settlement),
@@ -1475,6 +1636,7 @@ fn maybe_cancel_if_unused(client: QueryClient, entry: CacheEntry) -> Nil {
   }
 }
 
+@target(javascript)
 fn cancel_in_flight(
   client: QueryClient,
   entry: CacheEntry,
@@ -1504,6 +1666,7 @@ fn cancel_in_flight(
   }
 }
 
+@target(javascript)
 fn invalidate_cache_entry(client: QueryClient, entry: CacheEntry) -> Nil {
   case is_live(client, entry) {
     False -> Nil
@@ -1531,6 +1694,7 @@ fn invalidate_cache_entry(client: QueryClient, entry: CacheEntry) -> Nil {
   }
 }
 
+@target(javascript)
 fn publish_entry(
   client: QueryClient,
   entry: CacheEntry,
@@ -1550,6 +1714,7 @@ fn publish_entry(
   notify_key_observers(client, entry.entry_key, revision)
 }
 
+@target(javascript)
 fn current_key_revision(client: QueryClient, entry_key: String) -> Int {
   option.unwrap(
     ffi.map_get(client.key_revisions, entry_key),
@@ -1557,6 +1722,7 @@ fn current_key_revision(client: QueryClient, entry_key: String) -> Int {
   )
 }
 
+@target(javascript)
 fn bump_key_revision(client: QueryClient, entry_key: String) -> Int {
   let revision = ffi.get_ref(client.next_revision) + 1
   ffi.set_ref(client.next_revision, revision)
@@ -1564,6 +1730,7 @@ fn bump_key_revision(client: QueryClient, entry_key: String) -> Int {
   revision
 }
 
+@target(javascript)
 fn reclaim_key_revision_if_unused(
   client: QueryClient,
   entry_key: String,
@@ -1584,6 +1751,7 @@ fn reclaim_key_revision_if_unused(
   }
 }
 
+@target(javascript)
 fn subscribe_key_observer(
   client: QueryClient,
   entry_key: String,
@@ -1610,6 +1778,7 @@ fn subscribe_key_observer(
   }
 }
 
+@target(javascript)
 fn notify_key_observers(
   client: QueryClient,
   entry_key: String,
@@ -1633,4 +1802,466 @@ fn notify_key_observers(
 fn run_guarded(callback: fn() -> Nil) -> Nil {
   let _ = ffi.try_call(callback)
   Nil
+}
+
+// --- Immutable BEAM snapshots ---
+
+@target(erlang)
+pub fn new_client_with_options(options: ClientOptions) -> QueryClient {
+  QueryClient(
+    id: ffi.next_uid(),
+    entries: dict.new(),
+    entry_keys: set.new(),
+    newest_first: [],
+    pending_wire: dict.new(),
+    next_wire_order: 0,
+    name_owners: dict.new(),
+    codecs: dict.new(),
+    redacted_names: set.new(),
+    options: options,
+  )
+}
+
+@target(erlang)
+/// Read-only singleton key for injecting a client through component trees.
+pub fn client_key() -> ReadKey(QueryClient) {
+  step.reserved_read_key("lui/query:client", "lui/query:client")
+}
+
+@target(erlang)
+fn peek_entry_key(client: QueryClient, entry_key: String) -> AsyncResult(a, e) {
+  case dict.get(client.entries, entry_key) {
+    Error(Nil) -> Initial
+    Ok(entry) ->
+      Success(ffi.unsafe_coerce(entry.value), False, entry.updated_at)
+  }
+}
+
+@target(erlang)
+/// No live observer is needed for immutable request snapshots.
+pub fn observe(
+  logic: component.Logic(props, model, msg, event),
+  _binding: QueryBinding(props, model, a, e),
+) -> component.Logic(props, model, msg, event) {
+  logic
+}
+
+@target(erlang)
+pub fn with_view(
+  logic: component.Logic(props, model, msg, event),
+  binding: QueryBinding(props, model, a, e),
+  view: fn(view.ViewContext(msg), model, props, AsyncResult(a, e)) ->
+    view.Node(msg),
+) -> component.Component(props, model, msg, event) {
+  component.with_view(logic, fn(context, model, props) {
+    view(context, model, props, read(binding, model, props))
+  })
+}
+
+@target(erlang)
+/// Check for a live entry or a pending wire row with this canonical key.
+pub fn has_key(client: QueryClient, key: String) -> Bool {
+  set.contains(client.entry_keys, key) || dict.has_key(client.pending_wire, key)
+}
+
+@target(erlang)
+/// Count cached entries and pending rows that don't overlap a live entry.
+pub fn size(client: QueryClient) -> Int {
+  dict.fold(client.pending_wire, dict.size(client.entries), fn(count, key, _) {
+    case set.contains(client.entry_keys, key) {
+      True -> count
+      False -> count + 1
+    }
+  })
+}
+
+@target(erlang)
+/// Register a codec on a new snapshot and decode any matching staged rows.
+pub fn with_registered_codec(
+  client: QueryClient,
+  def: QueryDef(args, a, e),
+  value_codec: Codec(a),
+) -> QueryClient {
+  let client = remember_snapshot_definition(client, def)
+  case excludes_wire(client, def.name) {
+    True -> client
+    False -> {
+      let erased_codec =
+        ErasedCodec(
+          encode: fn(raw) { codec.to_json(value_codec, ffi.unsafe_coerce(raw)) },
+          decode: fn(raw) {
+            result.map(codec.from_dynamic(value_codec, raw), ffi.unsafe_coerce)
+          },
+        )
+      let owner = OwnedCodec(def.id, erased_codec)
+      let client =
+        QueryClient(
+          ..client,
+          codecs: dict.insert(client.codecs, def.name, owner),
+        )
+      client.pending_wire
+      |> dict.fold([], fn(rows, _, wire) {
+        case wire.row.name == def.name {
+          True -> [wire, ..rows]
+          False -> rows
+        }
+      })
+      |> list.sort(fn(left, right) { int.compare(left.order, right.order) })
+      |> list.fold(client, fn(client, wire) {
+        let client =
+          QueryClient(
+            ..client,
+            pending_wire: dict.delete(client.pending_wire, wire.row.key),
+          )
+        decode_snapshot_row(client, owner, wire.row, wire.ordinal)
+      })
+    }
+  }
+}
+
+@target(erlang)
+/// Store a settled value in a new snapshot, preserving the entry's insertion order.
+pub fn seed(
+  client: QueryClient,
+  def: QueryDef(args, a, e),
+  args: args,
+  value: a,
+  updated_at: Int,
+) -> Result(QueryClient, String) {
+  case valid_timestamp(updated_at) {
+    False -> Error("updated_at must be a non-negative safe integer")
+    True -> {
+      let subkey = def.key_fn(args)
+      let key = storage_key(def.name, subkey)
+      let client = remember_snapshot_definition(client, def)
+      let client =
+        QueryClient(
+          ..client,
+          pending_wire: dict.delete(client.pending_wire, key),
+        )
+      Ok(put_snapshot_entry(
+        client,
+        key,
+        SnapshotEntry(
+          def.id,
+          def.name,
+          subkey,
+          ffi.unsafe_coerce(value),
+          updated_at,
+        ),
+      ))
+    }
+  }
+}
+
+@target(erlang)
+/// Restore valid wire rows into a new snapshot. Invalid envelopes change nothing.
+pub fn restore_snapshot(
+  client: QueryClient,
+  raw_json: String,
+) -> Result(QueryClient, String) {
+  use raw <- result.try(ffi.parse_wire(raw_json))
+  let envelope = {
+    use version <- decode.field("v", decode.dynamic)
+    use rows <- decode.field("rows", decode.list(of: decode.dynamic))
+    decode.success(#(version, rows))
+  }
+  use #(version, rows) <- result.try(result.replace_error(
+    decode.run(raw, envelope),
+    "invalid JSON",
+  ))
+  let integer = codec.int()
+  case codec.from_dynamic(integer, version) {
+    Ok(2) -> {
+      use validated <- result.try(validate_snapshot_rows(rows, integer))
+      Ok(
+        list.index_fold(validated, client, fn(client, row, ordinal) {
+          case excludes_wire(client, row.name) {
+            True -> client
+            False ->
+              case dict.get(client.codecs, row.name) {
+                Ok(owner) -> decode_snapshot_row(client, owner, row, ordinal)
+                Error(Nil) -> {
+                  diagnose(client, ordinal, codec.Decode, "missing codec")
+                  stage_snapshot_row(client, row, ordinal)
+                }
+              }
+          }
+        }),
+      )
+    }
+    Ok(_) | Error(_) -> Error("invalid JSON")
+  }
+}
+
+@target(erlang)
+fn validate_snapshot_rows(
+  rows: List(Dynamic),
+  integer: Codec(Int),
+) -> Result(List(WireRow), String) {
+  let array = decode.list(of: decode.dynamic)
+  use #(_, reversed) <- result.try(
+    list.try_fold(rows, #(set.new(), []), fn(acc, raw) {
+      let #(seen, rows) = acc
+      case decode.run(raw, array) {
+        Ok([name, subkey, value, timestamp]) ->
+          case
+            decode.run(name, decode.string),
+            decode.run(subkey, decode.string),
+            codec.from_dynamic(integer, timestamp)
+          {
+            Ok(name), Ok(subkey), Ok(updated_at) if updated_at >= 0 -> {
+              let key = storage_key(name, subkey)
+              case set.contains(seen, key) {
+                True -> Error("invalid JSON")
+                False ->
+                  Ok(
+                    #(set.insert(seen, key), [
+                      WireRow(key, name, subkey, value, updated_at),
+                      ..rows
+                    ]),
+                  )
+              }
+            }
+            _, _, _ -> Error("invalid JSON")
+          }
+        Ok(_) | Error(_) -> Error("invalid JSON")
+      }
+    }),
+  )
+  Ok(list.reverse(reversed))
+}
+
+@target(erlang)
+fn valid_timestamp(updated_at: Int) -> Bool {
+  updated_at >= 0 && ffi.is_safe_int(updated_at)
+}
+
+@target(erlang)
+fn excludes_wire(client: QueryClient, name: String) -> Bool {
+  set.contains(client.redacted_names, name)
+  || dict.get(client.name_owners, name) == Ok(AmbiguousOwner)
+}
+
+@target(erlang)
+fn remember_snapshot_definition(
+  client: QueryClient,
+  def: QueryDef(args, a, e),
+) -> QueryClient {
+  let client = case
+    def.redacted && !set.contains(client.redacted_names, def.name)
+  {
+    True ->
+      QueryClient(
+        ..client,
+        redacted_names: set.insert(client.redacted_names, def.name),
+      )
+      |> forget_wire_name(def.name)
+    False -> client
+  }
+  case dict.get(client.name_owners, def.name) {
+    Error(Nil) ->
+      QueryClient(
+        ..client,
+        name_owners: dict.insert(
+          client.name_owners,
+          def.name,
+          SingleOwner(def.id),
+        ),
+      )
+    Ok(SingleOwner(id)) if id != def.id ->
+      QueryClient(
+        ..client,
+        name_owners: dict.insert(client.name_owners, def.name, AmbiguousOwner),
+      )
+      |> forget_wire_name(def.name)
+    Ok(_) -> client
+  }
+}
+
+@target(erlang)
+fn forget_wire_name(client: QueryClient, name: String) -> QueryClient {
+  QueryClient(
+    ..client,
+    codecs: dict.delete(client.codecs, name),
+    pending_wire: dict.filter(client.pending_wire, fn(_, wire) {
+      wire.row.name != name
+    }),
+  )
+}
+
+@target(erlang)
+fn put_snapshot_entry(
+  client: QueryClient,
+  key: String,
+  entry: SnapshotEntry,
+) -> QueryClient {
+  let entry_key = def_entry_key(entry.def_id, key)
+  let #(entry_keys, newest_first) = case
+    dict.has_key(client.entries, entry_key)
+  {
+    True -> #(client.entry_keys, client.newest_first)
+    False -> #(set.insert(client.entry_keys, key), [
+      entry_key,
+      ..client.newest_first
+    ])
+  }
+  QueryClient(
+    ..client,
+    entries: dict.insert(client.entries, entry_key, entry),
+    entry_keys:,
+    newest_first:,
+  )
+}
+
+@target(erlang)
+fn stage_snapshot_row(
+  client: QueryClient,
+  row: WireRow,
+  ordinal: Int,
+) -> QueryClient {
+  let #(order, next_order) = case dict.get(client.pending_wire, row.key) {
+    Ok(previous) -> #(previous.order, client.next_wire_order)
+    Error(Nil) -> #(client.next_wire_order, client.next_wire_order + 1)
+  }
+  QueryClient(
+    ..client,
+    pending_wire: dict.insert(
+      client.pending_wire,
+      row.key,
+      PendingWire(row, ordinal, order),
+    ),
+    next_wire_order: next_order,
+  )
+}
+
+@target(erlang)
+fn decode_snapshot_row(
+  client: QueryClient,
+  owner: OwnedCodec,
+  row: WireRow,
+  ordinal: Int,
+) -> QueryClient {
+  case owner.codec.decode(row.value) {
+    Ok(value) ->
+      put_snapshot_entry(
+        client,
+        row.key,
+        SnapshotEntry(owner.def_id, row.name, row.subkey, value, row.updated_at),
+      )
+    Error(message) -> {
+      diagnose(client, ordinal, codec.Decode, message)
+      client
+    }
+  }
+}
+
+@target(erlang)
+/// Serialize successful values with unambiguous, non-redacted codecs into a v2 snapshot.
+pub fn dehydrate(client: QueryClient) -> String {
+  let rows =
+    client.newest_first
+    |> list.reverse
+    |> list.index_fold([], fn(rows, key, ordinal) {
+      case dict.get(client.entries, key) {
+        Error(Nil) -> rows
+        Ok(entry) ->
+          case
+            set.contains(client.redacted_names, entry.name)
+            || dict.get(client.name_owners, entry.name) == Ok(AmbiguousOwner)
+          {
+            True -> rows
+            False ->
+              case encode_snapshot_entry(client, entry) {
+                Ok(row) -> [row, ..rows]
+                Error(message) -> {
+                  diagnose(client, ordinal, codec.Encode, message)
+                  rows
+                }
+              }
+          }
+      }
+    })
+    |> list.reverse
+  json.object([#("v", json.int(2)), #("rows", json.preprocessed_array(rows))])
+  |> json.to_string
+}
+
+@target(erlang)
+fn encode_snapshot_entry(
+  client: QueryClient,
+  entry: SnapshotEntry,
+) -> Result(Json, String) {
+  use Nil <- result.try(case valid_timestamp(entry.updated_at) {
+    True -> Ok(Nil)
+    False -> Error("updated_at must be a non-negative safe integer")
+  })
+  use encoded <- result.try(
+    case
+      dict.get(client.name_owners, entry.name),
+      dict.get(client.codecs, entry.name)
+    {
+      Ok(AmbiguousOwner), _ -> Error("ambiguous codec")
+      _, Ok(OwnedCodec(owner_id, value_codec)) if owner_id == entry.def_id ->
+        value_codec.encode(entry.value)
+      _, Ok(_) -> Error("ambiguous codec")
+      _, Error(Nil) -> Error("missing codec")
+    },
+  )
+  Ok(
+    json.preprocessed_array([
+      json.string(entry.name),
+      json.string(entry.subkey),
+      encoded,
+      json.int(entry.updated_at),
+    ]),
+  )
+}
+
+@target(erlang)
+pub fn fetch_command(
+  _client: QueryClient,
+  def: QueryDef(args, a, e),
+  args: args,
+  _to_msg: fn(Result(a, e)) -> msg,
+) -> Command(msg) {
+  command.noop_task("query:" <> cache_key(def, args), noop)
+}
+
+@target(erlang)
+pub fn fallible_fetch_command(
+  _client: QueryClient,
+  def: QueryDef(args, a, e),
+  args: args,
+) -> command.Unmatched(a, FetchError(e)) {
+  command.fallible_task("query:" <> cache_key(def, args), fn(_, _) { noop })
+}
+
+@target(erlang)
+pub fn prefetch_command(
+  _client: QueryClient,
+  def: QueryDef(args, a, e),
+  args: args,
+) -> Command(msg) {
+  command.noop_task("query:prefetch:" <> cache_key(def, args), noop)
+}
+
+@target(erlang)
+pub fn invalidate_command(
+  _client: QueryClient,
+  _keys: List(String),
+) -> Command(msg) {
+  command.noop_task("query:invalidate", noop)
+}
+
+@target(erlang)
+pub fn watch_subscription(
+  client: QueryClient,
+  def: QueryDef(args, a, e),
+  args: args,
+  to_msg: fn(AsyncResult(a, e)) -> msg,
+) -> Subscription(msg) {
+  let key = live_key(client, def_entry_key(def.id, cache_key(def, args)))
+  subscription.make_keyed_as(def.sub_key, key, key, fn(_) { noop })
+  |> subscription.map(to_msg)
 }

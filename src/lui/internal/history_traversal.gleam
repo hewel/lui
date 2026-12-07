@@ -1,16 +1,21 @@
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import gleam/result
+@target(javascript)
 import lui/internal/ffi.{type Ref}
 
 pub type Stamp =
   #(String, String, Int)
 
+@target(javascript)
 pub type ObservedEntry =
   #(String, Option(Stamp))
 
 pub type ManagedEntry =
   #(String, Stamp)
 
+@target(javascript)
 pub type NativeHistoryOps {
   NativeHistoryOps(
     open: fn() -> Result(ManagedEntry, String),
@@ -22,6 +27,7 @@ pub type NativeHistoryOps {
   )
 }
 
+@target(javascript)
 pub type Driver {
   Driver(
     open: fn() -> Result(ManagedEntry, String),
@@ -33,12 +39,14 @@ pub type Driver {
   )
 }
 
+@target(javascript)
 type Phase {
   Idle
   HandlingPop
   Compensating(expected: Stamp)
 }
 
+@target(javascript)
 type Cursor {
   Cursor(
     stamp: Option(Stamp),
@@ -48,10 +56,12 @@ type Cursor {
   )
 }
 
+@target(javascript)
 type Listener {
   Listener(generation: Int, unsubscribe: fn() -> Nil)
 }
 
+@target(javascript)
 pub fn new(ops: NativeHistoryOps) -> Driver {
   let cursor = ffi.new_ref(Cursor(None, 0, Idle, None))
   let listener = ffi.new_ref(None)
@@ -65,6 +75,7 @@ pub fn new(ops: NativeHistoryOps) -> Driver {
   )
 }
 
+@target(javascript)
 fn record_write(
   cursor: Ref(Cursor),
   outcome: Result(ManagedEntry, String),
@@ -76,6 +87,7 @@ fn record_write(
   Ok(entry)
 }
 
+@target(javascript)
 fn request_go(
   ops: NativeHistoryOps,
   cursor: Ref(Cursor),
@@ -91,6 +103,7 @@ fn request_go(
   }
 }
 
+@target(javascript)
 fn install_listener(
   ops: NativeHistoryOps,
   cursor: Ref(Cursor),
@@ -115,6 +128,7 @@ fn install_listener(
   Ok(fn() { release_listener(cursor, listener, generation) })
 }
 
+@target(javascript)
 fn release_listener(
   cursor: Ref(Cursor),
   listener: Ref(Option(Listener)),
@@ -134,6 +148,7 @@ fn release_listener(
   }
 }
 
+@target(javascript)
 fn observe_pop(
   ops: NativeHistoryOps,
   cursor: Ref(Cursor),
@@ -167,6 +182,7 @@ fn observe_pop(
   }
 }
 
+@target(javascript)
 fn compensate(
   ops: NativeHistoryOps,
   cursor: Ref(Cursor),
@@ -198,6 +214,7 @@ fn compensate(
   }
 }
 
+@target(javascript)
 fn publish_unreversible(
   ops: NativeHistoryOps,
   cursor: Ref(Cursor),
@@ -215,6 +232,7 @@ fn publish_unreversible(
   }
 }
 
+@target(javascript)
 fn commit_pop(
   ops: NativeHistoryOps,
   cursor: Ref(Cursor),
@@ -224,6 +242,7 @@ fn commit_pop(
   dispatch_queued(ops, current.queued_delta)
 }
 
+@target(javascript)
 fn dispatch_queued(ops: NativeHistoryOps, queued_delta: Option(Int)) -> Nil {
   case queued_delta {
     Some(delta) if delta != 0 -> {

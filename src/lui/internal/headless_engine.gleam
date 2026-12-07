@@ -1,8 +1,13 @@
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import lui/internal/ffi.{type Erased}
+@target(javascript)
 import lui/internal/instance.{type Instance}
+@target(javascript)
 import lui/view.{type HeadlessSpec, type Node}
 
+@target(javascript)
 /// Zero-class static ops tuple passed alongside `tree` from `runtime`.
 pub type HeadlessOps(
   tree,
@@ -44,6 +49,7 @@ pub type HeadlessOps(
     fn(tree, Instance(h)) -> Nil,
   )
 
+@target(javascript)
 pub fn register(
   logic_data_fn: Erased,
   def_id_fn: Erased,
@@ -61,6 +67,7 @@ pub fn register(
   )
 }
 
+@target(javascript)
 fn render_headless_initial_vnode(
   inst: Instance(h),
   initial_model: Erased,
@@ -84,6 +91,7 @@ fn render_headless_initial_vnode(
   }
 }
 
+@target(javascript)
 fn mount_headless_spec_impl(
   ops: HeadlessOps(tree, h, mnode, scope, cursor),
   tree: tree,
@@ -104,6 +112,7 @@ fn mount_headless_spec_impl(
   )
 }
 
+@target(javascript)
 fn patch_headless_spec_impl(
   ops: HeadlessOps(tree, h, mnode, scope, cursor),
   tree: tree,
@@ -182,6 +191,7 @@ fn patch_headless_spec_impl(
   }
 }
 
+@target(javascript)
 fn rerender_headless_impl(
   ops: HeadlessOps(tree, h, mnode, scope, cursor),
   tree: tree,
@@ -236,6 +246,7 @@ fn rerender_headless_impl(
   }
 }
 
+@target(javascript)
 fn render_headless_with_parts(
   ops: HeadlessOps(tree, h, mnode, scope, cursor),
   tree: tree,
@@ -260,3 +271,6 @@ fn render_headless_with_parts(
     Ok(True) -> ops.10(tree, inst)
   }
 }
+
+@internal
+pub type JsOnlyTarget

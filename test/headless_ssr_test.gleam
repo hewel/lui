@@ -1,26 +1,49 @@
+@target(javascript)
 import gleam/dynamic/decode
+@target(javascript)
 import gleam/int
+@target(javascript)
 import gleam/json
+@target(javascript)
 import gleam/list
+@target(javascript)
 import gleam/option.{None, Some}
+@target(javascript)
 import gleam/string
+@target(javascript)
 import gleeunit/should
+@target(javascript)
 import lui/codec
+@target(javascript)
 import lui/command
+@target(javascript)
 import lui/component
+@target(javascript)
 import lui/head
+@target(javascript)
 import lui/html
+@target(javascript)
 import lui/html/hydrate
+@target(javascript)
 import lui/html/server
+@target(javascript)
 import lui/internal/ffi
+@target(javascript)
 import lui/renderer.{LogDrawn, LogMessage, LogMounted}
+@target(javascript)
 import lui/step
+@target(javascript)
 import lui/testing/play
+@target(javascript)
 import lui/testing/scene
+@target(javascript)
 import lui/testing/story
+@target(javascript)
 import lui/testing/test_host
+@target(javascript)
 import lui/view.{type Part, Attribute, EventOptions, PreventAlways}
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "throw_error")
 fn throw_error(message: String) -> Nil
 
@@ -28,11 +51,13 @@ fn throw_error(message: String) -> Nil
 // 1. Headless `parts` Component (`Disclosure` Pattern)
 // =============================================================================
 
+@target(javascript)
 type DisclosureMsg {
   ToggleDisclosure
   SetDisclosure(Bool)
 }
 
+@target(javascript)
 type DisclosureParts {
   DisclosureParts(
     is_open: Bool,
@@ -43,14 +68,17 @@ type DisclosureParts {
   )
 }
 
+@target(javascript)
 type AccordionMsg {
   IncParent
 }
 
+@target(javascript)
 type AccordionModel {
   AccordionModel(parent_count: Int)
 }
 
+@target(javascript)
 fn make_disclosure(
   parts_counter: ffi.Ref(Int),
 ) -> component.HeadlessComponent(
@@ -115,6 +143,7 @@ fn make_disclosure(
   )
 }
 
+@target(javascript)
 pub fn headless_disclosure_parts_scoped_ids_and_isolation_test() {
   let parent_renders = ffi.new_ref(0)
   let d1_parts_renders = ffi.new_ref(0)
@@ -259,11 +288,13 @@ pub fn headless_disclosure_parts_scoped_ids_and_isolation_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 type LayeredHostMsg {
   ConsumerClicked
   HeadlessEmitted(Bool)
 }
 
+@target(javascript)
 pub fn headless_part_composition_token_merge_and_event_layering_test() {
   let order = ffi.vec_new()
 
@@ -392,26 +423,31 @@ pub fn headless_part_composition_token_merge_and_event_layering_test() {
 // 2. `shares` / `reads` / `step.send` Fine-Grained Selective Re-Rendering
 // =============================================================================
 
+@target(javascript)
 type ProviderModel {
   ProviderModel(open: Bool, touches: Int)
 }
 
+@target(javascript)
 type ProviderMsg {
   Touch
   Open
   Close
 }
 
+@target(javascript)
 type PokerMsg {
   SendTouch
   SendOpen
   SendClose
 }
 
+@target(javascript)
 type OnChangeReaderMsg {
   ObservedOpen(Bool)
 }
 
+@target(javascript)
 pub fn shares_reads_step_send_selective_rerender_test() {
   let open_key: step.SharedKey(Bool, ProviderMsg) =
     step.shared_key("test:provider-open")
@@ -591,14 +627,17 @@ pub fn shares_reads_step_send_selective_rerender_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 type ScopeMsg {
   SetScope(String)
 }
 
+@target(javascript)
 type ScopePokerMsg {
   PokeScope(String)
 }
 
+@target(javascript)
 pub fn shares_reads_optional_and_nested_shadowing_test() {
   let scope_key: step.SharedKey(String, ScopeMsg) =
     step.shared_key("test:scope-label")
@@ -694,6 +733,7 @@ pub fn shares_reads_optional_and_nested_shadowing_test() {
 // 3. `server.render_to_html` Escaping, Void Tags, Boolean Attrs, Absent Class & Full Composition
 // =============================================================================
 
+@target(javascript)
 pub fn server_render_escaping_void_boolean_and_absent_class_test() {
   let ssr_comp =
     component.simple(
@@ -825,6 +865,7 @@ pub fn server_render_escaping_void_boolean_and_absent_class_test() {
   |> should.be_true
 }
 
+@target(javascript)
 pub fn server_render_full_composition_nested_headless_shared_slots_head_error_test() {
   let banner_key: step.ReadKey(String) = step.read_key("ssr:banner")
   let missing_key: step.ReadKey(String) = step.read_key("ssr:missing")
@@ -1045,14 +1086,17 @@ pub fn server_render_full_composition_nested_headless_shared_slots_head_error_te
 // 4. `hydrate` Adoption Using `TestHost` (`runtime.hydrate_root`)
 // =============================================================================
 
+@target(javascript)
 type HydrateMsg {
   HydrateInc
 }
 
+@target(javascript)
 type HydrateModel {
   HydrateModel(count: Int, status: String)
 }
 
+@target(javascript)
 pub fn hydrate_root_test_host_adoption_preserves_node_ids_and_live_clicks_test() {
   let init_calls = ffi.new_ref(0)
   let hydrate_codec =
@@ -1194,6 +1238,7 @@ pub fn hydrate_root_test_host_adoption_preserves_node_ids_and_live_clicks_test()
   test_host.is_disposed(tree) |> should.be_true
 }
 
+@target(javascript)
 pub fn hydrate_root_test_host_replaces_mismatched_tag_and_adopts_siblings_test() {
   let comp =
     component.simple(
@@ -1263,6 +1308,7 @@ pub fn hydrate_root_test_host_replaces_mismatched_tag_and_adopts_siblings_test()
 // 5. `Story`, `Scene`, `Play` Testing Helpers End-to-End
 // =============================================================================
 
+@target(javascript)
 type CounterStoryMsg {
   StoryInc
   StoryDec
@@ -1270,14 +1316,17 @@ type CounterStoryMsg {
   StoryClamp(Int)
 }
 
+@target(javascript)
 type CounterStoryEvent {
   StorySaved(Int)
 }
 
+@target(javascript)
 type AuditMsg {
   AuditSaved(Int)
 }
 
+@target(javascript)
 pub fn story_helper_end_to_end_test() {
   let limit_key: step.ReadKey(Int) = step.read_key("story:limit")
   let audit_key: step.SharedKey(Nil, AuditMsg) = step.shared_key("story:audit")
@@ -1388,6 +1437,7 @@ pub fn story_helper_end_to_end_test() {
   fail_res |> should.equal(Error([StoryInc, StoryInc]))
 }
 
+@target(javascript)
 type ProfileMsg {
   NameChanged(String)
   ToggleNotify
@@ -1395,18 +1445,22 @@ type ProfileMsg {
   RoleUpdated(String)
 }
 
+@target(javascript)
 type ProfileModel {
   ProfileModel(name: String, notify: Bool, role_seen: String, saves: Int)
 }
 
+@target(javascript)
 type ProfileEvent {
   ProfileSubmitted(String)
 }
 
+@target(javascript)
 type RoleOwnerMsg {
   RequestPromotion(String)
 }
 
+@target(javascript)
 pub fn scene_helper_end_to_end_test() {
   let role_key: step.SharedKey(String, RoleOwnerMsg) =
     step.shared_key("scene:role")
@@ -1534,14 +1588,17 @@ pub fn scene_helper_end_to_end_test() {
   heading_after.text |> should.equal("Grace (admin)")
 }
 
+@target(javascript)
 type TodoItemMsg {
   ClickRemove
 }
 
+@target(javascript)
 type TodoItemEvent {
   RemoveTodo(String)
 }
 
+@target(javascript)
 type TodoAppMsg {
   DraftChanged(String)
   AddTodo
@@ -1549,14 +1606,17 @@ type TodoAppMsg {
   BumpCounter
 }
 
+@target(javascript)
 type TodoAppModel {
   TodoAppModel(draft: String, items: List(String), bumps: Int)
 }
 
+@target(javascript)
 type TodoAppEvent {
   TodoAdded(String)
 }
 
+@target(javascript)
 pub fn play_helper_end_to_end_test() {
   let prefix_key: step.ReadKey(String) = step.read_key("play:todo-prefix")
 
@@ -1711,3 +1771,6 @@ pub fn play_helper_end_to_end_test() {
   play.dispose(p)
   test_host.is_disposed(play.tree(p)) |> should.be_true
 }
+
+@internal
+pub type JsOnlyTarget

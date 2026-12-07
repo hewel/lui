@@ -1,35 +1,67 @@
+@target(javascript)
 import gleam/dict
+@target(javascript)
 import gleam/dynamic/decode
+@target(javascript)
 import gleam/int
+@target(javascript)
 import gleam/json
+@target(javascript)
 import gleam/list
+@target(javascript)
 import gleam/option.{None, Some}
+@target(javascript)
 import gleam/string
+@target(javascript)
 import gleeunit/should
+@target(javascript)
 import lui
+@target(javascript)
 import lui/codec
+@target(javascript)
 import lui/command
+@target(javascript)
 import lui/component
+@target(javascript)
 import lui/feature
+@target(javascript)
 import lui/head
+@target(javascript)
 import lui/html
+@target(javascript)
 import lui/html/browser_host.{type DomNode}
+@target(javascript)
 import lui/html/hydrate
+@target(javascript)
 import lui/html/server
+@target(javascript)
 import lui/internal/attribute
+@target(javascript)
 import lui/internal/ffi
+@target(javascript)
 import lui/internal/instance
+@target(javascript)
 import lui/internal/kernel
+@target(javascript)
 import lui/query
+@target(javascript)
 import lui/renderer
+@target(javascript)
 import lui/route
+@target(javascript)
 import lui/router
+@target(javascript)
 import lui/step
+@target(javascript)
 import lui/subscription
+@target(javascript)
 import lui/testing/play
+@target(javascript)
 import lui/view
+@target(javascript)
 import lui/virtualizer
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "install_fresh_document")
 fn install_document(
   html: String,
@@ -38,90 +70,118 @@ fn install_document(
   content: String,
 ) -> DomNode
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "get_inner_html")
 fn inner_html(node: DomNode) -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "get_attr")
 fn attr(node: DomNode, name: String) -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "has_attr")
 fn has_attr(node: DomNode, name: String) -> Bool
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "same_dom_node")
 fn same_node(a: DomNode, b: DomNode) -> Bool
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "dispatch_click")
 fn click(node: DomNode) -> Bool
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "dispatch_input")
 fn input(node: DomNode, value: String) -> Bool
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "get_prop_value")
 fn input_value(node: DomNode) -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "define_custom_element")
 fn define_custom_element(tag: String, light_dom: String) -> Nil
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "get_head_html")
 fn head_html() -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "get_document_title")
 fn document_title() -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "get_html_attr")
 fn html_attr(name: String) -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "get_body_attr")
 fn body_attr(name: String) -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "dispatch_scroll")
 fn scroll(node: DomNode) -> Nil
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "listener_count")
 fn listener_count(node: DomNode, event: String) -> Int
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "namespace_uri")
 fn namespace_uri(node: DomNode) -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "install_history")
 fn install_history() -> Nil
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "history_turn")
 fn history_turn() -> Bool
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "fail_next_history_go")
 fn fail_next_history_go() -> Nil
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "history_push_foreign")
 fn history_push_foreign(url: String) -> Nil
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "history_state_stamp")
 fn history_state_stamp() -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "history_current_pathname")
 fn history_current_pathname() -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "throw_null_proto")
 fn throw_null_proto() -> Nil
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "throw_error")
 fn throw_error(message: String) -> a
 
+@target(javascript)
 fn client_with_clock(now: fn() -> Int) -> query.QueryClient {
   query.new_client_with_options(
     query.default_client_options() |> query.with_clock(now),
   )
 }
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "get_prop_selected")
 fn option_selected(node: DomNode) -> Bool
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "set_option_selected")
 fn set_option_selected(node: DomNode, selected: Bool) -> Nil
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "get_prop_href")
 fn prop_href(node: DomNode) -> String
 
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "upgrade_custom_element_around")
 fn upgrade_custom_element_around(
   tag: String,
@@ -131,15 +191,18 @@ fn upgrade_custom_element_around(
   append_html: String,
 ) -> Nil
 
+@target(javascript)
 fn by_id(id: String) -> DomNode {
   browser_host.get_element_by_id(id) |> should.be_some
 }
 
+@target(javascript)
 fn send(root: renderer.MountedRoot(msg), msg: msg) -> Nil {
   renderer.send(root, msg)
   renderer.flush_sync(root)
 }
 
+@target(javascript)
 fn static_view(name: String, render: fn(props) -> view.Node(Nil)) {
   component.new(
     name: name,
@@ -151,6 +214,7 @@ fn static_view(name: String, render: fn(props) -> view.Node(Nil)) {
 
 // 1. Attribute, URL, and head-link validation
 
+@target(javascript)
 pub fn ssr_rejects_invalid_attribute_style_and_tag_names_test() {
   let invalid = [
     "data-bad space", "data-bad\tname", "data-bad\"name", "data-bad'name",
@@ -187,6 +251,7 @@ pub fn ssr_rejects_invalid_attribute_style_and_tag_names_test() {
   )
 }
 
+@target(javascript)
 fn view_error_html(tag: String) -> String {
   // The SSR error reaches the public boundary and is escaped as fallback text.
   "Invalid tag name: "
@@ -196,6 +261,7 @@ fn view_error_html(tag: String) -> String {
   }
 }
 
+@target(javascript)
 pub fn blocked_href_is_absent_on_ssr_mount_and_update_test() {
   let link =
     component.new(
@@ -230,6 +296,7 @@ pub fn blocked_href_is_absent_on_ssr_mount_and_update_test() {
   )
 }
 
+@target(javascript)
 pub fn head_links_filter_unsafe_targets_and_extra_attributes_test() {
   let unsafe = " \tJaVa\nScRiPt:alert(1) "
   let extras = [
@@ -289,14 +356,17 @@ pub fn head_links_filter_unsafe_targets_and_extra_attributes_test() {
 
 // 2. Sync feature identity and reactive provider updates
 
+@target(javascript)
 type ModelA {
   ModelA(count: Int)
 }
 
+@target(javascript)
 type ModelB {
   ModelB(label: String, count: Int)
 }
 
+@target(javascript)
 pub fn feature_swap_replaces_incompatible_model_and_disposes_previous_impl_test() {
   let key = feature.define("counter")
   let cleaned = ffi.vec_new()
@@ -388,12 +458,14 @@ pub fn feature_swap_replaces_incompatible_model_and_disposes_previous_impl_test(
 
 // 3. Router stack keep-alive from a cold engine
 
+@target(javascript)
 type Page {
   Home
   Detail(Int)
   Unroutable
 }
 
+@target(javascript)
 fn routes() -> route.Route(Page) {
   route.one_of([
     route.map(route.root(), fn(_) { Home }, fn(page) {
@@ -411,6 +483,7 @@ fn routes() -> route.Route(Page) {
   ])
 }
 
+@target(javascript)
 pub fn cold_render_stack_parks_restores_and_evicts_screen_instances_test() {
   // The JS engine registry is module-global, not reset by mounting a new root.
   // Restore its startup state regardless of which keep-alive tests ran first.
@@ -497,6 +570,7 @@ pub fn cold_render_stack_parks_restores_and_evicts_screen_instances_test() {
 
 // 4. Hydration adoption and state recovery
 
+@target(javascript)
 pub fn hydration_removes_stale_server_disabled_attribute_in_place_test() {
   let button =
     static_view("DisabledButton", fn(disabled) {
@@ -514,6 +588,7 @@ pub fn hydration_removes_stale_server_disabled_attribute_in_place_test() {
   lui.dispose(root)
 }
 
+@target(javascript)
 pub fn hydration_preserves_custom_element_owned_light_dom_and_attributes_test() {
   let widget =
     static_view("CustomWidget", fn(server_side) {
@@ -551,6 +626,7 @@ pub fn hydration_preserves_custom_element_owned_light_dom_and_attributes_test() 
   lui.dispose(root)
 }
 
+@target(javascript)
 pub fn hydration_preserves_dirty_input_until_model_writes_a_new_value_test() {
   let field =
     component.simple(
@@ -576,6 +652,7 @@ pub fn hydration_preserves_dirty_input_until_model_writes_a_new_value_test() {
   lui.dispose(root)
 }
 
+@target(javascript)
 pub fn hydration_without_a_codec_reports_saved_state_and_uses_init_props_test() {
   let app_logic =
     component.logic(
@@ -630,6 +707,7 @@ pub fn hydration_without_a_codec_reports_saved_state_and_uses_init_props_test() 
 
 // 5. Error boundaries and scheduler containment
 
+@target(javascript)
 pub fn failed_lazy_child_without_error_fallback_disappears_and_keeps_siblings_live_test() {
   let reject = ffi.new_ref(None)
   let lazy =
@@ -674,6 +752,7 @@ pub fn failed_lazy_child_without_error_fallback_disappears_and_keeps_siblings_li
   play.dispose(p)
 }
 
+@target(javascript)
 pub fn throwing_props_comparator_is_contained_and_later_dispatches_flush_test() {
   let errors = ffi.vec_new()
   let child =
@@ -723,6 +802,7 @@ pub fn throwing_props_comparator_is_contained_and_later_dispatches_flush_test() 
 
 // 6. Query cancellation, reentrancy, and overlapping writes
 
+@target(javascript)
 fn held_query() {
   let started = ffi.vec_new()
   let cancelled = ffi.vec_new()
@@ -741,6 +821,7 @@ fn held_query() {
   #(def, started, cancelled)
 }
 
+@target(javascript)
 pub fn superseded_query_fetch_settles_both_command_waiters_test() {
   let client = client_with_clock(fn() { 10 })
   let #(def, started, cancelled) = held_query()
@@ -775,6 +856,7 @@ pub fn superseded_query_fetch_settles_both_command_waiters_test() {
   query.dispose(client)
 }
 
+@target(javascript)
 pub fn subscriber_removing_query_during_notification_prevents_stale_fetch_test() {
   let client = client_with_clock(fn() { 10 })
   let #(def, started, _) = held_query()
@@ -801,6 +883,7 @@ pub fn subscriber_removing_query_during_notification_prevents_stale_fetch_test()
   query.dispose(client)
 }
 
+@target(javascript)
 pub fn stale_optimistic_rollback_preserves_newer_writes_and_fetch_results_test() {
   let client = client_with_clock(fn() { 10 })
   let #(def, started, _) = held_query()
@@ -819,6 +902,7 @@ pub fn stale_optimistic_rollback_preserves_newer_writes_and_fetch_results_test()
   query.dispose(client)
 }
 
+@target(javascript)
 pub fn overlapping_invalidation_keys_cancel_and_refetch_each_match_once_test() {
   let client = client_with_clock(fn() { 10 })
   let #(def, started, cancelled) = held_query()
@@ -853,6 +937,7 @@ pub fn overlapping_invalidation_keys_cancel_and_refetch_each_match_once_test() {
 
 // 7. Native history and fallible printing
 
+@target(javascript)
 pub fn native_history_traversal_blocks_undo_echo_and_publishes_failed_undo_test() {
   let _ = install_document("", "", "", "")
   install_history()
@@ -929,6 +1014,7 @@ pub fn native_history_traversal_blocks_undo_echo_and_publishes_failed_undo_test(
   router.dispose(nav)
 }
 
+@target(javascript)
 pub fn unprintable_routes_never_navigate_to_the_base_url_test() {
   let routes = route.set_base(routes(), "/app")
   route.print_url(routes, Unroutable)
@@ -951,11 +1037,13 @@ pub fn unprintable_routes_never_navigate_to_the_base_url_test() {
 
 // 8. Prepared virtualizer geometry and pending scroll
 
+@target(javascript)
 fn measured_model() -> virtualizer.Model {
   virtualizer.init(1, 2.0, False)
   |> virtualizer.on_measured(0, [#(0, 10.0), #(1, 30.0)])
 }
 
+@target(javascript)
 pub fn prepared_measured_layout_is_reusable_until_measurements_change_test() {
   let model = measured_model()
   let layout = virtualizer.prepare_for_model(model, 5, 99.0)
@@ -991,6 +1079,7 @@ pub fn prepared_measured_layout_is_reusable_until_measurements_change_test() {
   )
 }
 
+@target(javascript)
 pub fn pending_scroll_uses_target_range_without_directional_lead_test() {
   let model = measured_model() |> virtualizer.on_scroll(8.0, 20.0, 108.0)
   model.lead |> should.equal(8.0)
@@ -1023,6 +1112,7 @@ pub fn pending_scroll_uses_target_range_without_directional_lead_test() {
 
 // 9. Browser DOM and head lifecycle
 
+@target(javascript)
 pub fn nested_roots_dispatch_delegated_clicks_only_to_the_owning_root_test() {
   let outer =
     component.simple(
@@ -1065,6 +1155,7 @@ pub fn nested_roots_dispatch_delegated_clicks_only_to_the_owning_root_test() {
   lui.dispose(outer_root)
 }
 
+@target(javascript)
 pub fn browser_host_event_modes_replace_handlers_and_clear_direct_listeners_test() {
   let container = install_document("", "", "", "")
   let host = browser_host.make_host(container)
@@ -1147,6 +1238,7 @@ pub fn browser_host_event_modes_replace_handlers_and_clear_direct_listeners_test
   host.dispose_host()
 }
 
+@target(javascript)
 pub fn live_click_dispatches_static_then_payload_dependent_handler_test() {
   let app =
     component.simple(
@@ -1179,11 +1271,13 @@ pub fn live_click_dispatches_static_then_payload_dependent_handler_test() {
   lui.dispose(root)
 }
 
+@target(javascript)
 type ScrollMsg {
   Scrolled
   RemoveScroller
 }
 
+@target(javascript)
 pub fn removing_scroller_detaches_direct_listener_before_root_disposal_test() {
   let calls = ffi.new_ref(0)
   let app =
@@ -1241,6 +1335,7 @@ pub fn removing_scroller_detaches_direct_listener_before_root_disposal_test() {
   host.dispose_host()
 }
 
+@target(javascript)
 pub fn svg_anchor_inherits_svg_but_foreign_object_children_are_html_test() {
   let app =
     static_view("SvgNamespaces", fn(_) {
@@ -1280,6 +1375,7 @@ pub fn svg_anchor_inherits_svg_but_foreign_object_children_are_html_test() {
   lui.dispose(root)
 }
 
+@target(javascript)
 pub fn head_distinguishes_empty_and_absent_title_and_preserves_shell_classes_test() {
   let app =
     component.logic(
@@ -1318,6 +1414,7 @@ pub fn head_distinguishes_empty_and_absent_title_and_preserves_shell_classes_tes
 
 // 9. Joint-review P1 regression tests (history, select, query, custom elements, foreignObject)
 
+@target(javascript)
 pub fn browser_history_foreign_replace_and_push_mint_fresh_lineage_test() {
   let _ = install_document("", "", "", "")
   install_history()
@@ -1350,6 +1447,7 @@ pub fn browser_history_foreign_replace_and_push_mint_fresh_lineage_test() {
   router.dispose(r)
 }
 
+@target(javascript)
 pub fn blocker_immediate_release_and_retry_keeps_browser_and_memory_synced_test() {
   // Browser adapter: immediate release + retry inside on_attempt must accept
   // the already-observed pop without issuing a second back traversal.
@@ -1392,6 +1490,7 @@ pub fn blocker_immediate_release_and_retry_keeps_browser_and_memory_synced_test(
   router.dispose(mr)
 }
 
+@target(javascript)
 pub fn hydration_select_untouched_edited_and_multiple_controls_test() {
   let picker =
     component.simple(
@@ -1471,6 +1570,7 @@ pub fn hydration_select_untouched_edited_and_multiple_controls_test() {
   lui.dispose(root3)
 }
 
+@target(javascript)
 pub fn query_redacted_policy_persists_across_hydrate_and_dehydrate_test() {
   let public_def =
     query.define("secret_token", fn(id: String) { id }, fn(_, _) {
@@ -1500,6 +1600,7 @@ pub fn query_redacted_policy_persists_across_hydrate_and_dehydrate_test() {
   query.dehydrate(client2) |> should.equal("{\"v\":2,\"rows\":[]}")
 }
 
+@target(javascript)
 pub fn query_throwing_callbacks_never_strand_waiters_or_abort_clear_test() {
   // 1. Synchronous throw inside def.fetch cancels waiter and resets in-flight state.
   let should_throw = ffi.new_ref(True)
@@ -1575,6 +1676,7 @@ pub fn query_throwing_callbacks_never_strand_waiters_or_abort_clear_test() {
   ffi.get_ref(cancelled2) |> should.be_true
 }
 
+@target(javascript)
 pub fn hydration_custom_element_preserves_prepended_interleaved_light_dom_and_classes_test() {
   let widget =
     static_view("CustomWidgetAround", fn(_) {
@@ -1610,6 +1712,7 @@ pub fn hydration_custom_element_preserves_prepended_interleaved_light_dom_and_cl
   lui.dispose(root)
 }
 
+@target(javascript)
 pub fn root_mounted_and_hydrated_inside_existing_foreign_object_uses_html_namespace_test() {
   let app =
     static_view("InsideForeignObject", fn(_) {
@@ -1653,6 +1756,7 @@ pub fn root_mounted_and_hydrated_inside_existing_foreign_object_uses_html_namesp
   lui.dispose(hroot)
 }
 
+@target(javascript)
 pub fn blocked_url_prop_clears_previous_and_data_eui_nonchars_and_throwing_lazy_loader_test() {
   // Blocked URL property update clears previous href destination.
   let link_app =
@@ -1701,6 +1805,7 @@ pub fn blocked_url_prop_clears_previous_and_data_eui_nonchars_and_throwing_lazy_
 
 // 10. v3 fast-path regressions (validators, hydration adoption, ElementKey, bulk teardown)
 
+@target(javascript)
 pub fn v3_validator_ascii_and_non_ascii_edge_cases_test() {
   // Tag names: HTML PCEN Unicode vs SVG ASCII-only + supplementary noncharacters.
   attribute.valid_tag_name(attribute.Html, "div") |> should.be_true
@@ -1776,6 +1881,7 @@ pub fn v3_validator_ascii_and_non_ascii_edge_cases_test() {
   attribute.url_attribute(attribute.Svg, "VaLuEs") |> should.be_true
 }
 
+@target(javascript)
 pub fn v3_hydration_fast_and_fallback_attr_style_adoption_test() {
   // 1. Zero-stale-attr fast path preserves node identity & exact attrs/class.
   let clean_app =
@@ -1912,6 +2018,7 @@ pub fn v3_hydration_fast_and_fallback_attr_style_adoption_test() {
   lui.dispose(r4)
 }
 
+@target(javascript)
 type BulkMsg {
   BulkClick(String)
   BulkScroll(String)
@@ -1920,6 +2027,7 @@ type BulkMsg {
   RestoreAll
 }
 
+@target(javascript)
 pub fn v3_bulk_teardown_with_nested_components_direct_listeners_and_keep_alive_test() {
   let disposed = ffi.vec_new()
   let events_log = ffi.vec_new()
@@ -2059,6 +2167,7 @@ pub fn v3_bulk_teardown_with_nested_components_direct_listeners_and_keep_alive_t
 // 11. Final Astra audit P1 regressions (redaction, reflected URL props, fragment KeepAlive,
 //     custom-element root hydration/disposal, blocked native pop + reentrant go, LuiExtra Option(Nil))
 
+@target(javascript)
 pub fn astra_p1_query_redaction_monotonic_and_callback_containment_test() {
   let public_def =
     query.define("auth_session", fn(id: String) { id }, fn(_, _) {
@@ -2109,6 +2218,7 @@ pub fn astra_p1_query_redaction_monotonic_and_callback_containment_test() {
   unsub_boom()
 }
 
+@target(javascript)
 pub fn astra_p1_blocked_form_action_prop_clears_reflected_content_attr_test() {
   // State: 0 = Property safe, 1 = Property blocked, 2 = Property safe again, 3 = Attribute safe
   let btn_app =
@@ -2158,14 +2268,17 @@ pub fn astra_p1_blocked_form_action_prop_clears_reflected_content_attr_test() {
   lui.dispose(root)
 }
 
+@target(javascript)
 type FragKaMsg {
   FragKaToggle
 }
 
+@target(javascript)
 type FragKaBtnMsg {
   FragKaClick
 }
 
+@target(javascript)
 pub fn astra_p1_lazy_fragment_teardown_preserves_parked_keep_alive_events_test() {
   let ka_counter =
     component.simple(
@@ -2239,6 +2352,7 @@ pub fn astra_p1_lazy_fragment_teardown_preserves_parked_keep_alive_events_test()
   lui.dispose(root)
 }
 
+@target(javascript)
 pub fn astra_p1_custom_element_root_hydration_and_disposal_preserves_widget_chrome_test() {
   // 1. Non-empty root hydrating into custom-element container with trailing widget chrome.
   let app =
@@ -2297,6 +2411,7 @@ pub fn astra_p1_custom_element_root_hydration_and_disposal_preserves_widget_chro
   same_node(empty_chrome, by_id("empty-chrome")) |> should.be_true
 }
 
+@target(javascript)
 pub fn astra_p1_blocked_native_pop_reentrant_out_of_range_forward_keeps_sync_test() {
   // Case 1: Only [/, /items/1] in history; blocked Back from /items/1 to / whose blocker
   // calls router.forward() (out-of-range) must restore browser to /items/1 so browser & router stay synced.
@@ -2403,6 +2518,7 @@ pub fn astra_p1_blocked_native_pop_reentrant_out_of_range_forward_keeps_sync_tes
   router.dispose(r4)
 }
 
+@target(javascript)
 pub fn astra_p1_inst_extra_opt_exact_option_nil_semantics_test() {
   let container = install_document("", "", "", "")
   let inst =
@@ -2466,6 +2582,7 @@ pub fn astra_p1_inst_extra_opt_exact_option_nil_semantics_test() {
   instance.last_parts(inst) |> should.equal(None)
 }
 
+@target(javascript)
 pub fn lazy_loading_fallback_sync_dispose_does_not_leak_subscription_test() {
   let resolve_ref = ffi.new_ref(None)
   let root_ref = ffi.new_ref(None)
@@ -2516,3 +2633,6 @@ pub fn lazy_loading_fallback_sync_dispose_does_not_leak_subscription_test() {
   }
   play.text(p) |> should.equal("")
 }
+
+@internal
+pub type JsOnlyTarget

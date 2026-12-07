@@ -2,22 +2,36 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import lui/codec.{type Codec}
 import lui/head.{type HeadEntry, type ResolvedHead}
+@target(javascript)
 import lui/internal/child_engine
+@target(javascript)
 import lui/internal/ffi.{type Erased, type Ref}
+@target(erlang)
+import lui/internal/ffi.{type Erased}
+@target(javascript)
 import lui/internal/head_engine
+@target(javascript)
 import lui/internal/headless_engine
+@target(javascript)
 import lui/internal/share_engine
+@target(javascript)
 import lui/internal/sub_engine
 import lui/mount.{type Mount}
 import lui/step.{type ReadKey, type SharedKey, type Step}
 import lui/subscription.{type Subscription}
 import lui/view.{type Attr, type EventHandler, type Node, type Part}
 
+@target(javascript)
 /// Context passed to `logic` update handlers providing fresh `props` and read
 /// access to enclosing shared state.
 pub opaque type UpdateContext(props) {
   UpdateContext(props: props, read_shared: fn(String) -> Option(Erased))
   LiveUpdateContext(props: props, instance: ffi.ContextInstance)
+}
+
+@target(erlang)
+pub opaque type UpdateContext(props) {
+  UpdateContext(props: props, read_shared: fn(String) -> Option(Erased))
 }
 
 /// Package-internal `UpdateContext` constructor used by `lui/internal/runtime` and `lui/testing/story`.
@@ -29,6 +43,7 @@ pub fn make_update_context(
   UpdateContext(props: props, read_shared: read_shared)
 }
 
+@target(javascript)
 /// Package-internal zero-closure live `UpdateContext` capturing `props` for this update.
 @internal
 pub fn make_live_update_context(
@@ -43,6 +58,7 @@ pub fn update_props(ctx: UpdateContext(props)) -> props {
   ctx.props
 }
 
+@target(javascript)
 /// Read the latest value from the nearest enclosing shared-state owner for `key`.
 pub fn update_read(
   ctx: UpdateContext(props),
@@ -60,6 +76,18 @@ pub fn update_read(
   }
 }
 
+@target(erlang)
+pub fn update_read(
+  ctx: UpdateContext(props),
+  key: ReadKey(value),
+) -> Option(value) {
+  case ctx.read_shared(step.read_key_id(key)) {
+    None -> None
+    Some(raw) -> Some(ffi.unsafe_coerce(raw))
+  }
+}
+
+@target(javascript)
 /// Read shared state inside `update` with a fallback default value.
 pub fn update_read_or(
   ctx: UpdateContext(props),
@@ -73,6 +101,18 @@ pub fn update_read_or(
       read_shared(step.read_key_id(key))
   }
   case raw_opt {
+    None -> default
+    Some(raw) -> ffi.unsafe_coerce(raw)
+  }
+}
+
+@target(erlang)
+pub fn update_read_or(
+  ctx: UpdateContext(props),
+  key: ReadKey(value),
+  default: value,
+) -> value {
+  case ctx.read_shared(step.read_key_id(key)) {
     None -> default
     Some(raw) -> ffi.unsafe_coerce(raw)
   }
@@ -144,6 +184,7 @@ pub opaque type Component(props, model, msg, event) {
   )
 }
 
+@target(javascript)
 /// Render-time context passed to a `HeadlessComponent`'s `parts` function.
 pub opaque type PartContext(msg) {
   PartContext(
@@ -154,6 +195,17 @@ pub opaque type PartContext(msg) {
     is_running_cmd: fn(String, Option(String)) -> Bool,
   )
   LivePartContext(instance: ffi.ContextInstance)
+}
+
+@target(erlang)
+pub opaque type PartContext(msg) {
+  PartContext(
+    instance_id: Int,
+    depth: Int,
+    get_path: fn() -> String,
+    read_shared: fn(String) -> Option(Erased),
+    is_running_cmd: fn(String, Option(String)) -> Bool,
+  )
 }
 
 /// Headless behavior component returning typed `parts` (plain Gleam records containing
@@ -174,6 +226,7 @@ pub type LazyState(props, model, msg, event) {
   LazyFailed(error: String)
 }
 
+@target(javascript)
 /// Async code-split component handle with deduplicated `preload`.
 pub opaque type LazyComponent(props, model, msg, event) {
   LazyComponent(
@@ -186,6 +239,15 @@ pub opaque type LazyComponent(props, model, msg, event) {
     state: Ref(LazyState(props, model, msg, event)),
     subscribe: fn(LazyComponent(props, model, msg, event), fn() -> Nil) ->
       fn() -> Nil,
+  )
+}
+
+@target(erlang)
+pub opaque type LazyComponent(props, model, msg, event) {
+  LazyComponent(
+    def_id: Int,
+    name: String,
+    state: LazyState(props, model, msg, event),
   )
 }
 
@@ -244,6 +306,7 @@ pub fn with_props_equal(
   Logic(data: LogicData(..l.data, props_equal: Some(eq)))
 }
 
+@target(javascript)
 /// Attach a `subscriptions` function evaluated after mount/update/props change.
 pub fn with_subscriptions(
   l: Logic(props, model, msg, event),
@@ -253,6 +316,15 @@ pub fn with_subscriptions(
   Logic(data: LogicData(..l.data, subscriptions: Some(subs)))
 }
 
+@target(erlang)
+pub fn with_subscriptions(
+  l: Logic(props, model, msg, event),
+  subs: fn(model, props) -> Subscription(msg),
+) -> Logic(props, model, msg, event) {
+  Logic(data: LogicData(..l.data, subscriptions: Some(subs)))
+}
+
+@target(javascript)
 /// Attach an external render observer evaluated before each client view/parts render
 /// and reconciled after commit (additive across multiple `with_observer` calls).
 pub fn with_observer(
@@ -265,6 +337,17 @@ pub fn with_observer(
   )
 }
 
+@target(erlang)
+pub fn with_observer(
+  l: Logic(props, model, msg, event),
+  make: fn(model, props) -> Observer,
+) -> Logic(props, model, msg, event) {
+  Logic(
+    data: LogicData(..l.data, observers: list.append(l.data.observers, [make])),
+  )
+}
+
+@target(javascript)
 /// Attach document `head` entries folded bottom-up in deterministic path order.
 pub fn with_head(
   l: Logic(props, model, msg, event),
@@ -275,6 +358,15 @@ pub fn with_head(
   Logic(data: LogicData(..l.data, head: Some(head_fn)))
 }
 
+@target(erlang)
+pub fn with_head(
+  l: Logic(props, model, msg, event),
+  head_fn: fn(model, props) -> List(HeadEntry),
+) -> Logic(props, model, msg, event) {
+  Logic(data: LogicData(..l.data, head: Some(head_fn)))
+}
+
+@target(javascript)
 /// Attach a `head` reducer to transform or resolve conflicts from descendant head entries.
 pub fn with_head_reducer(
   l: Logic(props, model, msg, event),
@@ -285,6 +377,15 @@ pub fn with_head_reducer(
   Logic(data: LogicData(..l.data, head_reducer: Some(reducer)))
 }
 
+@target(erlang)
+pub fn with_head_reducer(
+  l: Logic(props, model, msg, event),
+  reducer: fn(model, props, ResolvedHead) -> ResolvedHead,
+) -> Logic(props, model, msg, event) {
+  Logic(data: LogicData(..l.data, head_reducer: Some(reducer)))
+}
+
+@target(javascript)
 /// Subscribe this component as a required reader of `key` (marks dirty directly on owner change).
 pub fn with_read(
   l: Logic(props, model, msg, event),
@@ -296,6 +397,17 @@ pub fn with_read(
   Logic(data: LogicData(..l.data, reads: list.append(l.data.reads, [spec])))
 }
 
+@target(erlang)
+pub fn with_read(
+  l: Logic(props, model, msg, event),
+  key: ReadKey(value),
+) -> Logic(props, model, msg, event) {
+  let spec =
+    ReadSpec(key_id: step.read_key_id(key), optional: False, on_change: None)
+  Logic(data: LogicData(..l.data, reads: list.append(l.data.reads, [spec])))
+}
+
+@target(javascript)
 /// Subscribe this component as an optional reader of `key`.
 pub fn with_read_optional(
   l: Logic(props, model, msg, event),
@@ -307,6 +419,17 @@ pub fn with_read_optional(
   Logic(data: LogicData(..l.data, reads: list.append(l.data.reads, [spec])))
 }
 
+@target(erlang)
+pub fn with_read_optional(
+  l: Logic(props, model, msg, event),
+  key: ReadKey(value),
+) -> Logic(props, model, msg, event) {
+  let spec =
+    ReadSpec(key_id: step.read_key_id(key), optional: True, on_change: None)
+  Logic(data: LogicData(..l.data, reads: list.append(l.data.reads, [spec])))
+}
+
+@target(javascript)
 /// Subscribe to `key` and dispatch a message whenever the owner's shared value changes.
 pub fn with_read_on_change(
   l: Logic(props, model, msg, event),
@@ -323,6 +446,22 @@ pub fn with_read_on_change(
   Logic(data: LogicData(..l.data, reads: list.append(l.data.reads, [spec])))
 }
 
+@target(erlang)
+pub fn with_read_on_change(
+  l: Logic(props, model, msg, event),
+  key: ReadKey(value),
+  on_change: fn(value) -> Option(msg),
+) -> Logic(props, model, msg, event) {
+  let spec =
+    ReadSpec(
+      key_id: step.read_key_id(key),
+      optional: False,
+      on_change: Some(ffi.unsafe_coerce(on_change)),
+    )
+  Logic(data: LogicData(..l.data, reads: list.append(l.data.reads, [spec])))
+}
+
+@target(javascript)
 /// Share derived state with descendant readers and accept typed `step.send` messages.
 pub fn with_shares(
   l: Logic(props, model, msg, event),
@@ -341,6 +480,24 @@ pub fn with_shares(
   Logic(data: LogicData(..l.data, shares: list.append(l.data.shares, [spec])))
 }
 
+@target(erlang)
+pub fn with_shares(
+  l: Logic(props, model, msg, event),
+  key: SharedKey(value, owner_msg),
+  compute: fn(model, props) -> value,
+  on_receive: fn(owner_msg) -> msg,
+) -> Logic(props, model, msg, event) {
+  let spec =
+    ShareSpec(
+      key_id: step.shared_key_id(key),
+      compute: ffi.unsafe_coerce(compute),
+      receive: Some(fn(raw) { Some(on_receive(ffi.unsafe_coerce(raw))) }),
+      value_equal: None,
+    )
+  Logic(data: LogicData(..l.data, shares: list.append(l.data.shares, [spec])))
+}
+
+@target(javascript)
 /// Share read-only derived state with descendant readers.
 pub fn with_shares_readonly(
   l: Logic(props, model, msg, event),
@@ -348,6 +505,22 @@ pub fn with_shares_readonly(
   compute: fn(model, props) -> value,
 ) -> Logic(props, model, msg, event) {
   share_engine.register()
+  let spec =
+    ShareSpec(
+      key_id: step.read_key_id(key),
+      compute: ffi.unsafe_coerce(compute),
+      receive: None,
+      value_equal: None,
+    )
+  Logic(data: LogicData(..l.data, shares: list.append(l.data.shares, [spec])))
+}
+
+@target(erlang)
+pub fn with_shares_readonly(
+  l: Logic(props, model, msg, event),
+  key: ReadKey(value),
+  compute: fn(model, props) -> value,
+) -> Logic(props, model, msg, event) {
   let spec =
     ShareSpec(
       key_id: step.read_key_id(key),
@@ -477,6 +650,7 @@ pub fn make_part_context(
   )
 }
 
+@target(javascript)
 /// Package-internal zero-closure live `PartContext` backed directly by a mounted headless instance.
 @internal
 pub fn make_live_part_context(
@@ -499,6 +673,7 @@ pub fn part_id_keyed(
   view.id_of(part_path(ctx), name, Some(key))
 }
 
+@target(javascript)
 /// Canonical component path of this headless instance.
 pub fn part_path(ctx: PartContext(msg)) -> String {
   case ctx {
@@ -507,6 +682,12 @@ pub fn part_path(ctx: PartContext(msg)) -> String {
   }
 }
 
+@target(erlang)
+pub fn part_path(ctx: PartContext(msg)) -> String {
+  ctx.get_path()
+}
+
+@target(javascript)
 /// Read the latest value from the nearest enclosing shared-state owner for `key`.
 pub fn part_read(ctx: PartContext(msg), key: ReadKey(value)) -> Option(value) {
   let raw_opt = case ctx {
@@ -521,6 +702,15 @@ pub fn part_read(ctx: PartContext(msg), key: ReadKey(value)) -> Option(value) {
   }
 }
 
+@target(erlang)
+pub fn part_read(ctx: PartContext(msg), key: ReadKey(value)) -> Option(value) {
+  case ctx.read_shared(step.read_key_id(key)) {
+    None -> None
+    Some(raw) -> Some(ffi.unsafe_coerce(raw))
+  }
+}
+
+@target(javascript)
 /// Read shared state inside `parts` with a fallback default.
 pub fn part_read_or(
   ctx: PartContext(msg),
@@ -539,6 +729,19 @@ pub fn part_read_or(
   }
 }
 
+@target(erlang)
+pub fn part_read_or(
+  ctx: PartContext(msg),
+  key: ReadKey(value),
+  default: value,
+) -> value {
+  case ctx.read_shared(step.read_key_id(key)) {
+    None -> default
+    Some(raw) -> ffi.unsafe_coerce(raw)
+  }
+}
+
+@target(javascript)
 /// Return `True` if command `name` is currently running on this headless instance.
 pub fn part_is_running(ctx: PartContext(msg), command_name: String) -> Bool {
   case ctx {
@@ -549,6 +752,12 @@ pub fn part_is_running(ctx: PartContext(msg), command_name: String) -> Bool {
   }
 }
 
+@target(erlang)
+pub fn part_is_running(ctx: PartContext(msg), command_name: String) -> Bool {
+  ctx.is_running_cmd(command_name, None)
+}
+
+@target(javascript)
 fn part_owner_id(ctx: PartContext(msg)) -> Int {
   case ctx {
     LivePartContext(instance) -> ffi.ctx_instance_id(instance)
@@ -556,11 +765,22 @@ fn part_owner_id(ctx: PartContext(msg)) -> Int {
   }
 }
 
+@target(erlang)
+fn part_owner_id(ctx: PartContext(msg)) -> Int {
+  ctx.instance_id
+}
+
+@target(javascript)
 fn part_owner_depth(ctx: PartContext(msg)) -> Int {
   case ctx {
     LivePartContext(instance) -> ffi.ctx_instance_depth(instance)
     PartContext(depth: depth, ..) -> depth
   }
+}
+
+@target(erlang)
+fn part_owner_depth(ctx: PartContext(msg)) -> Int {
+  ctx.depth
 }
 
 /// Create an opaque headless `Part` carrying attributes and pre-bound event handlers
@@ -722,6 +942,7 @@ pub fn with_headless_on_failure(
 
 // --- Child, Headless & Type-Safe KeepAlive Placement ---
 
+@target(javascript)
 fn register_headless_engine() -> Nil {
   headless_engine.register(
     ffi.unsafe_coerce(headless_logic_data),
@@ -731,6 +952,7 @@ fn register_headless_engine() -> Nil {
   )
 }
 
+@target(javascript)
 /// Mount a child `Component` with `key`, `props`, and `on_emit` event handler.
 pub fn child(
   comp: Component(props, model, msg, event),
@@ -752,6 +974,27 @@ pub fn child(
   )
 }
 
+@target(erlang)
+pub fn child(
+  comp: Component(props, model, msg, event),
+  key: String,
+  props: props,
+  on_emit: fn(event) -> Option(parent_msg),
+) -> Node(parent_msg) {
+  view.normal_child_node(
+    ffi.unsafe_coerce(comp),
+    comp.def_id,
+    comp.logic.data.name,
+    key,
+    ffi.unsafe_coerce(props),
+    Some(ffi.unsafe_coerce(on_emit)),
+    [],
+    None,
+    None,
+  )
+}
+
+@target(javascript)
 /// Mount a child `Component` that emits no events (`event = Nil`).
 pub fn child_plain(
   comp: Component(props, model, msg, Nil),
@@ -772,6 +1015,26 @@ pub fn child_plain(
   )
 }
 
+@target(erlang)
+pub fn child_plain(
+  comp: Component(props, model, msg, Nil),
+  key: String,
+  props: props,
+) -> Node(parent_msg) {
+  view.normal_child_node(
+    ffi.unsafe_coerce(comp),
+    comp.def_id,
+    comp.logic.data.name,
+    key,
+    ffi.unsafe_coerce(props),
+    None,
+    [],
+    None,
+    None,
+  )
+}
+
+@target(javascript)
 /// Mount a child `Component` with full `ChildOptions`.
 pub fn child_with(
   comp: Component(props, model, msg, event),
@@ -796,6 +1059,30 @@ pub fn child_with(
   )
 }
 
+@target(erlang)
+pub fn child_with(
+  comp: Component(props, model, msg, event),
+  props: props,
+  opts: ChildOptions(parent_msg, event),
+) -> Node(parent_msg) {
+  let erased_emit = case opts.on_emit {
+    None -> None
+    Some(f) -> Some(ffi.unsafe_coerce(f))
+  }
+  view.normal_child_node(
+    ffi.unsafe_coerce(comp),
+    comp.def_id,
+    comp.logic.data.name,
+    opts.key,
+    ffi.unsafe_coerce(props),
+    erased_emit,
+    opts.slots,
+    opts.fallback,
+    opts.on_failure,
+  )
+}
+
+@target(javascript)
 /// Mount a `HeadlessComponent`, passing its typed `parts` to `render` in parent scope.
 pub fn headless_child(
   comp: HeadlessComponent(props, model, msg, event, parts),
@@ -818,6 +1105,28 @@ pub fn headless_child(
   )
 }
 
+@target(erlang)
+pub fn headless_child(
+  comp: HeadlessComponent(props, model, msg, event, parts),
+  key: String,
+  props: props,
+  on_emit: fn(event) -> Option(parent_msg),
+  render: fn(parts) -> Node(parent_msg),
+) -> Node(parent_msg) {
+  view.headless_node(
+    ffi.unsafe_coerce(comp),
+    comp.def_id,
+    comp.logic.data.name,
+    key,
+    ffi.unsafe_coerce(props),
+    Some(ffi.unsafe_coerce(on_emit)),
+    ffi.unsafe_coerce(render),
+    None,
+    None,
+  )
+}
+
+@target(javascript)
 /// Mount a `HeadlessComponent` that emits no events (`event = Nil`).
 pub fn headless_child_plain(
   comp: HeadlessComponent(props, model, msg, Nil, parts),
@@ -839,6 +1148,27 @@ pub fn headless_child_plain(
   )
 }
 
+@target(erlang)
+pub fn headless_child_plain(
+  comp: HeadlessComponent(props, model, msg, Nil, parts),
+  key: String,
+  props: props,
+  render: fn(parts) -> Node(parent_msg),
+) -> Node(parent_msg) {
+  view.headless_node(
+    ffi.unsafe_coerce(comp),
+    comp.def_id,
+    comp.logic.data.name,
+    key,
+    ffi.unsafe_coerce(props),
+    None,
+    ffi.unsafe_coerce(render),
+    None,
+    None,
+  )
+}
+
+@target(javascript)
 /// Mount a `HeadlessComponent` with full `HeadlessOptions`.
 pub fn headless_child_with(
   comp: HeadlessComponent(props, model, msg, event, parts),
@@ -847,6 +1177,30 @@ pub fn headless_child_with(
   render: fn(parts) -> Node(parent_msg),
 ) -> Node(parent_msg) {
   register_headless_engine()
+  let erased_emit = case opts.on_emit {
+    None -> None
+    Some(f) -> Some(ffi.unsafe_coerce(f))
+  }
+  view.headless_node(
+    ffi.unsafe_coerce(comp),
+    comp.def_id,
+    comp.logic.data.name,
+    opts.key,
+    ffi.unsafe_coerce(props),
+    erased_emit,
+    ffi.unsafe_coerce(render),
+    opts.fallback,
+    opts.on_failure,
+  )
+}
+
+@target(erlang)
+pub fn headless_child_with(
+  comp: HeadlessComponent(props, model, msg, event, parts),
+  props: props,
+  opts: HeadlessOptions(parent_msg, event),
+  render: fn(parts) -> Node(parent_msg),
+) -> Node(parent_msg) {
   let erased_emit = case opts.on_emit {
     None -> None
     Some(f) -> Some(ffi.unsafe_coerce(f))
@@ -919,6 +1273,7 @@ pub fn keep_alive_child_with(
 
 // --- Lazy / Code-Split Components ---
 
+@target(javascript)
 /// Create an async code-split `LazyComponent` handle (`Idle -> Loading -> Loaded | Failed`).
 pub fn lazy_load(
   name: String,
@@ -934,6 +1289,34 @@ pub fn lazy_load(
   )
 }
 
+@target(erlang)
+pub fn lazy_load(
+  name: String,
+  _loader: fn(fn(Component(props, model, msg, event)) -> Nil, fn(String) -> Nil) ->
+    Nil,
+) -> LazyComponent(props, model, msg, event) {
+  LazyComponent(def_id: ffi.next_uid(), name: name, state: LazyIdle)
+}
+
+@target(erlang)
+/// Construct an already-resolved `LazyComponent` for BEAM SSR rendering.
+pub fn lazy_loaded(
+  name: String,
+  comp: Component(props, model, msg, event),
+) -> LazyComponent(props, model, msg, event) {
+  LazyComponent(def_id: ffi.next_uid(), name: name, state: LazyLoaded(comp))
+}
+
+@target(erlang)
+/// Construct a failed `LazyComponent` for BEAM SSR error-fallback rendering.
+pub fn lazy_failed(
+  name: String,
+  error: String,
+) -> LazyComponent(props, model, msg, event) {
+  LazyComponent(def_id: ffi.next_uid(), name: name, state: LazyFailed(error))
+}
+
+@target(javascript)
 /// Trigger loading a `LazyComponent` eagerly (deduplicates `LazyLoading`, no-ops on `LazyLoaded`,
 /// retries on `LazyIdle` or `LazyFailed`).
 pub fn preload(lazy_comp: LazyComponent(props, model, msg, event)) -> Nil {
@@ -980,6 +1363,7 @@ pub fn preload(lazy_comp: LazyComponent(props, model, msg, event)) -> Nil {
   }
 }
 
+@target(javascript)
 /// Inspect the current load state of a `LazyComponent`.
 pub fn lazy_state(
   lazy_comp: LazyComponent(props, model, msg, event),
@@ -987,6 +1371,14 @@ pub fn lazy_state(
   ffi.get_ref(lazy_comp.state)
 }
 
+@target(erlang)
+pub fn lazy_state(
+  lazy_comp: LazyComponent(props, model, msg, event),
+) -> LazyState(props, model, msg, event) {
+  lazy_comp.state
+}
+
+@target(javascript)
 /// Subscribe to settlement of a `LazyComponent` (triggers `preload` if idle; invokes
 /// `on_settled` immediately if already settled). Returns an idempotent unsubscribe
 /// callback that detaches the waiter before settlement.
@@ -997,6 +1389,7 @@ pub fn lazy_subscribe(
   lazy_comp.subscribe(lazy_comp, on_settled)
 }
 
+@target(javascript)
 fn do_lazy_subscribe(
   lazy_comp: LazyComponent(props, model, msg, event),
   on_settled: fn() -> Nil,
@@ -1055,6 +1448,7 @@ fn do_lazy_subscribe(
   }
 }
 
+@target(javascript)
 fn decode_lazy_status(raw: Erased) -> child_engine.LazyStatus {
   case lazy_state(ffi.unsafe_coerce(raw)) {
     LazyIdle -> child_engine.LazyStatusIdle
@@ -1064,6 +1458,7 @@ fn decode_lazy_status(raw: Erased) -> child_engine.LazyStatus {
   }
 }
 
+@target(javascript)
 fn register_lazy_child_engine() -> Nil {
   child_engine.register_lazy(
     decode_lazy_status,
@@ -1071,6 +1466,7 @@ fn register_lazy_child_engine() -> Nil {
   )
 }
 
+@target(javascript)
 /// Mount an async `LazyComponent` with explicit loading and error fallbacks.
 pub fn lazy_child(
   lazy_comp: LazyComponent(props, model, msg, event),
@@ -1095,6 +1491,30 @@ pub fn lazy_child(
   )
 }
 
+@target(erlang)
+pub fn lazy_child(
+  lazy_comp: LazyComponent(props, model, msg, event),
+  key: String,
+  props: props,
+  on_emit: fn(event) -> Option(parent_msg),
+  loading: fn() -> Node(parent_msg),
+  fallback: fn(String) -> Node(parent_msg),
+) -> Node(parent_msg) {
+  view.lazy_child_node(
+    ffi.unsafe_coerce(lazy_comp),
+    lazy_comp.def_id,
+    lazy_comp.name,
+    key,
+    ffi.unsafe_coerce(props),
+    Some(fn(raw) { on_emit(ffi.unsafe_coerce(raw)) }),
+    [],
+    Some(loading),
+    Some(fallback),
+    None,
+  )
+}
+
+@target(javascript)
 /// Mount an async `LazyComponent` that emits no events (`event = Nil`).
 pub fn lazy_child_plain(
   lazy_comp: LazyComponent(props, model, msg, Nil),
@@ -1118,6 +1538,29 @@ pub fn lazy_child_plain(
   )
 }
 
+@target(erlang)
+pub fn lazy_child_plain(
+  lazy_comp: LazyComponent(props, model, msg, Nil),
+  key: String,
+  props: props,
+  loading: fn() -> Node(parent_msg),
+  fallback: fn(String) -> Node(parent_msg),
+) -> Node(parent_msg) {
+  view.lazy_child_node(
+    ffi.unsafe_coerce(lazy_comp),
+    lazy_comp.def_id,
+    lazy_comp.name,
+    key,
+    ffi.unsafe_coerce(props),
+    None,
+    [],
+    Some(loading),
+    Some(fallback),
+    None,
+  )
+}
+
+@target(javascript)
 /// Mount an async `LazyComponent` with `ChildOptions` (using `with_loading` for the loading placeholder).
 pub fn lazy_child_with(
   lazy_comp: LazyComponent(props, model, msg, event),
@@ -1143,10 +1586,35 @@ pub fn lazy_child_with(
   )
 }
 
+@target(erlang)
+pub fn lazy_child_with(
+  lazy_comp: LazyComponent(props, model, msg, event),
+  props: props,
+  opts: ChildOptions(parent_msg, event),
+) -> Node(parent_msg) {
+  let erased_emit = case opts.on_emit {
+    None -> None
+    Some(f) -> Some(fn(raw) { f(ffi.unsafe_coerce(raw)) })
+  }
+  view.lazy_child_node(
+    ffi.unsafe_coerce(lazy_comp),
+    lazy_comp.def_id,
+    lazy_comp.name,
+    opts.key,
+    ffi.unsafe_coerce(props),
+    erased_emit,
+    opts.slots,
+    opts.loading,
+    opts.fallback,
+    opts.on_failure,
+  )
+}
+
 // =============================================================================
 // Package-Internal Feature Bridges & Runtime/Testing Accessors
 // =============================================================================
 
+@target(javascript)
 @internal
 pub fn provided_child(
   contract_name: String,
@@ -1174,6 +1642,34 @@ pub fn provided_child(
   )
 }
 
+@target(erlang)
+@internal
+pub fn provided_child(
+  contract_name: String,
+  token: Int,
+  comp: Component(props, model, msg, event),
+  props: props,
+  opts: ChildOptions(parent_msg, event),
+) -> Node(parent_msg) {
+  let erased_emit = case opts.on_emit {
+    None -> None
+    Some(f) -> Some(ffi.unsafe_coerce(f))
+  }
+  view.provided_sync_child_node(
+    token,
+    ffi.unsafe_coerce(comp),
+    contract_name,
+    opts.key,
+    ffi.unsafe_coerce(props),
+    erased_emit,
+    opts.slots,
+    opts.loading,
+    opts.fallback,
+    opts.on_failure,
+  )
+}
+
+@target(javascript)
 @internal
 pub fn provided_lazy_child(
   contract_name: String,
@@ -1201,6 +1697,34 @@ pub fn provided_lazy_child(
   )
 }
 
+@target(erlang)
+@internal
+pub fn provided_lazy_child(
+  contract_name: String,
+  token: Int,
+  lazy_comp: LazyComponent(props, model, msg, event),
+  props: props,
+  opts: ChildOptions(parent_msg, event),
+) -> Node(parent_msg) {
+  let erased_emit = case opts.on_emit {
+    None -> None
+    Some(f) -> Some(ffi.unsafe_coerce(f))
+  }
+  view.provided_lazy_child_node(
+    token,
+    ffi.unsafe_coerce(lazy_comp),
+    contract_name,
+    opts.key,
+    ffi.unsafe_coerce(props),
+    erased_emit,
+    opts.slots,
+    opts.loading,
+    opts.fallback,
+    opts.on_failure,
+  )
+}
+
+@target(javascript)
 @internal
 pub fn feature_child(
   feature_id: String,
@@ -1210,6 +1734,33 @@ pub fn feature_child(
   opts: ChildOptions(parent_msg, event),
 ) -> Node(parent_msg) {
   child_engine.register_feature()
+  let erased_emit = case opts.on_emit {
+    None -> None
+    Some(f) -> Some(ffi.unsafe_coerce(f))
+  }
+  view.feature_child_node(
+    feature_id,
+    token,
+    contract_name,
+    opts.key,
+    ffi.unsafe_coerce(props),
+    erased_emit,
+    opts.slots,
+    opts.loading,
+    opts.fallback,
+    opts.on_failure,
+  )
+}
+
+@target(erlang)
+@internal
+pub fn feature_child(
+  feature_id: String,
+  token: Int,
+  contract_name: String,
+  props: props,
+  opts: ChildOptions(parent_msg, event),
+) -> Node(parent_msg) {
   let erased_emit = case opts.on_emit {
     None -> None
     Some(f) -> Some(ffi.unsafe_coerce(f))

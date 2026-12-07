@@ -5,9 +5,15 @@ import gleam/string
 import lui/internal/attribute.{type Namespace, Html, Svg}
 import lui/internal/ffi
 
+@target(javascript)
 /// Return `True` when two element namespaces are identical (`Html`/`Html` or `Svg`/`Svg`).
 pub fn same_namespace(a: Namespace, b: Namespace) -> Bool {
   ffi.identical(a, b)
+}
+
+@target(erlang)
+pub fn same_namespace(a: Namespace, b: Namespace) -> Bool {
+  a == b
 }
 
 /// Resolve the namespace of an element `tag` rendered inside `parent_ns`.

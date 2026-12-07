@@ -35,10 +35,13 @@
   },
   "scripts": {
     "build:gleam": "gleam build --target javascript --warnings-as-errors && gleam export package-interface --out build/dev/javascript/lui/package-interface.json",
+    "build:erlang": "gleam build --target erlang --warnings-as-errors",
     "build:bundle": "rolldown -c rolldown.config.mjs",
     "verify:dist": "node scripts/verify_dist.mjs",
     "build": "pnpm run build:gleam && pnpm run build:bundle && pnpm run verify:dist",
     "test": "gleam test",
+    "test:erlang": "gleam test --target erlang",
+    "test:e2e:beam": "bash -c 'set -euo pipefail; gleam build --target erlang --warnings-as-errors && gleam build --target javascript --warnings-as-errors && erl -noshell -pa build/dev/erlang/*/ebin -eval \"ok = io:setopts(standard_io, [binary, {encoding, latin1}]), ok = file:write(standard_io, beam_ssr_fixture:payload()), halt(0).\" | node scripts/hydrate_beam_fixture.mjs'",
     "format:check": "gleam format --check src dev test",
     "bench:rows": "node benchmark/compare_rows.mjs --rounds 5 --out benchmark/out/rows.json",
     "bench:headless": "node benchmark/compare_headless.mjs 1000 5 --out benchmark/out/headless.json",

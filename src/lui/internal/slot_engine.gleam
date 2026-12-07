@@ -1,9 +1,15 @@
+@target(javascript)
 import gleam/option.{type Option, None}
+@target(javascript)
 import lui/internal/attribute.{type Namespace}
+@target(javascript)
 import lui/internal/ffi.{type Ref, type Vec}
+@target(javascript)
 import lui/internal/instance.{type Instance}
+@target(javascript)
 import lui/internal/path_ns
 
+@target(javascript)
 pub type SlotOutletState(host_node, mnode, vnode) {
   SlotOutletState(
     id: Int,
@@ -21,6 +27,7 @@ pub type SlotOutletState(host_node, mnode, vnode) {
   )
 }
 
+@target(javascript)
 /// Zero-class static ops tuple passed alongside `tree` from `kernel`.
 pub type SlotOps(
   tree,
@@ -54,6 +61,7 @@ pub type SlotOps(
     fn(tree, SlotOutletState(h, mnode, vnode), mnode) -> Nil,
   )
 
+@target(javascript)
 pub fn register() -> Nil {
   ffi.register_slot_engine(
     ffi.unsafe_coerce(mount_slot_outlet_impl),
@@ -63,6 +71,7 @@ pub fn register() -> Nil {
   )
 }
 
+@target(javascript)
 fn mount_slot_outlet_impl(
   ops: SlotOps(tree, h, mnode, vnode, scope),
   tree: tree,
@@ -93,6 +102,7 @@ fn mount_slot_outlet_impl(
   )
 }
 
+@target(javascript)
 fn finish_slot_outlet_impl(
   ops: SlotOps(tree, h, mnode, vnode, scope),
   tree: tree,
@@ -125,6 +135,7 @@ fn finish_slot_outlet_impl(
   ops.6(outlet)
 }
 
+@target(javascript)
 fn refresh_slot_outlet_impl(
   ops: SlotOps(tree, h, mnode, vnode, scope),
   tree: tree,
@@ -162,6 +173,7 @@ fn refresh_slot_outlet_impl(
   }
 }
 
+@target(javascript)
 fn refresh_all_slot_outlets_impl(
   ops: SlotOps(tree, h, mnode, vnode, scope),
   tree: tree,
@@ -171,6 +183,7 @@ fn refresh_all_slot_outlets_impl(
   refresh_outlets_loop(ops, tree, inst, outlets, 0, ffi.vec_length(outlets))
 }
 
+@target(javascript)
 fn refresh_outlets_loop(
   ops: SlotOps(tree, h, mnode, vnode, scope),
   tree: tree,
@@ -189,3 +202,6 @@ fn refresh_outlets_loop(
     }
   }
 }
+
+@internal
+pub type JsOnlyTarget

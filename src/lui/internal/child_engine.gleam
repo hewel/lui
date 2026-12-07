@@ -1,12 +1,18 @@
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import lui/internal/ffi.{type Erased, type MutMap, type Ref}
+@target(javascript)
 import lui/internal/instance.{type Instance}
+@target(javascript)
 import lui/internal/path_ns
+@target(javascript)
 import lui/view.{
   type ChildSpec, type Node, FeatureChildKind, LazyChildKind, NormalChildKind,
   ProvidedLazyKind, ProvidedSyncKind,
 }
 
+@target(javascript)
 pub type LazyStatus {
   LazyStatusIdle
   LazyStatusLoading
@@ -14,6 +20,7 @@ pub type LazyStatus {
   LazyStatusFailed(error: String)
 }
 
+@target(javascript)
 /// Zero-class static ops tuple passed alongside `tree` from `runtime`.
 pub type ChildOps(
   tree,
@@ -89,6 +96,7 @@ pub type ChildOps(
     fn(tree, Instance(h)) -> Nil,
   )
 
+@target(javascript)
 pub fn register_normal() -> Nil {
   ffi.register_child_normal_engine(
     ffi.unsafe_coerce(mount_child_spec_impl),
@@ -96,6 +104,7 @@ pub fn register_normal() -> Nil {
   )
 }
 
+@target(javascript)
 pub fn register_feature() -> Nil {
   register_normal()
   ffi.register_child_feature_engine(
@@ -104,6 +113,7 @@ pub fn register_feature() -> Nil {
   )
 }
 
+@target(javascript)
 pub fn register_lazy(
   status_fn: fn(Erased) -> LazyStatus,
   subscribe_fn: fn(Erased, fn() -> Nil) -> fn() -> Nil,
@@ -117,6 +127,7 @@ pub fn register_lazy(
   )
 }
 
+@target(javascript)
 fn child_path(
   ops: ChildOps(tree, h, mnode, scope, cursor),
   scope: scope,
@@ -127,6 +138,7 @@ fn child_path(
   <> path_ns.child_segment(view.child_name(spec), view.child_key(spec))
 }
 
+@target(javascript)
 fn mount_child_spec_impl(
   ops: ChildOps(tree, h, mnode, scope, cursor),
   tree: tree,
@@ -182,6 +194,7 @@ fn mount_child_spec_impl(
   }
 }
 
+@target(javascript)
 fn eval_loading_fallback(spec: ChildSpec(Erased)) -> Node(Erased) {
   case view.child_loading_fallback(spec) {
     Some(f) ->
@@ -193,6 +206,7 @@ fn eval_loading_fallback(spec: ChildSpec(Erased)) -> Node(Erased) {
   }
 }
 
+@target(javascript)
 fn mount_feature_child_impl(
   ops: ChildOps(tree, h, mnode, scope, cursor),
   tree: tree,
@@ -239,6 +253,7 @@ fn mount_feature_child_impl(
   }
 }
 
+@target(javascript)
 fn mount_lazy_child_impl(
   ops: ChildOps(tree, h, mnode, scope, cursor),
   tree: tree,
@@ -270,6 +285,7 @@ fn mount_lazy_child_impl(
   }
 }
 
+@target(javascript)
 fn mount_pending_lazy_placeholder(
   ops: ChildOps(tree, h, mnode, scope, cursor),
   tree: tree,
@@ -316,6 +332,7 @@ fn mount_pending_lazy_placeholder(
   ops.8(spec, placeholder)
 }
 
+@target(javascript)
 fn patch_child_spec_impl(
   ops: ChildOps(tree, h, mnode, scope, cursor),
   tree: tree,
@@ -384,6 +401,7 @@ fn patch_child_spec_impl(
   }
 }
 
+@target(javascript)
 fn patch_feature_child_impl(
   ops: ChildOps(tree, h, mnode, scope, cursor),
   tree: tree,
@@ -425,6 +443,7 @@ fn patch_feature_child_impl(
   }
 }
 
+@target(javascript)
 fn patch_lazy_child_impl(
   ops: ChildOps(tree, h, mnode, scope, cursor),
   tree: tree,
@@ -460,6 +479,7 @@ fn patch_lazy_child_impl(
   }
 }
 
+@target(javascript)
 fn refresh_callbacks(inst: Instance(h), spec: ChildSpec(Erased)) -> Nil {
   instance.update_callbacks(
     inst,
@@ -469,6 +489,7 @@ fn refresh_callbacks(inst: Instance(h), spec: ChildSpec(Erased)) -> Nil {
   )
 }
 
+@target(javascript)
 fn replace_deferred_child(
   ops: ChildOps(tree, h, mnode, scope, cursor),
   tree: tree,
@@ -493,6 +514,7 @@ fn replace_deferred_child(
   next_mounted
 }
 
+@target(javascript)
 fn patch_resolved_child(
   ops: ChildOps(tree, h, mnode, scope, cursor),
   tree: tree,
@@ -535,3 +557,6 @@ fn patch_resolved_child(
     }
   }
 }
+
+@internal
+pub type JsOnlyTarget

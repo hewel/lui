@@ -1,25 +1,47 @@
+@target(javascript)
 import gleam/dict
+@target(javascript)
 import gleam/dynamic/decode
+@target(javascript)
 import gleam/int
+@target(javascript)
 import gleam/json
+@target(javascript)
 import gleam/list
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import gleam/string
+@target(javascript)
 import gleeunit/should
+@target(javascript)
 import lui/codec
+@target(javascript)
 import lui/component
+@target(javascript)
 import lui/feature
+@target(javascript)
 import lui/html
+@target(javascript)
 import lui/internal/ffi
+@target(javascript)
 import lui/query
+@target(javascript)
 import lui/renderer
+@target(javascript)
 import lui/route
+@target(javascript)
 import lui/router
+@target(javascript)
 import lui/step
+@target(javascript)
 import lui/testing/play
+@target(javascript)
 import lui/validation
+@target(javascript)
 import lui/virtualizer
 
+@target(javascript)
 fn client_with_clock(now: fn() -> Int) -> query.QueryClient {
   query.new_client_with_options(
     query.default_client_options() |> query.with_clock(now),
@@ -30,10 +52,12 @@ fn client_with_clock(now: fn() -> Int) -> query.QueryClient {
 // Shared test types
 // ============================================================================
 
+@target(javascript)
 type CachedUser {
   CachedUser(id: Int, name: String)
 }
 
+@target(javascript)
 type AppRoute {
   Home
   About
@@ -51,20 +75,24 @@ type AppRoute {
   NotFound(raw: String)
 }
 
+@target(javascript)
 type StackRoute {
   StackHome
   StackItems(filter: String)
   StackItem(id: Int)
 }
 
+@target(javascript)
 type StackMsg {
   LocationChanged(router.Location(StackRoute))
 }
 
+@target(javascript)
 type FeatureHostMsg {
   GotFeatureEvent(String)
 }
 
+@target(javascript)
 type ScreenMsg {
   IncScreen
 }
@@ -73,6 +101,7 @@ type ScreenMsg {
 // 1. lui/query
 // ============================================================================
 
+@target(javascript)
 pub fn query_deduplicated_inflight_and_cancellation_test() {
   let clock = ffi.new_ref(1000)
   let client = client_with_clock(fn() { ffi.get_ref(clock) })
@@ -159,6 +188,7 @@ pub fn query_deduplicated_inflight_and_cancellation_test() {
   query.peek(client, user_def, "99") |> should.equal(query.Initial)
 }
 
+@target(javascript)
 pub fn query_cache_hit_and_stale_boundary_test() {
   let clock = ffi.new_ref(1000)
   let client = client_with_clock(fn() { ffi.get_ref(clock) })
@@ -246,6 +276,7 @@ pub fn query_cache_hit_and_stale_boundary_test() {
   ffi.get_ref(zero_stale_count) |> should.equal(2)
 }
 
+@target(javascript)
 pub fn query_stale_while_revalidate_and_drop_previous_test() {
   let clock = ffi.new_ref(100)
   let client = client_with_clock(fn() { ffi.get_ref(clock) })
@@ -362,6 +393,7 @@ pub fn query_stale_while_revalidate_and_drop_previous_test() {
   |> should.equal(query.Failure(error: "denied", waiting: False, previous: None))
 }
 
+@target(javascript)
 pub fn query_invalidation_modes_and_mount_options_test() {
   let clock = ffi.new_ref(1000)
   let client = client_with_clock(fn() { ffi.get_ref(clock) })
@@ -500,6 +532,7 @@ pub fn query_invalidation_modes_and_mount_options_test() {
   ffi.get_ref(settings_fetches) |> should.equal(4)
 }
 
+@target(javascript)
 pub fn query_optimistic_updates_and_rollback_test() {
   let clock = ffi.new_ref(1000)
   let client = client_with_clock(fn() { ffi.get_ref(clock) })
@@ -604,6 +637,7 @@ pub fn query_optimistic_updates_and_rollback_test() {
   query.size(client) |> should.equal(0)
 }
 
+@target(javascript)
 pub fn query_ssr_dehydrate_hydrate_and_redaction_test() {
   let server_clock = ffi.new_ref(2000)
   let server_client = client_with_clock(fn() { ffi.get_ref(server_clock) })
@@ -758,6 +792,7 @@ pub fn query_ssr_dehydrate_hydrate_and_redaction_test() {
   query.peek(bad_client, user_def, 99) |> should.equal(query.Initial)
 }
 
+@target(javascript)
 pub fn query_async_result_combinators_test() {
   query.is_initial(query.Initial) |> should.be_true
   query.is_loading(query.Loading) |> should.be_true
@@ -820,6 +855,7 @@ pub fn query_async_result_combinators_test() {
 // 2. lui/feature
 // ============================================================================
 
+@target(javascript)
 pub fn feature_key_registry_and_merge_test() {
   let k1: feature.FeatureKey(String, Nil) = feature.define("Header")
   let k1_dup: feature.FeatureKey(String, Nil) = feature.define("Header")
@@ -884,6 +920,7 @@ pub fn feature_key_registry_and_merge_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 pub fn feature_sync_provider_swap_and_events_test() {
   let action_key: feature.FeatureKey(String, String) =
     feature.define("ActionButton")
@@ -1048,6 +1085,7 @@ pub fn feature_sync_provider_swap_and_events_test() {
   play.dispose(p3)
 }
 
+@target(javascript)
 pub fn feature_async_provider_loading_resolve_and_failure_test() {
   let async_ok_key: feature.FeatureKey(String, Nil) =
     feature.define("AsyncChart")
@@ -1144,6 +1182,7 @@ pub fn feature_async_provider_loading_resolve_and_failure_test() {
   play.dispose(p)
 }
 
+@target(javascript)
 pub fn feature_missing_key_and_no_provider_fallback_test() {
   let present_key: feature.FeatureKey(String, Nil) = feature.define("Present")
   let missing_key: feature.FeatureKey(String, Nil) = feature.define("Missing")
@@ -1221,6 +1260,7 @@ pub fn feature_missing_key_and_no_provider_fallback_test() {
   play.dispose(p3)
 }
 
+@target(javascript)
 pub fn feature_mount_options_provide_and_missing_fallback_test() {
   let widget_key: feature.FeatureKey(String, Nil) =
     feature.define("MountWidget")
@@ -1279,6 +1319,7 @@ pub fn feature_mount_options_provide_and_missing_fallback_test() {
 // 3. lui/route & lui/router
 // ============================================================================
 
+@target(javascript)
 fn build_app_routes() -> route.Route(AppRoute) {
   let org_subroutes =
     route.one_of([
@@ -1366,6 +1407,7 @@ fn build_app_routes() -> route.Route(AppRoute) {
   ])
 }
 
+@target(javascript)
 pub fn route_bidirectional_root_literals_and_params_test() {
   // Root route
   let root_rt = route.root()
@@ -1416,6 +1458,7 @@ pub fn route_bidirectional_root_literals_and_params_test() {
   |> should.equal(Ok("/files/a/b/c.txt"))
 }
 
+@target(javascript)
 pub fn route_nested_routes_and_one_of_test() {
   let routes = build_app_routes()
 
@@ -1453,6 +1496,7 @@ pub fn route_nested_routes_and_one_of_test() {
   route.print_path(routes, search) |> should.equal(Ok("/search"))
 }
 
+@target(javascript)
 pub fn route_search_params_roundtrip_and_invalid_search_test() {
   let routes = build_app_routes()
 
@@ -1541,6 +1585,7 @@ pub fn route_search_params_roundtrip_and_invalid_search_test() {
   route.print_url(custom_rt, #(Nil, 12)) |> should.equal(Ok("/filter?min=12"))
 }
 
+@target(javascript)
 pub fn route_404_errors_table_ranking_redirects_and_base_test() {
   // 1. Malformed percent-encoding rejected strictly
   let param_rt = route.slash_param(route.lit("p"), "name")
@@ -1659,6 +1704,7 @@ pub fn route_404_errors_table_ranking_redirects_and_base_test() {
   route.parse_url(hashed, "#/about") |> should.equal(Some(About))
 }
 
+@target(javascript)
 pub fn router_navigation_history_fallback_patch_search_and_blockers_test() {
   let routes = build_app_routes()
   let tr = router.new_test_router(routes, "/no-such-page", NotFound("404"))
@@ -1766,6 +1812,7 @@ pub fn router_navigation_history_fallback_patch_search_and_blockers_test() {
   |> should.equal(Ok(router.PatchBlocked))
 }
 
+@target(javascript)
 fn build_stack_routes() -> route.Route(StackRoute) {
   route.one_of([
     route.map_exact(route.root(), StackHome),
@@ -1787,6 +1834,7 @@ fn build_stack_routes() -> route.Route(StackRoute) {
   ])
 }
 
+@target(javascript)
 pub fn route_stack_pure_navigation_test() {
   let routes = build_stack_routes()
 
@@ -1861,6 +1909,7 @@ pub fn route_stack_pure_navigation_test() {
   router.dispose(r)
 }
 
+@target(javascript)
 pub fn route_stack_render_keep_alive_test() {
   let routes = build_stack_routes()
   let r = router.memory(routes, "/", StackHome)
@@ -1947,6 +1996,7 @@ pub fn route_stack_render_keep_alive_test() {
 // 4. lui/validation
 // ============================================================================
 
+@target(javascript)
 pub fn validation_field_validators_test() {
   // Core string & option & list rules
   validation.required("req")("   ") |> should.equal(Error(["req"]))
@@ -2033,6 +2083,7 @@ pub fn validation_field_validators_test() {
   opt_age("xx") |> should.equal(Error(["not-int"]))
 }
 
+@target(javascript)
 pub fn validation_combining_errors_and_modes_test() {
   let rules = [
     validation.min_length(6, "min-6"),
@@ -2126,6 +2177,7 @@ pub fn validation_combining_errors_and_modes_test() {
   |> should.equal(validation.Invalid(["name-err", "active-err"]))
 }
 
+@target(javascript)
 pub fn validation_field_state_transitions_test() {
   // Start NotValidated
   let s0: validation.FieldState(String, String) = validation.NotValidated
@@ -2197,6 +2249,7 @@ pub fn validation_field_state_transitions_test() {
   |> should.be_false
 }
 
+@target(javascript)
 pub fn validation_mode_masking_rejection_and_checklist_test() {
   let raw_err = validation.Invalid(["required"])
   let m0 = validation.initial_meta()
@@ -2279,6 +2332,7 @@ pub fn validation_mode_masking_rejection_and_checklist_test() {
 // 5. lui/virtualizer
 // ============================================================================
 
+@target(javascript)
 pub fn virtualizer_fixed_heights_and_grid_test() {
   let cfg =
     virtualizer.fixed(100, 40.0)
@@ -2352,6 +2406,7 @@ pub fn virtualizer_fixed_heights_and_grid_test() {
   |> should.equal(#(3, 1, 0, 72.0, 122.0))
 }
 
+@target(javascript)
 pub fn virtualizer_variable_heights_and_average_estimate_test() {
   // 5 items, default estimate 50.0, custom measured heights for 0, 1, 3
   let cfg =
@@ -2415,6 +2470,7 @@ pub fn virtualizer_variable_heights_and_average_estimate_test() {
   virtualizer.item_offset(var_grid, 2) |> should.equal(90.0)
 }
 
+@target(javascript)
 pub fn virtualizer_overscan_and_stateful_plan_test() {
   // Pure overscan expansion and boundary clamping
   let base = virtualizer.fixed(20, 50.0)
@@ -2499,6 +2555,7 @@ pub fn virtualizer_overscan_and_stateful_plan_test() {
   p_tail.at_end |> should.be_true
 }
 
+@target(javascript)
 pub fn virtualizer_scroll_to_index_alignments_test() {
   let cfg = virtualizer.fixed(20, 50.0)
   // total = 1000, viewport = 200, max scroll = 800
@@ -2566,6 +2623,7 @@ pub fn virtualizer_scroll_to_index_alignments_test() {
   m_after.pending_scroll |> should.equal(None)
 }
 
+@target(javascript)
 pub fn virtualizer_empty_list_boundary_test() {
   let empty_fixed =
     virtualizer.fixed(0, 40.0)
@@ -2628,9 +2686,13 @@ pub fn virtualizer_empty_list_boundary_test() {
 // Helpers
 // ============================================================================
 
+@target(javascript)
 fn result_or(res: Result(a, b), default: a) -> a {
   case res {
     Ok(v) -> v
     Error(_) -> default
   }
 }
+
+@internal
+pub type JsOnlyTarget

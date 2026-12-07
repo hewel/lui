@@ -1,13 +1,21 @@
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import lui/internal/attribute.{type Namespace}
+@target(javascript)
 import lui/internal/ffi.{type Erased, type Ref, type Vec}
+@target(javascript)
 import lui/internal/instance
+@target(javascript)
 import lui/internal/kernel.{
   type AdoptionAdapter, type HydrationCursor, type MountedNode, type RenderScope,
   MountedEmpty, MountedFragment, MountedLazy, MountedText, RenderScope,
 }
+@target(javascript)
 import lui/internal/path_ns
+@target(javascript)
 import lui/renderer.{type Host, CommentNode, ElementNode, OtherNode, TextNode}
+@target(javascript)
 import lui/view.{
   type Attr, type EventHandler, type KeepAlivePolicy, type MountHook, type Node,
   type NodeKind, ChildKindNode, ElementKind, EmptyKind, FragmentKind,
@@ -16,6 +24,7 @@ import lui/view.{
 
 // --- Hydration-Only Cursor & DOM Helpers ---
 
+@target(javascript)
 fn advance_to_non_comment(
   host: Host(host_node),
   adapter: AdoptionAdapter(host_node),
@@ -33,6 +42,7 @@ fn advance_to_non_comment(
   )
 }
 
+@target(javascript)
 fn advance_comments_loop(
   host: Host(host_node),
   adapter: AdoptionAdapter(host_node),
@@ -66,6 +76,7 @@ fn advance_comments_loop(
   }
 }
 
+@target(javascript)
 fn drain_dom_children(
   host: Host(host_node),
   adapter: AdoptionAdapter(host_node),
@@ -78,6 +89,7 @@ fn drain_dom_children(
   }
 }
 
+@target(javascript)
 fn drain_siblings(
   host: Host(host_node),
   adapter: AdoptionAdapter(host_node),
@@ -96,6 +108,7 @@ fn drain_siblings(
 
 // --- Tree-Shakeable Hydration Adoption Path (referenced ONLY by `lui/html/hydrate`) ---
 
+@target(javascript)
 pub fn hydrate_node(
   scope: RenderScope(host_node),
   raw_node: Node(Erased),
@@ -120,6 +133,7 @@ pub fn hydrate_node(
   }
 }
 
+@target(javascript)
 fn hydrate_child_direct(
   scope: RenderScope(host_node),
   parent_dom: host_node,
@@ -130,6 +144,7 @@ fn hydrate_child_direct(
   scope.tree.hooks.mount_child(scope, spec, parent_dom, anchor, Some(cursor))
 }
 
+@target(javascript)
 fn hydrate_headless_direct(
   scope: RenderScope(host_node),
   parent_dom: host_node,
@@ -140,6 +155,7 @@ fn hydrate_headless_direct(
   scope.tree.hooks.mount_headless(scope, spec, parent_dom, anchor, Some(cursor))
 }
 
+@target(javascript)
 fn hydrate_node_tagged(
   scope: RenderScope(host_node),
   node: Node(Erased),
@@ -315,6 +331,7 @@ fn hydrate_node_tagged(
   }
 }
 
+@target(javascript)
 fn hydrate_element(
   scope: RenderScope(host_node),
   parent_dom: host_node,
@@ -558,6 +575,7 @@ fn hydrate_element(
   }
 }
 
+@target(javascript)
 fn hydrate_normalized_children(
   scope: RenderScope(host_node),
   adapter: AdoptionAdapter(host_node),
@@ -597,6 +615,7 @@ fn hydrate_normalized_children(
   }
 }
 
+@target(javascript)
 fn find_matching_element_sibling(
   adapter: AdoptionAdapter(host_node),
   parent_dom: host_node,
@@ -623,6 +642,7 @@ fn find_matching_element_sibling(
   }
 }
 
+@target(javascript)
 fn find_matching_text_sibling(
   host: Host(host_node),
   adapter: AdoptionAdapter(host_node),
@@ -645,6 +665,7 @@ fn find_matching_text_sibling(
   }
 }
 
+@target(javascript)
 fn hydrate_children_list(
   scope: RenderScope(host_node),
   nodes: List(Node(Erased)),
@@ -672,6 +693,7 @@ fn hydrate_children_list(
   }
 }
 
+@target(javascript)
 fn hydrate_slot_outlet(
   scope: RenderScope(host_node),
   name: String,
@@ -706,6 +728,7 @@ fn hydrate_slot_outlet(
   )
 }
 
+@target(javascript)
 fn hydrate_keep_alive(
   scope: RenderScope(host_node),
   key: String,
@@ -725,3 +748,6 @@ fn hydrate_keep_alive(
     fn() { hydrate_node(scope, inner_vnode, parent_dom, anchor, cursor) },
   )
 }
+
+@internal
+pub type JsOnlyTarget

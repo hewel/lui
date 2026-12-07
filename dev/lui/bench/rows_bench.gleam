@@ -1,31 +1,49 @@
+@target(javascript)
 import gleam/dynamic/decode.{type Decoder}
+@target(javascript)
 import gleam/int
+@target(javascript)
 import gleam/json
+@target(javascript)
 import gleam/list
+@target(javascript)
 import gleam/option.{Some}
+@target(javascript)
 import lui/codec.{type Codec}
+@target(javascript)
 import lui/component.{type Component, type Logic}
+@target(javascript)
 import lui/head
+@target(javascript)
 import lui/html
+@target(javascript)
 import lui/html/browser_host.{type DomNode}
+@target(javascript)
 import lui/html/hydrate
+@target(javascript)
 import lui/html/server.{type SsrResult}
+@target(javascript)
 import lui/renderer.{type MountedRoot}
+@target(javascript)
 import lui/step.{type Step}
+@target(javascript)
 import lui/view.{type Node}
 
 // =============================================================================
 // Domain Model & Messages (exact mirror of @effect/ui benchmark/rows)
 // =============================================================================
 
+@target(javascript)
 pub type Row {
   Row(id: Int, label: String)
 }
 
+@target(javascript)
 pub type Model {
   Model(rows: List(Row), selected: Int, next_id: Int, seed: Int)
 }
 
+@target(javascript)
 pub type Msg {
   Run(count: Int)
   Add(count: Int)
@@ -36,11 +54,13 @@ pub type Msg {
   Remove(id: Int)
 }
 
+@target(javascript)
 pub type RowMsg {
   RowSelect
   RowRemove
 }
 
+@target(javascript)
 pub type RowProps {
   RowProps(row: Row, selected: Bool)
 }
@@ -49,11 +69,13 @@ pub type RowProps {
 // Deterministic PRNG & Label Tables (exact mirror of harness.ts)
 // =============================================================================
 
+@target(javascript)
 fn next_random(seed: Int, max: Int) -> #(Int, Int) {
   let next_seed = { seed * 1_103_515_245 + 12_345 } % 2_147_483_648
   #(next_seed, next_seed % max)
 }
 
+@target(javascript)
 fn adjective(index: Int) -> String {
   case index {
     0 -> "pretty"
@@ -84,6 +106,7 @@ fn adjective(index: Int) -> String {
   }
 }
 
+@target(javascript)
 fn colour(index: Int) -> String {
   case index {
     0 -> "red"
@@ -100,6 +123,7 @@ fn colour(index: Int) -> String {
   }
 }
 
+@target(javascript)
 fn noun(index: Int) -> String {
   case index {
     0 -> "table"
@@ -118,10 +142,12 @@ fn noun(index: Int) -> String {
   }
 }
 
+@target(javascript)
 pub fn build_rows(from: Int, count: Int, seed: Int) -> #(List(Row), Int) {
   build_rows_loop(from, 0, count, seed, [])
 }
 
+@target(javascript)
 fn build_rows_loop(
   from: Int,
   index: Int,
@@ -151,10 +177,12 @@ fn build_rows_loop(
 // State Transitions (exact mirror of harness.ts)
 // =============================================================================
 
+@target(javascript)
 pub fn init_model() -> Model {
   Model(rows: [], selected: 0, next_id: 1, seed: 1)
 }
 
+@target(javascript)
 pub fn update_model(model: Model, msg: Msg) -> Model {
   case msg {
     Run(count) -> {
@@ -194,11 +222,13 @@ pub fn update_model(model: Model, msg: Msg) -> Model {
   }
 }
 
+@target(javascript)
 fn update_every_10th(rows: List(Row)) -> List(Row) {
   update_every_10th_loop(rows, 0, [])
   |> list.reverse
 }
 
+@target(javascript)
 fn update_every_10th_loop(
   rows: List(Row),
   index: Int,
@@ -216,6 +246,7 @@ fn update_every_10th_loop(
   }
 }
 
+@target(javascript)
 /// Swap index 1 and index 998 in O(999) while preserving every `Row` reference.
 fn swap_rows(rows: List(Row)) -> Result(List(Row), Nil) {
   case rows {
@@ -231,6 +262,7 @@ fn swap_rows(rows: List(Row)) -> Result(List(Row), Nil) {
   }
 }
 
+@target(javascript)
 fn split_middle(
   rows: List(Row),
   remaining: Int,
@@ -250,6 +282,7 @@ fn split_middle(
   }
 }
 
+@target(javascript)
 fn prepend_reversed(rev: List(a), tail: List(a)) -> List(a) {
   case rev {
     [] -> tail
@@ -261,6 +294,7 @@ fn prepend_reversed(rev: List(a), tail: List(a)) -> List(a) {
 // Validated SSR State Codec (lui/codec + gleam/json + gleam/dynamic/decode)
 // =============================================================================
 
+@target(javascript)
 fn encode_row(row: Row) -> json.Json {
   json.object([
     #("id", json.int(row.id)),
@@ -268,12 +302,14 @@ fn encode_row(row: Row) -> json.Json {
   ])
 }
 
+@target(javascript)
 fn row_decoder() -> Decoder(Row) {
   use id <- decode.field("id", decode.int)
   use label <- decode.field("label", decode.string)
   decode.success(Row(id: id, label: label))
 }
 
+@target(javascript)
 fn encode_model(model: Model) -> json.Json {
   json.object([
     #("rows", json.array(model.rows, encode_row)),
@@ -283,6 +319,7 @@ fn encode_model(model: Model) -> json.Json {
   ])
 }
 
+@target(javascript)
 fn model_decoder() -> Decoder(Model) {
   let rows_decoder = decode.list(row_decoder())
   use rows <- decode.field("rows", rows_decoder)
@@ -297,6 +334,7 @@ fn model_decoder() -> Decoder(Model) {
   ))
 }
 
+@target(javascript)
 fn model_codec() -> Codec(Model) {
   codec.json(encode: encode_model, decode: model_decoder())
 }
@@ -305,6 +343,7 @@ fn model_codec() -> Codec(Model) {
 // Views & Components (all 4 benchmark variants)
 // =============================================================================
 
+@target(javascript)
 fn plain_row(row: Row, selected: Bool) -> Node(Msg) {
   let id_str = int.to_string(row.id)
   html.tr([
@@ -328,6 +367,7 @@ fn plain_row(row: Row, selected: Bool) -> Node(Msg) {
   |> html.class_if("danger", selected)
 }
 
+@target(javascript)
 fn make_row_view() -> Component(RowProps, Nil, RowMsg, Msg) {
   component.new(
     name: "Row",
@@ -362,6 +402,7 @@ fn make_row_view() -> Component(RowProps, Nil, RowMsg, Msg) {
   )
 }
 
+@target(javascript)
 fn component_rows(
   row_comp: Component(RowProps, Nil, RowMsg, Msg),
   model: Model,
@@ -381,18 +422,22 @@ fn component_rows(
   |> html.class("table")
 }
 
+@target(javascript)
 fn table_update(model: Model, message: Msg) -> Step(Model, Msg, Nil) {
   step.stay(update_model(model, message))
 }
 
+@target(javascript)
 fn empty_init() -> Step(Model, Msg, Nil) {
   step.stay(init_model())
 }
 
+@target(javascript)
 fn full_init() -> Step(Model, Msg, Nil) {
   step.stay(update_model(init_model(), Run(1000)))
 }
 
+@target(javascript)
 fn table_logic(
   start: fn() -> Step(Model, Msg, Nil),
 ) -> Logic(Nil, Model, Msg, Nil) {
@@ -404,6 +449,7 @@ fn table_logic(
   |> component.with_state_codec(model_codec())
 }
 
+@target(javascript)
 fn make_table(
   variant: String,
   start: fn() -> Step(Model, Msg, Nil),
@@ -468,52 +514,64 @@ fn make_table(
 // JS-Callable Entry Helpers
 // =============================================================================
 
+@target(javascript)
 pub fn mount_variant(variant: String, container: DomNode) -> MountedRoot(Msg) {
   let comp = make_table(variant, empty_init)
   browser_host.mount(comp, Nil, container)
 }
 
+@target(javascript)
 pub fn send_run(root: MountedRoot(Msg), count: Int) -> Nil {
   renderer.send(root, Run(count))
 }
 
+@target(javascript)
 pub fn send_add(root: MountedRoot(Msg), count: Int) -> Nil {
   renderer.send(root, Add(count))
 }
 
+@target(javascript)
 pub fn send_update(root: MountedRoot(Msg)) -> Nil {
   renderer.send(root, Update)
 }
 
+@target(javascript)
 pub fn send_clear(root: MountedRoot(Msg)) -> Nil {
   renderer.send(root, Clear)
 }
 
+@target(javascript)
 pub fn send_swap(root: MountedRoot(Msg)) -> Nil {
   renderer.send(root, Swap)
 }
 
+@target(javascript)
 pub fn send_select(root: MountedRoot(Msg), id: Int) -> Nil {
   renderer.send(root, Select(id))
 }
 
+@target(javascript)
 pub fn send_remove(root: MountedRoot(Msg), id: Int) -> Nil {
   renderer.send(root, Remove(id))
 }
 
+@target(javascript)
 pub fn dispose_root(root: MountedRoot(Msg)) -> Nil {
   renderer.dispose(root)
 }
 
+@target(javascript)
 pub fn on_root_adopted(root: MountedRoot(Msg), cb: fn() -> Nil) -> Nil {
   renderer.on_adopted(root, cb)
 }
 
+@target(javascript)
 pub fn render_ssr(variant: String) -> SsrResult {
   let comp = make_table(variant, full_init)
   server.render_to_html(comp, Nil)
 }
 
+@target(javascript)
 pub fn hydrate_ssr(
   variant: String,
   container: DomNode,
@@ -522,3 +580,6 @@ pub fn hydrate_ssr(
   let comp = make_table(variant, full_init)
   hydrate.hydrate(comp, Nil, container, state_json)
 }
+
+@internal
+pub type JsOnlyTarget

@@ -1,12 +1,18 @@
+@target(javascript)
 import gleam/list
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import lui/command.{
   type Command, Batch, Concurrent, Interrupt, Invalidate, Normal, OnCommit,
   OnWork, Queue, StreamTask, Switch, Task,
 }
+@target(javascript)
 import lui/internal/ffi.{type Erased, type Ref, type Vec}
+@target(javascript)
 import lui/internal/instance.{type Instance}
 
+@target(javascript)
 pub type ActiveCmd {
   ActiveCmd(
     id: Int,
@@ -16,10 +22,12 @@ pub type ActiveCmd {
   )
 }
 
+@target(javascript)
 pub type QueuedCmd {
   QueuedCmd(cmd: Command(Erased))
 }
 
+@target(javascript)
 pub type CmdSlot {
   CmdSlot(
     name: String,
@@ -29,6 +37,7 @@ pub type CmdSlot {
   )
 }
 
+@target(javascript)
 pub type CmdEnv(h) {
   CmdEnv(
     is_server: Bool,
@@ -48,6 +57,7 @@ pub type CmdEnv(h) {
   )
 }
 
+@target(javascript)
 /// Register the command execution engine (called lazily by `step.run` / `step.run_all`).
 pub fn register() -> Nil {
   ffi.register_cmd_engine(
@@ -58,6 +68,7 @@ pub fn register() -> Nil {
   )
 }
 
+@target(javascript)
 fn cmd_slot_key(name: String, group: Option(String)) -> String {
   case group {
     None -> name
@@ -65,6 +76,7 @@ fn cmd_slot_key(name: String, group: Option(String)) -> String {
   }
 }
 
+@target(javascript)
 fn mode_group(mode: command.RunMode) -> Option(String) {
   case mode {
     Concurrent -> None
@@ -73,6 +85,7 @@ fn mode_group(mode: command.RunMode) -> Option(String) {
   }
 }
 
+@target(javascript)
 fn get_or_create_cmd_slot(
   env: CmdEnv(h),
   inst: Instance(h),
@@ -98,6 +111,7 @@ fn get_or_create_cmd_slot(
   }
 }
 
+@target(javascript)
 fn enqueue_command_impl(
   env: CmdEnv(h),
   inst: Instance(h),
@@ -132,6 +146,7 @@ fn enqueue_command_impl(
   }
 }
 
+@target(javascript)
 fn start_or_queue_cmd(
   env: CmdEnv(h),
   inst: Instance(h),
@@ -150,6 +165,7 @@ fn start_or_queue_cmd(
   }
 }
 
+@target(javascript)
 fn dispatch_cmd_by_mode(
   env: CmdEnv(h),
   inst: Instance(h),
@@ -176,6 +192,7 @@ fn dispatch_cmd_by_mode(
   }
 }
 
+@target(javascript)
 fn execute_cmd_in_slot(
   env: CmdEnv(h),
   inst: Instance(h),
@@ -295,6 +312,7 @@ fn execute_cmd_in_slot(
   }
 }
 
+@target(javascript)
 fn remove_active_cmd(slot: CmdSlot, run_id: Int) -> Nil {
   let len = ffi.vec_length(slot.active)
   let kept = ffi.vec_new()
@@ -303,6 +321,7 @@ fn remove_active_cmd(slot: CmdSlot, run_id: Int) -> Nil {
   push_all_vec(kept, 0, ffi.vec_length(kept), slot.active)
 }
 
+@target(javascript)
 fn copy_except_id(
   src: Vec(ActiveCmd),
   idx: Int,
@@ -323,6 +342,7 @@ fn copy_except_id(
   }
 }
 
+@target(javascript)
 fn push_all_vec(src: Vec(a), idx: Int, len: Int, dst: Vec(a)) -> Nil {
   case idx >= len {
     True -> Nil
@@ -333,6 +353,7 @@ fn push_all_vec(src: Vec(a), idx: Int, len: Int, dst: Vec(a)) -> Nil {
   }
 }
 
+@target(javascript)
 fn start_next_queued(env: CmdEnv(h), inst: Instance(h), slot: CmdSlot) -> Nil {
   let qlen = ffi.vec_length(slot.queued)
   case
@@ -349,6 +370,7 @@ fn start_next_queued(env: CmdEnv(h), inst: Instance(h), slot: CmdSlot) -> Nil {
   }
 }
 
+@target(javascript)
 fn cancel_slot_runs(env: CmdEnv(h), inst: Instance(h), slot: CmdSlot) -> Bool {
   let active_copy = ffi.vec_copy(slot.active)
   let active_len = ffi.vec_length(active_copy)
@@ -360,6 +382,7 @@ fn cancel_slot_runs(env: CmdEnv(h), inst: Instance(h), slot: CmdSlot) -> Bool {
   active_len > 0 || queued_len > 0
 }
 
+@target(javascript)
 fn cancel_active_vec(
   env: CmdEnv(h),
   inst: Instance(h),
@@ -381,6 +404,7 @@ fn cancel_active_vec(
   }
 }
 
+@target(javascript)
 fn log_queued_interrupts(
   env: CmdEnv(h),
   inst: Instance(h),
@@ -397,6 +421,7 @@ fn log_queued_interrupts(
   }
 }
 
+@target(javascript)
 fn interrupt_commands(
   env: CmdEnv(h),
   inst: Instance(h),
@@ -436,6 +461,7 @@ fn interrupt_commands(
   }
 }
 
+@target(javascript)
 fn interrupt_matching_slots(
   env: CmdEnv(h),
   inst: Instance(h),
@@ -466,6 +492,7 @@ fn interrupt_matching_slots(
   }
 }
 
+@target(javascript)
 fn cancel_all_commands_impl(env: CmdEnv(h), inst: Instance(h)) -> Nil {
   case instance.has_running_cmds(inst) {
     False -> Nil
@@ -477,6 +504,7 @@ fn cancel_all_commands_impl(env: CmdEnv(h), inst: Instance(h)) -> Nil {
   }
 }
 
+@target(javascript)
 fn cancel_all_slots_loop(
   env: CmdEnv(h),
   inst: Instance(h),
@@ -493,6 +521,7 @@ fn cancel_all_slots_loop(
   }
 }
 
+@target(javascript)
 fn is_running_cmd_impl(
   inst: Instance(h),
   cmd_name: String,
@@ -519,6 +548,7 @@ fn is_running_cmd_impl(
   }
 }
 
+@target(javascript)
 fn any_slot_running(
   slots: Vec(CmdSlot),
   idx: Int,
@@ -542,6 +572,7 @@ fn any_slot_running(
   }
 }
 
+@target(javascript)
 fn collect_pending_from_insts_impl(
   insts: Vec(Instance(h)),
   out: Vec(info),
@@ -550,6 +581,7 @@ fn collect_pending_from_insts_impl(
   collect_pending_loop(insts, 0, ffi.vec_length(insts), out, make_info)
 }
 
+@target(javascript)
 fn collect_pending_loop(
   insts: Vec(Instance(h)),
   idx: Int,
@@ -580,6 +612,7 @@ fn collect_pending_loop(
   }
 }
 
+@target(javascript)
 fn collect_pending_slots(
   path: String,
   slots: Vec(CmdSlot),
@@ -617,6 +650,7 @@ fn collect_pending_slots(
   }
 }
 
+@target(javascript)
 fn push_pending_n(
   out: Vec(info),
   path: String,
@@ -635,3 +669,6 @@ fn push_pending_n(
     }
   }
 }
+
+@internal
+pub type JsOnlyTarget

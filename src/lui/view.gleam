@@ -3,8 +3,11 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
 import lui/internal/ffi.{type Erased}
+@target(javascript)
 import lui/internal/keep_alive_engine
+@target(javascript)
 import lui/internal/mount_engine
+@target(javascript)
 import lui/internal/slot_engine
 import lui/mount.{type Mount}
 import lui/step.{type ReadKey}
@@ -235,6 +238,7 @@ pub opaque type Node(msg) {
   Empty
 }
 
+@target(javascript)
 /// Render-time context passed to a component's `view` function.
 pub opaque type ViewContext(msg) {
   ViewContext(
@@ -244,6 +248,16 @@ pub opaque type ViewContext(msg) {
     is_running_cmd: fn(String, Option(String)) -> Bool,
   )
   LiveViewContext(instance: ffi.ContextInstance)
+}
+
+@target(erlang)
+pub opaque type ViewContext(msg) {
+  ViewContext(
+    instance_id: Int,
+    get_path: fn() -> String,
+    read_shared: fn(String) -> Option(Erased),
+    is_running_cmd: fn(String, Option(String)) -> Bool,
+  )
 }
 
 // --- EventHandler Constructors & EventOptions Helpers ---
@@ -312,6 +326,7 @@ pub fn make_context(
   )
 }
 
+@target(javascript)
 /// Package-internal zero-closure live `ViewContext` backed directly by a mounted instance.
 @internal
 pub fn make_live_context(instance: ffi.ContextInstance) -> ViewContext(msg) {
@@ -337,6 +352,7 @@ pub fn id_of(path: String, name: String, key: Option(String)) -> String {
   }
 }
 
+@target(javascript)
 /// Return the component instance's canonical path string.
 pub fn path(ctx: ViewContext(msg)) -> String {
   case ctx {
@@ -345,12 +361,24 @@ pub fn path(ctx: ViewContext(msg)) -> String {
   }
 }
 
+@target(erlang)
+pub fn path(ctx: ViewContext(msg)) -> String {
+  ctx.get_path()
+}
+
+@target(javascript)
 /// Render a named slot insertion point (`SlotOutlet`).
 pub fn slot(name: String) -> Node(msg) {
   slot_engine.register()
   SlotOutlet(name: name)
 }
 
+@target(erlang)
+pub fn slot(name: String) -> Node(msg) {
+  SlotOutlet(name: name)
+}
+
+@target(javascript)
 /// Read the latest value from the nearest enclosing shared-state owner for `key`.
 pub fn read(ctx: ViewContext(msg), key: ReadKey(value)) -> Option(value) {
   let raw_opt = case ctx {
@@ -365,6 +393,15 @@ pub fn read(ctx: ViewContext(msg), key: ReadKey(value)) -> Option(value) {
   }
 }
 
+@target(erlang)
+pub fn read(ctx: ViewContext(msg), key: ReadKey(value)) -> Option(value) {
+  case ctx.read_shared(step.read_key_id(key)) {
+    None -> None
+    Some(raw) -> Some(ffi.unsafe_coerce(raw))
+  }
+}
+
+@target(javascript)
 /// Read shared state with a fallback default value when no enclosing owner exists.
 pub fn read_or(
   ctx: ViewContext(msg),
@@ -383,6 +420,19 @@ pub fn read_or(
   }
 }
 
+@target(erlang)
+pub fn read_or(
+  ctx: ViewContext(msg),
+  key: ReadKey(value),
+  default: value,
+) -> value {
+  case ctx.read_shared(step.read_key_id(key)) {
+    None -> default
+    Some(raw) -> ffi.unsafe_coerce(raw)
+  }
+}
+
+@target(javascript)
 /// Return `True` if any run of command `name` is currently in flight in this instance.
 pub fn is_running(ctx: ViewContext(msg), command_name: String) -> Bool {
   case ctx {
@@ -393,6 +443,12 @@ pub fn is_running(ctx: ViewContext(msg), command_name: String) -> Bool {
   }
 }
 
+@target(erlang)
+pub fn is_running(ctx: ViewContext(msg), command_name: String) -> Bool {
+  ctx.is_running_cmd(command_name, None)
+}
+
+@target(javascript)
 /// Return `True` if a run of `(command_name, group)` is currently in flight in this instance.
 pub fn is_running_group(
   ctx: ViewContext(msg),
@@ -407,12 +463,27 @@ pub fn is_running_group(
   }
 }
 
+@target(erlang)
+pub fn is_running_group(
+  ctx: ViewContext(msg),
+  command_name: String,
+  group: String,
+) -> Bool {
+  ctx.is_running_cmd(command_name, Some(group))
+}
+
+@target(javascript)
 /// Runtime instance ID of this `ViewContext`.
 pub fn instance_id(ctx: ViewContext(msg)) -> Int {
   case ctx {
     LiveViewContext(instance) -> ffi.ctx_instance_id(instance)
     ViewContext(instance_id: instance_id, ..) -> instance_id
   }
+}
+
+@target(erlang)
+pub fn instance_id(ctx: ViewContext(msg)) -> Int {
+  ctx.instance_id
 }
 
 // --- Part Construction & Application ---
@@ -430,6 +501,7 @@ pub fn empty_part() -> Part {
   empty_part_const
 }
 
+@target(javascript)
 /// Package-internal direct zero-remap constructor for `Part` (used by `lui/component.enhance_full`).
 @internal
 pub fn make_part_direct(
@@ -443,6 +515,24 @@ pub fn make_part_direct(
     [] -> Nil
     _ -> mount_engine.register()
   }
+  Part(
+    class_name: class_name,
+    attrs: attrs,
+    styles: styles,
+    bound_events: bound_events,
+    bound_mounts: bound_mounts,
+  )
+}
+
+@target(erlang)
+@internal
+pub fn make_part_direct(
+  class_name: String,
+  attrs: List(Attr),
+  styles: List(#(String, String)),
+  bound_events: List(EventHandler(Erased)),
+  bound_mounts: List(MountHook(Erased)),
+) -> Part {
   Part(
     class_name: class_name,
     attrs: attrs,
@@ -638,6 +728,7 @@ pub fn lazy3(
   )
 }
 
+@target(javascript)
 /// Package-internal helper to register the tree-shakeable KeepAlive engine.
 @internal
 pub fn register_keep_alive() -> Nil {
@@ -652,12 +743,25 @@ pub fn register_keep_alive() -> Nil {
   })
 }
 
+@target(erlang)
+@internal
+pub fn register_keep_alive() -> Nil {
+  Nil
+}
+
+@target(javascript)
 /// Park a child component's DOM and live state off-screen whenever unrendered.
 pub fn keep_alive(key: String, child: Node(msg)) -> Node(msg) {
   register_keep_alive()
   KeepAlive(key: key, policy: KeepAlways, child: child)
 }
 
+@target(erlang)
+pub fn keep_alive(key: String, child: Node(msg)) -> Node(msg) {
+  KeepAlive(key: key, policy: KeepAlways, child: child)
+}
+
+@target(javascript)
 /// Park a child subtree off-screen conditionally while `keep(key)` returns `True`.
 pub fn keep_alive_when(
   key: String,
@@ -665,6 +769,15 @@ pub fn keep_alive_when(
   child: Node(msg),
 ) -> Node(msg) {
   register_keep_alive()
+  KeepAlive(key: key, policy: KeepWhenKey(keep), child: child)
+}
+
+@target(erlang)
+pub fn keep_alive_when(
+  key: String,
+  keep: fn(String) -> Bool,
+  child: Node(msg),
+) -> Node(msg) {
   KeepAlive(key: key, policy: KeepWhenKey(keep), child: child)
 }
 
@@ -836,9 +949,30 @@ pub fn with_event(node: Node(msg), handler: EventHandler(msg)) -> Node(msg) {
   }
 }
 
+@target(javascript)
 /// Attach a `Mount(msg)` lifecycle hook to an `Element`.
 pub fn with_mount(node: Node(msg), m: Mount(msg)) -> Node(msg) {
   mount_engine.register()
+  case node {
+    Element(tag, key, cls, attrs, styles, events, [], children) ->
+      Element(tag, key, cls, attrs, styles, events, [OwnMount(m)], children)
+    Element(tag, key, cls, attrs, styles, events, mounts, children) ->
+      Element(
+        tag,
+        key,
+        cls,
+        attrs,
+        styles,
+        events,
+        list.append(mounts, [OwnMount(m)]),
+        children,
+      )
+    other -> other
+  }
+}
+
+@target(erlang)
+pub fn with_mount(node: Node(msg), m: Mount(msg)) -> Node(msg) {
   case node {
     Element(tag, key, cls, attrs, styles, events, [], children) ->
       Element(tag, key, cls, attrs, styles, events, [OwnMount(m)], children)
@@ -1758,6 +1892,7 @@ pub fn headless_node(
   ))
 }
 
+@target(javascript)
 @internal
 pub fn keep_alive_child_node(
   key: String,
@@ -1768,6 +1903,23 @@ pub fn keep_alive_child_node(
   child: Node(msg),
 ) -> Node(msg) {
   register_keep_alive()
+  KeepAlive(
+    key: key,
+    policy: KeepWhenChild(def_id, component_name, child_key, predicate),
+    child: child,
+  )
+}
+
+@target(erlang)
+@internal
+pub fn keep_alive_child_node(
+  key: String,
+  def_id: Int,
+  component_name: String,
+  child_key: String,
+  predicate: fn(Erased, Erased) -> Bool,
+  child: Node(msg),
+) -> Node(msg) {
   KeepAlive(
     key: key,
     policy: KeepWhenChild(def_id, component_name, child_key, predicate),

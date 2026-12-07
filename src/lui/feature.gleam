@@ -5,6 +5,7 @@ import lui/component.{
   type ChildOptions, type Component, type LazyComponent, type Logic,
 }
 import lui/internal/ffi.{type Erased}
+@target(javascript)
 import lui/renderer.{type MountOptions}
 import lui/step.{type ReadKey}
 import lui/view.{type Node, type ViewContext}
@@ -60,6 +61,7 @@ pub fn new() -> FeatureRegistry {
   empty()
 }
 
+@target(javascript)
 /// Register a synchronous `Component` implementation for `key` in `registry`.
 pub fn provide(
   registry: FeatureRegistry,
@@ -72,6 +74,21 @@ pub fn provide(
       token: ffi.object_identity_token(erased_component),
       component: erased_component,
     )
+  FeatureRegistry(entries: dict.insert(
+    into: registry.entries,
+    for: key.id,
+    insert: entry,
+  ))
+}
+
+@target(erlang)
+pub fn provide(
+  registry: FeatureRegistry,
+  key: FeatureKey(props, event),
+  implementation: Component(props, model, msg, event),
+) -> FeatureRegistry {
+  let erased_component = ffi.unsafe_coerce(implementation)
+  let entry = SyncFeature(token: ffi.next_uid(), component: erased_component)
   FeatureRegistry(entries: dict.insert(
     into: registry.entries,
     for: key.id,
@@ -92,6 +109,7 @@ pub fn provide_async(
   provide_lazy(registry, key, component.lazy_load(key.name, loader))
 }
 
+@target(javascript)
 /// Register an existing `LazyComponent` implementation for `key` in `registry`.
 pub fn provide_lazy(
   registry: FeatureRegistry,
@@ -104,6 +122,21 @@ pub fn provide_lazy(
       token: ffi.object_identity_token(erased_lazy),
       lazy: erased_lazy,
     )
+  FeatureRegistry(entries: dict.insert(
+    into: registry.entries,
+    for: key.id,
+    insert: entry,
+  ))
+}
+
+@target(erlang)
+pub fn provide_lazy(
+  registry: FeatureRegistry,
+  key: FeatureKey(props, event),
+  implementation: LazyComponent(props, model, msg, event),
+) -> FeatureRegistry {
+  let erased_lazy = ffi.unsafe_coerce(implementation)
+  let entry = AsyncFeature(token: ffi.next_uid(), lazy: erased_lazy)
   FeatureRegistry(entries: dict.insert(
     into: registry.entries,
     for: key.id,
@@ -124,6 +157,7 @@ pub fn has(registry: FeatureRegistry, key: FeatureKey(props, event)) -> Bool {
   dict.has_key(registry.entries, key.id)
 }
 
+@target(javascript)
 /// Trigger eager preloading if `key` is backed by an async `LazyComponent` in `registry`.
 pub fn preload(
   registry: FeatureRegistry,
@@ -141,9 +175,15 @@ pub fn preload(
 
 // --- Component Tree Integration ---
 
+@target(javascript)
 /// Read-only singleton key for sharing a `FeatureRegistry` down the tree.
 pub fn shared_key() -> ReadKey(FeatureRegistry) {
   ffi.feature_registry_key_once(fn() { step.read_key("lui/feature:registry") })
+}
+
+@target(erlang)
+pub fn shared_key() -> ReadKey(FeatureRegistry) {
+  step.reserved_read_key("lui/feature:registry", "lui/feature:registry")
 }
 
 /// Provide a static `FeatureRegistry` to descendant components.
@@ -169,6 +209,7 @@ pub fn reads_features(
   component.with_read_optional(logic, shared_key())
 }
 
+@target(javascript)
 /// Reusable scope-provider component that shares its `FeatureRegistry` props and
 /// renders its `"default"` slot.
 pub fn provider() -> Component(FeatureRegistry, Nil, Nil, Nil) {
@@ -181,6 +222,17 @@ pub fn provider() -> Component(FeatureRegistry, Nil, Nil, Nil) {
     |> component.with_shares_readonly(shared_key(), fn(_, registry) { registry })
     |> component.with_view(fn(_, _, _) { view.slot("default") })
   })
+}
+
+@target(erlang)
+pub fn provider() -> Component(FeatureRegistry, Nil, Nil, Nil) {
+  component.logic(
+    name: "FeatureProvider",
+    init: fn(_) { step.stay(Nil) },
+    update: fn(_, _, _) { step.stay(Nil) },
+  )
+  |> component.with_shares_readonly(shared_key(), fn(_, registry) { registry })
+  |> component.with_view(fn(_, _, _) { view.slot("default") })
 }
 
 // --- Rendering Features ---
@@ -280,6 +332,7 @@ fn render_from_registry_with(
 
 // --- MountOptions Integration (for `FeatureChild` runtime resolution) ---
 
+@target(javascript)
 /// Attach a concrete feature implementation directly into `MountOptions.features`.
 pub fn provide_in_mount_options(
   options: MountOptions,

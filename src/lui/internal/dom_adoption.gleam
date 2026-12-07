@@ -4,20 +4,30 @@
 //// Kept strictly separate from `lui/html/browser_host` so `browser_host.mount_with`
 //// bundles exclude all hydration/adoption code and browser adoption FFI.
 
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import lui/html/browser_host.{type DomNode, type HostState}
+@target(javascript)
 import lui/internal/attribute.{type Namespace, Html, Svg}
+@target(javascript)
 import lui/internal/ffi
+@target(javascript)
 import lui/internal/kernel.{type AdoptionAdapter, AdoptionAdapter}
+@target(javascript)
 import lui/internal/path_ns
+@target(javascript)
 import lui/renderer.{
   type Host, type HydrationHost, CommentNode, ElementNode, OtherNode, TextNode,
 }
+@target(javascript)
 import lui/view.{type Attr}
 
+@target(javascript)
 @external(javascript, "../../lui_hydrate_ffi.mjs", "set_host_hydrating")
 fn ffi_set_host_hydrating(state: HostState) -> Nil
 
+@target(javascript)
 @external(javascript, "../../lui_hydrate_ffi.mjs", "host_try_apply_adopted")
 fn ffi_try_apply_adopted(
   node: DomNode,
@@ -27,6 +37,7 @@ fn ffi_try_apply_adopted(
   styles: List(#(String, String)),
 ) -> Bool
 
+@target(javascript)
 @external(javascript, "../../lui_hydrate_ffi.mjs", "host_reconcile_adopted_attrs")
 fn ffi_reconcile_adopted_attrs(
   node: DomNode,
@@ -36,6 +47,7 @@ fn ffi_reconcile_adopted_attrs(
   styles: List(#(String, String)),
 ) -> Nil
 
+@target(javascript)
 @external(javascript, "../../lui_hydrate_ffi.mjs", "host_capture_dirty_control")
 fn ffi_capture_dirty_control(
   state: HostState,
@@ -43,15 +55,19 @@ fn ffi_capture_dirty_control(
   tag: String,
 ) -> Nil
 
+@target(javascript)
 @external(javascript, "../../lui_hydrate_ffi.mjs", "first_child_or_end")
 fn ffi_first_child_or_end(node: DomNode, end: DomNode) -> DomNode
 
+@target(javascript)
 @external(javascript, "../../lui_hydrate_ffi.mjs", "next_sibling_or_end")
 fn ffi_next_sibling_or_end(node: DomNode, end: DomNode) -> DomNode
 
+@target(javascript)
 @external(javascript, "../../lui_hydrate_ffi.mjs", "host_is_svg_element")
 fn ffi_is_svg_element(node: DomNode) -> Bool
 
+@target(javascript)
 @external(javascript, "../../lui_hydrate_ffi.mjs", "host_matches_element")
 fn ffi_matches_element(
   existing: DomNode,
@@ -60,6 +76,7 @@ fn ffi_matches_element(
   expected_id: Option(String),
 ) -> Bool
 
+@target(javascript)
 /// Build a browser DOM adoption adapter sharing a single hydrating `HostState`,
 /// unboxed sibling stepping, write-free fast-path decline, and dirty-control capture.
 pub fn browser(container: DomNode) -> AdoptionAdapter(DomNode) {
@@ -82,6 +99,7 @@ pub fn browser(container: DomNode) -> AdoptionAdapter(DomNode) {
   )
 }
 
+@target(javascript)
 /// Build a generic host-parameterized adoption adapter from a `renderer.HydrationHost(h)`
 /// (used by `hydrate.hydrate_on_host` and `lui/testing/play.hydrate`).
 pub fn on_host(h: HydrationHost(h)) -> AdoptionAdapter(h) {
@@ -113,6 +131,7 @@ pub fn on_host(h: HydrationHost(h)) -> AdoptionAdapter(h) {
   )
 }
 
+@target(javascript)
 fn element_matches(
   host: Host(h),
   is_svg_element: fn(h) -> Bool,
@@ -152,3 +171,6 @@ fn element_matches(
     }
   }
 }
+
+@internal
+pub type JsOnlyTarget

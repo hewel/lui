@@ -1,5 +1,10 @@
+@target(erlang)
+import gleam/bit_array
+@target(javascript)
 import gleam/float
 import gleam/int
+@target(erlang)
+import gleam/json
 import gleam/list
 import gleam/option.{type Option, None as OptNone, Some}
 import gleam/string
@@ -40,6 +45,13 @@ pub type SubFamily {
 /// Allocate a fresh typed `SubKey(raw)` with a human-readable `name`.
 pub fn sub_key(name: String) -> SubKey(raw) {
   SubKey(id: ffi.next_uid(), name: name)
+}
+
+@target(erlang)
+/// Internal reserved framework singleton `SubKey` (negative IDs are disjoint from `next_uid() >= 1`).
+@internal
+pub fn reserved_sub_key(reserved_id: Int, name: String) -> SubKey(raw) {
+  SubKey(id: reserved_id, name: name)
 }
 
 /// Allocate a fresh typed `DirectKey(state, raw)` with a human-readable `name`.
@@ -96,6 +108,7 @@ pub fn flatten(sub: Subscription(msg)) -> List(Subscription(msg)) {
   }
 }
 
+@target(javascript)
 /// Encode a deterministic subscription key from `name` and typed `deps`,
 /// escaping `:` -> `::` in `name` and distinguishing `"1"` / `1` / `null` / `"-0"`.
 pub fn key_of(name: String, deps: List(Dep)) -> String {
@@ -112,6 +125,60 @@ pub fn key_of(name: String, deps: List(Dep)) -> String {
   }
 }
 
+@target(erlang)
+pub fn key_of(name: String, deps: List(Dep)) -> String {
+  let escaped_name = escape_colon_bytes(name)
+  case deps {
+    [] -> escaped_name
+    _ -> {
+      let encoded =
+        deps
+        |> list.map(encode_dep)
+        |> string.join(",")
+      escaped_name <> ":" <> encoded
+    }
+  }
+}
+
+@target(erlang)
+fn escape_colon_bytes(name: String) -> String {
+  let bytes = bit_array.from_string(name)
+  case has_colon_byte(bytes) {
+    False -> name
+    True ->
+      case
+        escape_colon_loop(bytes, [])
+        |> list.reverse
+        |> bit_array.concat
+        |> bit_array.to_string
+      {
+        Ok(s) -> s
+        Error(_) -> name
+      }
+  }
+}
+
+@target(erlang)
+fn has_colon_byte(bytes: BitArray) -> Bool {
+  case bytes {
+    <<>> -> False
+    <<58:8, _rest:bits>> -> True
+    <<_b:8, rest:bits>> -> has_colon_byte(rest)
+    _ -> False
+  }
+}
+
+@target(erlang)
+fn escape_colon_loop(bytes: BitArray, acc: List(BitArray)) -> List(BitArray) {
+  case bytes {
+    <<>> -> acc
+    <<58:8, rest:bits>> -> escape_colon_loop(rest, [<<"::":utf8>>, ..acc])
+    <<b:8, rest:bits>> -> escape_colon_loop(rest, [<<b:8>>, ..acc])
+    _ -> acc
+  }
+}
+
+@target(javascript)
 fn encode_dep(dep: Dep) -> String {
   case dep {
     StrDep(s) ->
@@ -124,6 +191,22 @@ fn encode_dep(dep: Dep) -> String {
       case ffi.is_negative_zero(f) {
         True -> "-0"
         False -> float.to_string(f)
+      }
+    BoolDep(True) -> "true"
+    BoolDep(False) -> "false"
+    NullDep -> "null"
+  }
+}
+
+@target(erlang)
+fn encode_dep(dep: Dep) -> String {
+  case dep {
+    StrDep(s) -> json.to_string(json.string(s))
+    IntDep(i) -> int.to_string(i)
+    FloatDep(f) ->
+      case ffi.is_negative_zero(f) {
+        True -> "-0"
+        False -> ffi.format_js_float(f)
       }
     BoolDep(True) -> "true"
     BoolDep(False) -> "false"

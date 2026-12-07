@@ -1,29 +1,46 @@
+@target(javascript)
 import gleam/int
+@target(javascript)
 import gleam/json.{type Json}
+@target(javascript)
 import gleam/list
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import lui/codec.{type Codec}
+@target(javascript)
 import lui/component.{type Component}
+@target(javascript)
 import lui/head.{type ResolvedHead}
+@target(javascript)
 import lui/internal/attribute.{type Namespace, Html, Svg}
+@target(javascript)
 import lui/internal/ffi.{
   type Erased, type Int32Vec, type MutMap, type MutSet, type Ref, type Vec,
 }
+@target(javascript)
 import lui/internal/instance.{type Instance}
+@target(javascript)
 import lui/internal/keep_alive_engine.{
   type KaEnv, type KaNodeKind, KaElement, KaEnv, KaFragment, KaInner, KaInst,
   KaLeaf, KaOutlet,
 }
+@target(javascript)
 import lui/internal/mount_engine.{type MountEnv, MountEnv}
+@target(javascript)
 import lui/internal/path_ns
+@target(javascript)
 import lui/internal/policy
+@target(javascript)
 import lui/internal/slot_engine.{type SlotOps}
+@target(javascript)
 import lui/renderer.{
   type EventDispatchResult, type Host, type HostEventRecord, type LogEntry,
   type LogKind, type MountOptions, type SnapshotNode, EventDispatchResult,
   HostEventRecord, LogKept, SnapElement, SnapEmpty, SnapFragment, SnapInstance,
   SnapText,
 }
+@target(javascript)
 import lui/view.{
   type Attr, type ChildSpec, type EventHandler, type EventOptions,
   type EventPayload, type HeadlessSpec, type KeepAlivePolicy, type MountHook,
@@ -36,11 +53,13 @@ import lui/view.{
 
 // --- Type Aliases for Erased Component Definitions ---
 
+@target(javascript)
 pub type ErasedComponent =
   Component(Erased, Erased, Erased, Erased)
 
 // --- Runtime Hook Callbacks (breaks kernel <-> runtime dependency cleanly) ---
 
+@target(javascript)
 pub type RuntimeHooks(host_node) {
   RuntimeHooks(
     mount_child: fn(
@@ -86,24 +105,29 @@ pub type RuntimeHooks(host_node) {
   )
 }
 
+@target(javascript)
 /// Checked browser element creation outcome returned by `BrowserOps.create_checked`.
 pub type ElementCreation(h) {
   Created(element: h)
   InvalidTag
 }
 
+@target(javascript)
 /// Opaque per-element event binding stored on `MountedElement.events`.
 /// Backed by a monomorphic 3-field JS binding in `src/lui_ffi.mjs` so live
 /// browser updates mutate `owner` and `handlers` in place with zero allocations
 /// and zero DOM wrapper touches when event names are unchanged.
 pub type ElementEvents(host_node)
 
+@target(javascript)
 @external(javascript, "../../lui_ffi.mjs", "ev_none")
 fn ev_none() -> ElementEvents(host_node)
 
+@target(javascript)
 @external(javascript, "../../lui_ffi.mjs", "ev_is_none")
 fn ev_is_none(ev: ElementEvents(host_node)) -> Bool
 
+@target(javascript)
 @external(javascript, "../../lui_ffi.mjs", "ev_new_browser")
 fn ev_new_browser(
   tree: Tree(host_node),
@@ -111,9 +135,11 @@ fn ev_new_browser(
   handlers: List(EventHandler(Erased)),
 ) -> ElementEvents(host_node)
 
+@target(javascript)
 @external(javascript, "../../lui_ffi.mjs", "ev_is_browser")
 fn ev_is_browser(ev: ElementEvents(host_node)) -> Bool
 
+@target(javascript)
 @external(javascript, "../../lui_ffi.mjs", "ev_update_browser")
 fn ev_update_browser(
   ev: ElementEvents(host_node),
@@ -121,38 +147,47 @@ fn ev_update_browser(
   handlers: List(EventHandler(Erased)),
 ) -> Nil
 
+@target(javascript)
 @external(javascript, "../../lui_ffi.mjs", "ev_browser_tree")
 fn ev_browser_tree(ev: ElementEvents(host_node)) -> Tree(host_node)
 
+@target(javascript)
 @external(javascript, "../../lui_ffi.mjs", "ev_browser_owner")
 fn ev_browser_owner(ev: ElementEvents(host_node)) -> Instance(host_node)
 
+@target(javascript)
 @external(javascript, "../../lui_ffi.mjs", "ev_handlers")
 fn ev_handlers(ev: ElementEvents(host_node)) -> List(EventHandler(Erased))
 
+@target(javascript)
 @external(javascript, "../../lui_ffi.mjs", "ev_new_record")
 fn ev_new_record(
   handlers: List(EventHandler(Erased)),
   state: EventRecordState(host_node),
 ) -> ElementEvents(host_node)
 
+@target(javascript)
 @external(javascript, "../../lui_ffi.mjs", "ev_is_record")
 fn ev_is_record(ev: ElementEvents(host_node)) -> Bool
 
+@target(javascript)
 @external(javascript, "../../lui_ffi.mjs", "ev_record_state")
 fn ev_record_state(ev: ElementEvents(host_node)) -> EventRecordState(host_node)
 
+@target(javascript)
 @external(javascript, "../../lui_ffi.mjs", "ev_set_handlers")
 fn ev_set_handlers(
   ev: ElementEvents(host_node),
   handlers: List(EventHandler(Erased)),
 ) -> Nil
 
+@target(javascript)
 @external(javascript, "../../lui_ffi.mjs", "ev_new_individual")
 fn ev_new_individual(
   handlers: List(EventHandler(Erased)),
 ) -> ElementEvents(host_node)
 
+@target(javascript)
 /// Per-root event-binding strategy selected once at mount/hydrate time so browser
 /// roots never reference generic record-host or individual-handler implementations.
 pub type EventOps(host_node) {
@@ -174,11 +209,13 @@ pub type EventOps(host_node) {
   )
 }
 
+@target(javascript)
 /// Optional runtime event log & root-emit buffer (allocated only for logged roots such as `play`).
 pub type LogBuffer {
   LogBuffer(entries: Vec(LogEntry), seq: Ref(Int), emitted_root: Vec(Erased))
 }
 
+@target(javascript)
 /// Per-root browser fast-path ops record (single checked writer + zero-closure live events).
 pub type BrowserOps(h) {
   BrowserOps(
@@ -188,6 +225,7 @@ pub type BrowserOps(h) {
   )
 }
 
+@target(javascript)
 /// Unified host-parameterized DOM adoption adapter (Candidate #3).
 /// Constructed exclusively by `lui/internal/dom_adoption` (`browser` or `on_host`)
 /// so `browser_host.mount_with` bundles stay 100% free of adoption code and FFI.
@@ -212,6 +250,7 @@ pub type AdoptionAdapter(h) {
   )
 }
 
+@target(javascript)
 /// Hydration state decoder callback injected from `lui/html/hydrate` so core
 /// mount-only modules (`kernel`, `runtime`, `browser_host`) never import `lui/codec` values.
 pub type RestoreSaved =
@@ -219,6 +258,7 @@ pub type RestoreSaved =
 
 // --- Core Runtime & Kernel State Types ---
 
+@target(javascript)
 pub type Tree(host_node) {
   Tree(
     host: Host(host_node),
@@ -269,6 +309,7 @@ pub type Tree(host_node) {
   )
 }
 
+@target(javascript)
 pub type PendingOnChange(host_node) {
   PendingOnChange(
     reader: Instance(host_node),
@@ -277,15 +318,19 @@ pub type PendingOnChange(host_node) {
   )
 }
 
+@target(javascript)
 pub type ActiveMount(host_node) =
   mount_engine.ActiveMount(host_node)
 
+@target(javascript)
 pub type SlotOutletState(host_node) =
   slot_engine.SlotOutletState(host_node, MountedNode(host_node), Node(Erased))
 
+@target(javascript)
 pub type KeptEntry(host_node) =
   keep_alive_engine.KeptEntry(host_node, MountedNode(host_node))
 
+@target(javascript)
 /// Unboxed hydration cursor using `parent_dom` itself as the end-of-siblings sentinel.
 pub type HydrationCursor(host_node) {
   HydrationCursor(
@@ -296,6 +341,7 @@ pub type HydrationCursor(host_node) {
   )
 }
 
+@target(javascript)
 pub fn make_hydration_cursor(
   adapter: AdoptionAdapter(host_node),
   parent_dom: host_node,
@@ -309,6 +355,7 @@ pub fn make_hydration_cursor(
   )
 }
 
+@target(javascript)
 pub fn cursor_current_opt(
   cursor: HydrationCursor(host_node),
 ) -> Option(host_node) {
@@ -319,6 +366,7 @@ pub fn cursor_current_opt(
   }
 }
 
+@target(javascript)
 /// Render context threading through VDOM mounting/patching.
 /// Separates `dispatch_scope` (the component whose `view` created the VNodes)
 /// from `tree_parent` (the structural component ancestor in the mounted tree,
@@ -333,6 +381,7 @@ pub type RenderScope(host_node) {
   )
 }
 
+@target(javascript)
 pub fn scope_path_prefix(scope: RenderScope(host_node)) -> String {
   case scope.path_prefix {
     Some(p) -> p
@@ -340,6 +389,7 @@ pub fn scope_path_prefix(scope: RenderScope(host_node)) -> String {
   }
 }
 
+@target(javascript)
 pub fn ensure_in_id_map(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -353,6 +403,7 @@ pub fn ensure_in_id_map(
   }
 }
 
+@target(javascript)
 /// Labelled element key avoiding V8's 76B `Some[0]` elements backing array while
 /// preserving `Keyed("") != NoKey`.
 pub opaque type ElementKey {
@@ -360,6 +411,7 @@ pub opaque type ElementKey {
   Keyed(value: String)
 }
 
+@target(javascript)
 fn option_to_element_key(key: Option(String)) -> ElementKey {
   case key {
     None -> NoKey
@@ -367,9 +419,11 @@ fn option_to_element_key(key: Option(String)) -> ElementKey {
   }
 }
 
+@target(javascript)
 pub type EventRecordState(host_node) =
   Ref(#(Instance(host_node), List(EventHandler(Erased))))
 
+@target(javascript)
 pub type MountedNode(host_node) {
   MountedEmpty
   MountedText(dom: host_node, content: String)
@@ -421,6 +475,7 @@ pub type MountedNode(host_node) {
 
 // --- Key & Normalization Helpers ---
 
+@target(javascript)
 fn string_list_contains(items: List(String), target: String) -> Bool {
   case items {
     [] -> False
@@ -432,6 +487,7 @@ fn string_list_contains(items: List(String), target: String) -> Bool {
   }
 }
 
+@target(javascript)
 fn is_unkeyed_mounted(node: MountedNode(host_node)) -> Bool {
   case node {
     MountedElement(key: NoKey, ..)
@@ -448,6 +504,7 @@ fn is_unkeyed_mounted(node: MountedNode(host_node)) -> Bool {
   }
 }
 
+@target(javascript)
 fn is_unkeyed_vnode_kind(node: Node(Erased), kind: NodeKind) -> Bool {
   case kind {
     ElementKind -> option.is_none(view.element_key(node))
@@ -457,6 +514,7 @@ fn is_unkeyed_vnode_kind(node: Node(Erased), kind: NodeKind) -> Bool {
   }
 }
 
+@target(javascript)
 /// Zero-allocation structural key equivalence between a mounted node and a VNode.
 /// Returns `True` when both are unkeyed OR both have identical key kind, key string,
 /// and component definition / local implementation token.
@@ -464,6 +522,7 @@ fn same_key_kind(old: MountedNode(host_node), new: Node(Erased)) -> Bool {
   same_key_kind_tagged(old, new, view.node_kind(new))
 }
 
+@target(javascript)
 fn same_key_kind_tagged(
   old: MountedNode(host_node),
   new: Node(Erased),
@@ -489,6 +548,7 @@ fn same_key_kind_tagged(
   }
 }
 
+@target(javascript)
 /// Zero-allocation keyed-only match for cross-end 4-pointer swaps/reversals.
 fn same_keyed_match(old: MountedNode(host_node), new: Node(Erased)) -> Bool {
   case old, view.node_kind(new) {
@@ -510,6 +570,7 @@ fn same_keyed_match(old: MountedNode(host_node), new: Node(Erased)) -> Bool {
   }
 }
 
+@target(javascript)
 fn format_child_vnode_key(spec: ChildSpec(Erased)) -> Option(String) {
   let name = view.child_name(spec)
   let key = view.child_key(spec)
@@ -522,6 +583,7 @@ fn format_child_vnode_key(spec: ChildSpec(Erased)) -> Option(String) {
   }
 }
 
+@target(javascript)
 fn format_headless_vnode_key(spec: HeadlessSpec(Erased)) -> Option(String) {
   Some(
     "h:"
@@ -533,6 +595,7 @@ fn format_headless_vnode_key(spec: HeadlessSpec(Erased)) -> Option(String) {
   )
 }
 
+@target(javascript)
 pub fn vnode_key(node: Node(Erased)) -> Option(String) {
   case view.node_kind(node) {
     ElementKind ->
@@ -554,6 +617,7 @@ pub fn vnode_key(node: Node(Erased)) -> Option(String) {
   }
 }
 
+@target(javascript)
 pub fn mounted_key(node: MountedNode(host_node)) -> Option(String) {
   case node {
     MountedElement(key: Keyed(k), ..) -> Some("e:" <> k)
@@ -593,6 +657,7 @@ pub fn mounted_key(node: MountedNode(host_node)) -> Option(String) {
   }
 }
 
+@target(javascript)
 pub fn mounted_live(node: MountedNode(host_node)) -> Int {
   case node {
     MountedEmpty -> 0
@@ -607,6 +672,7 @@ pub fn mounted_live(node: MountedNode(host_node)) -> Int {
   }
 }
 
+@target(javascript)
 pub fn normalize_single(node: Node(Erased)) -> Node(Erased) {
   case view.node_kind(node) {
     FragmentKind ->
@@ -632,6 +698,7 @@ pub fn normalize_single(node: Node(Erased)) -> Node(Erased) {
 
 // --- DOM Geometry, Anchor Resolution & Movement ---
 
+@target(javascript)
 pub fn first_dom(node: MountedNode(host_node)) -> Option(host_node) {
   case node {
     MountedEmpty -> None
@@ -647,6 +714,7 @@ pub fn first_dom(node: MountedNode(host_node)) -> Option(host_node) {
   }
 }
 
+@target(javascript)
 fn first_dom_in_vec(
   vec: Vec(MountedNode(host_node)),
   idx: Int,
@@ -662,6 +730,7 @@ fn first_dom_in_vec(
   }
 }
 
+@target(javascript)
 pub fn last_dom(node: MountedNode(host_node)) -> Option(host_node) {
   case node {
     MountedEmpty -> None
@@ -677,6 +746,7 @@ pub fn last_dom(node: MountedNode(host_node)) -> Option(host_node) {
   }
 }
 
+@target(javascript)
 fn last_dom_in_vec(
   vec: Vec(MountedNode(host_node)),
   idx: Int,
@@ -691,6 +761,7 @@ fn last_dom_in_vec(
   }
 }
 
+@target(javascript)
 pub fn insert_dom(
   host: Host(host_node),
   parent_dom: host_node,
@@ -703,6 +774,7 @@ pub fn insert_dom(
   }
 }
 
+@target(javascript)
 pub fn move_mounted(
   host: Host(host_node),
   node: MountedNode(host_node),
@@ -728,6 +800,7 @@ pub fn move_mounted(
   }
 }
 
+@target(javascript)
 fn move_vec(
   host: Host(host_node),
   vec: Vec(MountedNode(host_node)),
@@ -745,6 +818,7 @@ fn move_vec(
   }
 }
 
+@target(javascript)
 pub fn remove_mounted_dom(
   host: Host(host_node),
   node: MountedNode(host_node),
@@ -769,6 +843,7 @@ pub fn remove_mounted_dom(
   }
 }
 
+@target(javascript)
 fn remove_vec_dom(
   host: Host(host_node),
   vec: Vec(MountedNode(host_node)),
@@ -785,6 +860,7 @@ fn remove_vec_dom(
   }
 }
 
+@target(javascript)
 fn call_up_opt(up: Option(fn() -> Option(host_node))) -> Option(host_node) {
   case up {
     Some(f) -> f()
@@ -792,6 +868,7 @@ fn call_up_opt(up: Option(fn() -> Option(host_node))) -> Option(host_node) {
   }
 }
 
+@target(javascript)
 /// Resolve the DOM anchor immediately following `inst` when `inst` re-renders itself.
 /// O(1) fast path via `next_sibling(last_dom)` when non-empty; walks parent child vec
 /// only when `inst` currently renders 0 DOM nodes (`Empty` -> non-`Empty`).
@@ -819,6 +896,7 @@ pub fn resolve_anchor_after_instance(
   }
 }
 
+@target(javascript)
 pub fn resolve_anchor_after_outlet(
   tree: Tree(host_node),
   outlet: SlotOutletState(host_node),
@@ -839,6 +917,7 @@ pub fn resolve_anchor_after_outlet(
   }
 }
 
+@target(javascript)
 fn anchor_after_matching_in_vec(
   vec: Vec(MountedNode(host_node)),
   target_id: Int,
@@ -856,6 +935,7 @@ fn anchor_after_matching_in_vec(
   }
 }
 
+@target(javascript)
 fn find_matching_index(
   vec: Vec(MountedNode(host_node)),
   idx: Int,
@@ -873,6 +953,7 @@ fn find_matching_index(
   }
 }
 
+@target(javascript)
 fn contains_matching(
   node: MountedNode(host_node),
   target_id: Int,
@@ -896,6 +977,7 @@ fn contains_matching(
   }
 }
 
+@target(javascript)
 fn is_target_instance(node: MountedNode(host_node), target_id: Int) -> Bool {
   case node {
     MountedChild(_, _, _, inst) | MountedHeadless(_, _, _, inst) ->
@@ -904,6 +986,7 @@ fn is_target_instance(node: MountedNode(host_node), target_id: Int) -> Bool {
   }
 }
 
+@target(javascript)
 fn is_target_outlet(node: MountedNode(host_node), target_id: Int) -> Bool {
   case node {
     MountedSlotOutlet(outlet) -> outlet.id == target_id
@@ -911,6 +994,7 @@ fn is_target_outlet(node: MountedNode(host_node), target_id: Int) -> Bool {
   }
 }
 
+@target(javascript)
 /// Rebind `parent_children` and `parent_anchor_up` on live top-level boundary nodes
 /// (Child, Headless, SlotOutlet) inside a container `Vec`. Skips in O(1) when `live == 0`.
 pub fn rebind_parent_vec(
@@ -963,6 +1047,7 @@ pub fn rebind_parent_vec(
   }
 }
 
+@target(javascript)
 fn find_same_node_index(
   vec: Vec(MountedNode(host_node)),
   idx: Int,
@@ -979,6 +1064,7 @@ fn find_same_node_index(
   }
 }
 
+@target(javascript)
 fn rebind_vec_children(
   vec: Vec(MountedNode(host_node)),
   idx: Int,
@@ -996,6 +1082,7 @@ fn rebind_vec_children(
 
 // --- Attributes, Properties, Styles & Refs ---
 
+@target(javascript)
 pub fn apply_initial_attrs(
   tree: Tree(host_node),
   dom: host_node,
@@ -1033,6 +1120,7 @@ pub fn apply_initial_attrs(
   }
 }
 
+@target(javascript)
 fn apply_initial_props(
   host: Host(host_node),
   dom: host_node,
@@ -1050,6 +1138,7 @@ fn apply_initial_props(
   }
 }
 
+@target(javascript)
 fn set_safe_prop(
   host: Host(host_node),
   dom: host_node,
@@ -1076,6 +1165,7 @@ fn set_safe_prop(
   }
 }
 
+@target(javascript)
 fn reflected_url_attr_matches(
   el_ns: Namespace,
   prop_name: String,
@@ -1088,6 +1178,7 @@ fn reflected_url_attr_matches(
   }
 }
 
+@target(javascript)
 fn restore_reflected_url_attrs(
   host: Host(host_node),
   dom: host_node,
@@ -1101,6 +1192,7 @@ fn restore_reflected_url_attrs(
   }
 }
 
+@target(javascript)
 fn restore_reflected_url_attrs_loop(
   host: Host(host_node),
   dom: host_node,
@@ -1122,6 +1214,7 @@ fn restore_reflected_url_attrs_loop(
   }
 }
 
+@target(javascript)
 fn set_safe_attr(
   host: Host(host_node),
   dom: host_node,
@@ -1144,6 +1237,7 @@ fn set_safe_attr(
   }
 }
 
+@target(javascript)
 fn write_runtime_attr(
   tree: Tree(host_node),
   dom: host_node,
@@ -1158,6 +1252,7 @@ fn write_runtime_attr(
   }
 }
 
+@target(javascript)
 fn remove_runtime_attr(
   tree: Tree(host_node),
   dom: host_node,
@@ -1174,6 +1269,7 @@ fn remove_runtime_attr(
   }
 }
 
+@target(javascript)
 fn same_attr_names_only(old_attrs: List(Attr), new_attrs: List(Attr)) -> Bool {
   case old_attrs, new_attrs {
     [], [] -> True
@@ -1183,6 +1279,7 @@ fn same_attr_names_only(old_attrs: List(Attr), new_attrs: List(Attr)) -> Bool {
   }
 }
 
+@target(javascript)
 fn patch_attrs_in_order(
   tree: Tree(host_node),
   dom: host_node,
@@ -1202,6 +1299,7 @@ fn patch_attrs_in_order(
   }
 }
 
+@target(javascript)
 fn has_any_prop(attrs: List(Attr)) -> Bool {
   case attrs {
     [] -> False
@@ -1210,6 +1308,7 @@ fn has_any_prop(attrs: List(Attr)) -> Bool {
   }
 }
 
+@target(javascript)
 fn has_open_prop(attrs: List(Attr)) -> Bool {
   case attrs {
     [] -> False
@@ -1220,6 +1319,7 @@ fn has_open_prop(attrs: List(Attr)) -> Bool {
   }
 }
 
+@target(javascript)
 fn patch_attrs_and_refs(
   tree: Tree(host_node),
   dom: host_node,
@@ -1258,6 +1358,7 @@ fn patch_attrs_and_refs(
   }
 }
 
+@target(javascript)
 fn patch_attrs_general(
   tree: Tree(host_node),
   dom: host_node,
@@ -1302,6 +1403,7 @@ fn patch_attrs_general(
   }
 }
 
+@target(javascript)
 fn patch_attrs_diff(
   tree: Tree(host_node),
   dom: host_node,
@@ -1325,6 +1427,7 @@ fn patch_attrs_diff(
   #(final_refs, old_has_prop || new_has_prop)
 }
 
+@target(javascript)
 fn remove_missing_attrs(
   tree: Tree(host_node),
   dom: host_node,
@@ -1349,6 +1452,7 @@ fn remove_missing_attrs(
   }
 }
 
+@target(javascript)
 fn set_changed_attrs(
   tree: Tree(host_node),
   dom: host_node,
@@ -1387,6 +1491,7 @@ fn set_changed_attrs(
   }
 }
 
+@target(javascript)
 pub fn find_attr_value(attrs: List(Attr), name: String) -> Option(String) {
   case attrs {
     [] -> None
@@ -1395,6 +1500,7 @@ pub fn find_attr_value(attrs: List(Attr), name: String) -> Option(String) {
   }
 }
 
+@target(javascript)
 fn patch_props(
   host: Host(host_node),
   dom: host_node,
@@ -1415,6 +1521,7 @@ fn patch_props(
   }
 }
 
+@target(javascript)
 fn remove_missing_props(
   host: Host(host_node),
   dom: host_node,
@@ -1439,6 +1546,7 @@ fn remove_missing_props(
   }
 }
 
+@target(javascript)
 fn set_changed_props(
   host: Host(host_node),
   dom: host_node,
@@ -1449,6 +1557,7 @@ fn set_changed_props(
   set_changed_props_loop(host, dom, el_ns, old_attrs, new_attrs, new_attrs)
 }
 
+@target(javascript)
 fn set_changed_props_loop(
   host: Host(host_node),
   dom: host_node,
@@ -1491,6 +1600,7 @@ fn set_changed_props_loop(
   }
 }
 
+@target(javascript)
 fn find_prop_value(attrs: List(Attr), name: String) -> Option(PropValue) {
   case attrs {
     [] -> None
@@ -1499,10 +1609,12 @@ fn find_prop_value(attrs: List(Attr), name: String) -> Option(PropValue) {
   }
 }
 
+@target(javascript)
 fn prop_equal(a: PropValue, b: PropValue) -> Bool {
   ffi.fast_equal(a, b)
 }
 
+@target(javascript)
 fn patch_refs(
   dom: host_node,
   old_refs: List(String),
@@ -1528,6 +1640,7 @@ fn patch_refs(
   })
 }
 
+@target(javascript)
 fn remove_all_refs(
   dom: host_node,
   refs: List(String),
@@ -1545,6 +1658,7 @@ fn remove_all_refs(
   })
 }
 
+@target(javascript)
 pub fn apply_initial_styles(
   tree: Tree(host_node),
   dom: host_node,
@@ -1559,6 +1673,7 @@ pub fn apply_initial_styles(
   }
 }
 
+@target(javascript)
 fn set_runtime_style(
   tree: Tree(host_node),
   dom: host_node,
@@ -1575,6 +1690,7 @@ fn set_runtime_style(
   }
 }
 
+@target(javascript)
 fn remove_runtime_style(
   tree: Tree(host_node),
   dom: host_node,
@@ -1590,6 +1706,7 @@ fn remove_runtime_style(
   }
 }
 
+@target(javascript)
 fn patch_styles(
   tree: Tree(host_node),
   dom: host_node,
@@ -1621,6 +1738,7 @@ fn patch_styles(
   }
 }
 
+@target(javascript)
 fn remove_missing_styles(
   tree: Tree(host_node),
   dom: host_node,
@@ -1639,6 +1757,7 @@ fn remove_missing_styles(
   }
 }
 
+@target(javascript)
 fn set_changed_styles(
   tree: Tree(host_node),
   dom: host_node,
@@ -1657,6 +1776,7 @@ fn set_changed_styles(
   }
 }
 
+@target(javascript)
 fn find_style_value(
   styles: List(#(String, String)),
   name: String,
@@ -1670,14 +1790,17 @@ fn find_style_value(
 
 // --- Events & Headless Part Layering ---
 
+@target(javascript)
 fn event_handler_name(h: EventHandler(Erased)) -> String {
   view.event_name(h)
 }
 
+@target(javascript)
 fn event_handler_options(h: EventHandler(Erased)) -> EventOptions {
   view.event_options(h)
 }
 
+@target(javascript)
 fn merge_event_options(a: EventOptions, b: EventOptions) -> EventOptions {
   EventOptions(
     prevent_default: view.prevent_default_merge(
@@ -1704,6 +1827,7 @@ fn merge_event_options(a: EventOptions, b: EventOptions) -> EventOptions {
   )
 }
 
+@target(javascript)
 type RankedHandler {
   RankedHandler(
     is_consumer: Int,
@@ -1713,6 +1837,7 @@ type RankedHandler {
   )
 }
 
+@target(javascript)
 /// Sort handlers so BoundEvents fire deepest `owner_depth` first, consumer handlers last.
 fn sort_handlers_by_layer(
   handlers: List(EventHandler(Erased)),
@@ -1738,6 +1863,7 @@ fn sort_handlers_by_layer(
   }
 }
 
+@target(javascript)
 fn push_ranked_handlers(
   handlers: List(EventHandler(Erased)),
   idx: Int,
@@ -1763,6 +1889,7 @@ fn push_ranked_handlers(
   }
 }
 
+@target(javascript)
 fn extract_ranked_handlers(
   vec: Vec(RankedHandler),
   idx: Int,
@@ -1778,6 +1905,7 @@ fn extract_ranked_handlers(
   }
 }
 
+@target(javascript)
 fn has_direct_event(events: List(EventHandler(Erased))) -> Bool {
   case events {
     [] -> False
@@ -1789,6 +1917,7 @@ fn has_direct_event(events: List(EventHandler(Erased))) -> Bool {
   }
 }
 
+@target(javascript)
 fn dispatch_handlers(
   tree: Tree(host_node),
   dispatch_scope: Instance(host_node),
@@ -1812,6 +1941,7 @@ fn dispatch_handlers(
   )
 }
 
+@target(javascript)
 fn invoke_event_handler(
   tree: Tree(host_node),
   dispatch_scope: Instance(host_node),
@@ -1872,6 +2002,7 @@ fn invoke_event_handler(
   }
 }
 
+@target(javascript)
 fn dispatch_handlers_loop(
   tree: Tree(host_node),
   dispatch_scope: Instance(host_node),
@@ -1911,6 +2042,7 @@ fn dispatch_handlers_loop(
   }
 }
 
+@target(javascript)
 fn collect_event_names(
   events: List(EventHandler(Erased)),
   acc_rev: List(String),
@@ -1927,6 +2059,7 @@ fn collect_event_names(
   }
 }
 
+@target(javascript)
 fn filter_handlers_for_event(
   events: List(EventHandler(Erased)),
   name: String,
@@ -1935,6 +2068,7 @@ fn filter_handlers_for_event(
   |> sort_handlers_by_layer
 }
 
+@target(javascript)
 fn merged_options_for_event(
   events: List(EventHandler(Erased)),
   name: String,
@@ -1942,6 +2076,7 @@ fn merged_options_for_event(
   merged_options_loop(events, name, None)
 }
 
+@target(javascript)
 fn merged_options_loop(
   events: List(EventHandler(Erased)),
   name: String,
@@ -1964,6 +2099,7 @@ fn merged_options_loop(
   }
 }
 
+@target(javascript)
 const unhandled_event_result =
   EventDispatchResult(
     handled: False,
@@ -1971,6 +2107,7 @@ const unhandled_event_result =
     capture_pointer: False,
   )
 
+@target(javascript)
 fn same_event_names(
   old_events: List(EventHandler(Erased)),
   new_events: List(EventHandler(Erased)),
@@ -1985,6 +2122,7 @@ fn same_event_names(
   }
 }
 
+@target(javascript)
 fn dispatch_events_live(
   tree: Tree(host_node),
   dispatch_scope: Instance(host_node),
@@ -2024,6 +2162,7 @@ fn dispatch_events_live(
   }
 }
 
+@target(javascript)
 fn options_for_events_live(
   events: List(EventHandler(Erased)),
   name: String,
@@ -2038,6 +2177,7 @@ fn options_for_events_live(
   }
 }
 
+@target(javascript)
 pub fn live_event_names(binding: ElementEvents(h)) -> List(String) {
   case ev_is_browser(binding) {
     False -> []
@@ -2050,6 +2190,7 @@ pub fn live_event_names(binding: ElementEvents(h)) -> List(String) {
   }
 }
 
+@target(javascript)
 pub fn live_event_options(
   binding: ElementEvents(h),
   name: String,
@@ -2060,6 +2201,7 @@ pub fn live_event_options(
   }
 }
 
+@target(javascript)
 fn handler_needs_payload(h: EventHandler(Erased)) -> Bool {
   case view.event_handler_kind(h) {
     StaticEventKind -> False
@@ -2069,6 +2211,7 @@ fn handler_needs_payload(h: EventHandler(Erased)) -> Bool {
   }
 }
 
+@target(javascript)
 fn events_need_payload_loop(
   events: List(EventHandler(Erased)),
   name: String,
@@ -2083,6 +2226,7 @@ fn events_need_payload_loop(
   }
 }
 
+@target(javascript)
 pub fn live_event_needs_payload(
   binding: ElementEvents(h),
   name: String,
@@ -2098,6 +2242,7 @@ pub fn live_event_needs_payload(
   }
 }
 
+@target(javascript)
 pub fn dispatch_live_event(
   binding: ElementEvents(h),
   name: String,
@@ -2116,6 +2261,7 @@ pub fn dispatch_live_event(
   }
 }
 
+@target(javascript)
 pub fn browser_event_ops(
   bind_events: fn(host_node, ElementEvents(host_node), Bool) -> Nil,
 ) -> EventOps(host_node) {
@@ -2168,6 +2314,7 @@ pub fn browser_event_ops(
   )
 }
 
+@target(javascript)
 fn build_host_event_record(
   tree: Tree(host_node),
   ev_ref: EventRecordState(host_node),
@@ -2190,6 +2337,7 @@ fn build_host_event_record(
   )
 }
 
+@target(javascript)
 fn attach_record_events(
   tree: Tree(host_node),
   dispatch_scope: Instance(host_node),
@@ -2203,6 +2351,7 @@ fn attach_record_events(
   ev_new_record(events, ev_ref)
 }
 
+@target(javascript)
 fn record_event_ops(
   set_rec: fn(host_node, Option(HostEventRecord), Bool) -> Nil,
 ) -> EventOps(host_node) {
@@ -2251,6 +2400,7 @@ fn record_event_ops(
   )
 }
 
+@target(javascript)
 fn attach_individual_events(
   tree: Tree(host_node),
   dispatch_scope: Instance(host_node),
@@ -2272,6 +2422,7 @@ fn attach_individual_events(
   ev_new_individual(events)
 }
 
+@target(javascript)
 fn patch_individual_events(
   tree: Tree(host_node),
   dispatch_scope: Instance(host_node),
@@ -2321,6 +2472,7 @@ fn patch_individual_events(
   }
 }
 
+@target(javascript)
 pub fn generic_event_ops(host: Host(host_node)) -> EventOps(host_node) {
   case host.set_event_record {
     Some(set_rec) -> record_event_ops(set_rec)
@@ -2333,6 +2485,7 @@ pub fn generic_event_ops(host: Host(host_node)) -> EventOps(host_node) {
   }
 }
 
+@target(javascript)
 fn attach_events_to_mounted(
   tree: Tree(host_node),
   dispatch_scope: Instance(host_node),
@@ -2345,6 +2498,7 @@ fn attach_events_to_mounted(
   }
 }
 
+@target(javascript)
 fn patch_events_on_mounted(
   tree: Tree(host_node),
   dispatch_scope: Instance(host_node),
@@ -2357,6 +2511,7 @@ fn patch_events_on_mounted(
 
 // --- Element Mount Hooks (delegated to tree-shakeable `mount_engine`) ---
 
+@target(javascript)
 fn make_mount_env(
   tree: Tree(host_node),
   dispatch_scope: Option(Instance(host_node)),
@@ -2409,6 +2564,7 @@ fn make_mount_env(
   )
 }
 
+@target(javascript)
 fn attach_mounts(
   tree: Tree(host_node),
   dispatch_scope: Instance(host_node),
@@ -2426,6 +2582,7 @@ fn attach_mounts(
   }
 }
 
+@target(javascript)
 fn patch_mounts(
   tree: Tree(host_node),
   dispatch_scope: Instance(host_node),
@@ -2445,6 +2602,7 @@ fn patch_mounts(
   }
 }
 
+@target(javascript)
 fn classify_for_ka(
   node: MountedNode(host_node),
 ) -> KaNodeKind(host_node, MountedNode(host_node)) {
@@ -2473,6 +2631,7 @@ fn classify_for_ka(
   }
 }
 
+@target(javascript)
 pub fn make_ka_env(
   tree: Tree(host_node),
 ) -> KaEnv(host_node, MountedNode(host_node)) {
@@ -2495,6 +2654,7 @@ pub fn make_ka_env(
 
 // --- Unified Unboxed Hydration Cursor Helpers ---
 
+@target(javascript)
 pub fn drain_remaining_cursor(
   host: Host(host_node),
   cursor: HydrationCursor(host_node),
@@ -2518,6 +2678,7 @@ pub fn drain_remaining_cursor(
   }
 }
 
+@target(javascript)
 fn drain_siblings_ref(
   host: Host(host_node),
   adapter: AdoptionAdapter(host_node),
@@ -2538,6 +2699,7 @@ fn drain_siblings_ref(
 
 // --- Core VDOM Mounting (Pure Client Fast Path — Zero Hydration Overhead) ---
 
+@target(javascript)
 pub fn mount_node(
   scope: RenderScope(host_node),
   raw_node: Node(Erased),
@@ -2554,6 +2716,7 @@ pub fn mount_node(
   }
 }
 
+@target(javascript)
 fn mount_child_direct(
   scope: RenderScope(host_node),
   parent_dom: host_node,
@@ -2563,6 +2726,7 @@ fn mount_child_direct(
   scope.tree.hooks.mount_child(scope, spec, parent_dom, anchor, None)
 }
 
+@target(javascript)
 fn mount_headless_direct(
   scope: RenderScope(host_node),
   parent_dom: host_node,
@@ -2572,6 +2736,7 @@ fn mount_headless_direct(
   scope.tree.hooks.mount_headless(scope, spec, parent_dom, anchor, None)
 }
 
+@target(javascript)
 fn mount_node_tagged(
   scope: RenderScope(host_node),
   node: Node(Erased),
@@ -2669,6 +2834,7 @@ fn mount_node_tagged(
   }
 }
 
+@target(javascript)
 pub fn finish_mount_element(
   scope: RenderScope(host_node),
   dom: host_node,
@@ -2738,6 +2904,7 @@ pub fn finish_mount_element(
   )
 }
 
+@target(javascript)
 fn mount_element(
   scope: RenderScope(host_node),
   parent_dom: host_node,
@@ -2850,6 +3017,7 @@ fn mount_element(
   }
 }
 
+@target(javascript)
 fn mount_normalized_children(
   scope: RenderScope(host_node),
   dom: host_node,
@@ -2866,6 +3034,7 @@ fn mount_normalized_children(
   }
 }
 
+@target(javascript)
 pub fn is_fast_single_child(node: Node(Erased)) -> Bool {
   case view.node_kind(node) {
     ElementKind
@@ -2879,6 +3048,7 @@ pub fn is_fast_single_child(node: Node(Erased)) -> Bool {
   }
 }
 
+@target(javascript)
 pub fn create_host_element(
   host: Host(host_node),
   el_ns: Namespace,
@@ -2890,6 +3060,7 @@ pub fn create_host_element(
   }
 }
 
+@target(javascript)
 fn create_element_checked(
   tree: Tree(host_node),
   el_ns: Namespace,
@@ -2905,6 +3076,7 @@ fn create_element_checked(
   }
 }
 
+@target(javascript)
 fn element_own_live(
   tree: Tree(host_node),
   tag: String,
@@ -2947,6 +3119,7 @@ fn element_own_live(
   }
 }
 
+@target(javascript)
 pub fn mount_children_list(
   scope: RenderScope(host_node),
   nodes: List(Node(Erased)),
@@ -2972,18 +3145,22 @@ pub fn mount_children_list(
   }
 }
 
+@target(javascript)
 fn scope_dispatch(s: RenderScope(host_node)) -> Instance(host_node) {
   s.dispatch_scope
 }
 
+@target(javascript)
 fn scope_tree_parent(s: RenderScope(host_node)) -> Instance(host_node) {
   s.tree_parent
 }
 
+@target(javascript)
 fn scope_namespace(s: RenderScope(host_node)) -> Namespace {
   s.namespace
 }
 
+@target(javascript)
 fn make_slot_scope(
   tree: Tree(host_node),
   dispatch: Instance(host_node),
@@ -3000,12 +3177,14 @@ fn make_slot_scope(
   )
 }
 
+@target(javascript)
 fn wrap_slot_outlet(
   outlet: SlotOutletState(host_node),
 ) -> MountedNode(host_node) {
   MountedSlotOutlet(outlet: outlet)
 }
 
+@target(javascript)
 fn init_kernel_slot_ops() -> SlotOps(
   Tree(host_node),
   host_node,
@@ -3028,6 +3207,7 @@ fn init_kernel_slot_ops() -> SlotOps(
   )
 }
 
+@target(javascript)
 fn kernel_slot_ops() -> SlotOps(
   Tree(host_node),
   host_node,
@@ -3038,6 +3218,7 @@ fn kernel_slot_ops() -> SlotOps(
   ffi.cached_ops(0, init_kernel_slot_ops)
 }
 
+@target(javascript)
 pub fn finish_slot_outlet(
   scope: RenderScope(host_node),
   name: String,
@@ -3062,6 +3243,7 @@ pub fn finish_slot_outlet(
   )
 }
 
+@target(javascript)
 fn mount_slot_outlet(
   scope: RenderScope(host_node),
   name: String,
@@ -3078,6 +3260,7 @@ fn mount_slot_outlet(
   )
 }
 
+@target(javascript)
 fn needs_wrapper_anchor(node: MountedNode(host_node)) -> Bool {
   case node {
     MountedEmpty | MountedText(_, _) | MountedElement(..) -> False
@@ -3090,6 +3273,7 @@ fn needs_wrapper_anchor(node: MountedNode(host_node)) -> Bool {
   }
 }
 
+@target(javascript)
 /// Zero-closure fast wrapper anchor binding for component instances (skips closure on MountedElement!).
 pub fn bind_instance_wrapper_anchor(
   tree: Tree(host_node),
@@ -3105,6 +3289,7 @@ pub fn bind_instance_wrapper_anchor(
   }
 }
 
+@target(javascript)
 fn bind_outlet_wrapper_anchor(
   tree: Tree(host_node),
   outlet: SlotOutletState(host_node),
@@ -3119,6 +3304,7 @@ fn bind_outlet_wrapper_anchor(
   }
 }
 
+@target(javascript)
 pub fn bind_direct_wrapper_anchor(
   node: MountedNode(host_node),
   up: fn() -> Option(host_node),
@@ -3144,6 +3330,7 @@ pub fn bind_direct_wrapper_anchor(
   }
 }
 
+@target(javascript)
 pub fn refresh_slot_outlet(
   tree: Tree(host_node),
   owner: Instance(host_node),
@@ -3153,6 +3340,7 @@ pub fn refresh_slot_outlet(
   ffi.call_slot_refresh(kernel_slot_ops(), tree, owner, outlet, new_vnode)
 }
 
+@target(javascript)
 pub fn refresh_all_slot_outlets(
   tree: Tree(host_node),
   inst: Instance(host_node),
@@ -3160,6 +3348,7 @@ pub fn refresh_all_slot_outlets(
   ffi.call_slot_refresh_all(kernel_slot_ops(), tree, inst)
 }
 
+@target(javascript)
 pub fn restore_or_mount_keep_alive(
   scope: RenderScope(host_node),
   key: String,
@@ -3188,6 +3377,7 @@ pub fn restore_or_mount_keep_alive(
   )
 }
 
+@target(javascript)
 fn mount_keep_alive(
   scope: RenderScope(host_node),
   key: String,
@@ -3209,6 +3399,7 @@ fn mount_keep_alive(
 
 // --- Core VDOM Patching ---
 
+@target(javascript)
 fn replace_mounted_node(
   scope: RenderScope(host_node),
   old: MountedNode(host_node),
@@ -3225,6 +3416,7 @@ fn replace_mounted_node(
   next
 }
 
+@target(javascript)
 pub fn patch_node(
   scope: RenderScope(host_node),
   old: MountedNode(host_node),
@@ -3263,6 +3455,7 @@ pub fn patch_node(
   }
 }
 
+@target(javascript)
 fn patch_mounted_element(
   scope: RenderScope(host_node),
   old: MountedNode(host_node),
@@ -3414,6 +3607,7 @@ fn patch_mounted_element(
   }
 }
 
+@target(javascript)
 fn patch_mounted_child_matched(
   scope: RenderScope(host_node),
   old: MountedNode(host_node),
@@ -3428,6 +3622,7 @@ fn patch_mounted_child_matched(
   }
 }
 
+@target(javascript)
 fn patch_mounted_headless_matched(
   scope: RenderScope(host_node),
   old: MountedNode(host_node),
@@ -3449,6 +3644,7 @@ fn patch_mounted_headless_matched(
   }
 }
 
+@target(javascript)
 fn patch_node_tagged(
   scope: RenderScope(host_node),
   old: MountedNode(host_node),
@@ -3609,6 +3805,7 @@ fn patch_node_tagged(
   }
 }
 
+@target(javascript)
 fn lazy_deps_equal(
   arity: Int,
   oa1: Erased,
@@ -3626,12 +3823,14 @@ fn lazy_deps_equal(
   }
 }
 
+@target(javascript)
 fn dep_eq(a: Erased, b: Erased) -> Bool {
   ffi.fast_equal(a, b)
 }
 
 // --- Release & Unmount (O(1) Skip When live == 0) ---
 
+@target(javascript)
 /// Release component instances, mounts, refs, slots, and park KeepAlive subtrees.
 /// When `disposing == True` (ancestor unmounting), KeepAlives are disposed instead of parked.
 /// Returns `True` if this node was parked (DOM already moved out of `parent_dom`).
@@ -3728,6 +3927,7 @@ pub fn release_node(
   }
 }
 
+@target(javascript)
 fn release_vec(
   tree: Tree(host_node),
   vec: Vec(MountedNode(host_node)),
@@ -3744,6 +3944,7 @@ fn release_vec(
   }
 }
 
+@target(javascript)
 pub fn unmount_and_remove(
   tree: Tree(host_node),
   node: MountedNode(host_node),
@@ -3787,6 +3988,7 @@ pub fn unmount_and_remove(
   }
 }
 
+@target(javascript)
 fn unmount_and_remove_vec(
   tree: Tree(host_node),
   vec: Vec(MountedNode(host_node)),
@@ -3806,6 +4008,7 @@ fn unmount_and_remove_vec(
 
 // --- O(n) / O(M log M) Streaming + 4-Pointer + Keyed LIS List Reconciliation (`patch_list`) ---
 
+@target(javascript)
 fn needs_rebind_after_patch(
   old_item: MountedNode(host_node),
   patched: MountedNode(host_node),
@@ -3821,6 +4024,7 @@ fn needs_rebind_after_patch(
   }
 }
 
+@target(javascript)
 /// Returns `True` when `patch_node(old_item, new_item)` never uses its `anchor` argument.
 fn patch_ignores_anchor(
   old_item: MountedNode(host_node),
@@ -3848,6 +4052,7 @@ fn patch_ignores_anchor(
   }
 }
 
+@target(javascript)
 /// Zero-closure list-item patch: skips computing `anchor` whenever `patch_node` won't use it.
 fn patch_node_in_vec(
   scope: RenderScope(host_node),
@@ -3874,6 +4079,7 @@ fn patch_node_in_vec(
   patch_node(scope, old_item, new_item, parent_dom, anchor)
 }
 
+@target(javascript)
 fn push_normalized_to_vec(
   nodes: List(Node(Erased)),
   out: Vec(Node(Erased)),
@@ -3920,6 +4126,7 @@ fn push_normalized_to_vec(
   }
 }
 
+@target(javascript)
 pub fn patch_list(
   scope: RenderScope(host_node),
   parent_dom: host_node,
@@ -4044,6 +4251,7 @@ pub fn patch_list(
   }
 }
 
+@target(javascript)
 fn patch_single_child(
   scope: RenderScope(host_node),
   parent_dom: host_node,
@@ -4101,6 +4309,7 @@ fn patch_single_child(
   }
 }
 
+@target(javascript)
 fn finish_prefix_item(
   olds: Vec(MountedNode(host_node)),
   i: Int,
@@ -4124,6 +4333,7 @@ fn finish_prefix_item(
   item_live
 }
 
+@target(javascript)
 fn try_patch_prefix_fallback(
   scope: RenderScope(host_node),
   parent_dom: host_node,
@@ -4155,6 +4365,7 @@ fn try_patch_prefix_fallback(
   }
 }
 
+@target(javascript)
 /// Non-recursive single-item prefix patcher factored out of `stream_prefix_in_place`
 /// so Gleam's decision-tree compiler emits one flat dispatch instead of duplicating
 /// `patch_list_after_prefix` across every `(old_item, kind)` arm.
@@ -4337,6 +4548,7 @@ fn try_patch_prefix_item(
   }
 }
 
+@target(javascript)
 fn stream_prefix_in_place(
   scope: RenderScope(host_node),
   parent_dom: host_node,
@@ -4439,6 +4651,7 @@ fn stream_prefix_in_place(
   }
 }
 
+@target(javascript)
 fn patch_list_after_prefix(
   scope: RenderScope(host_node),
   parent_dom: host_node,
@@ -4599,6 +4812,7 @@ fn patch_list_after_prefix(
   }
 }
 
+@target(javascript)
 fn scan_suffix_fast(
   scope: RenderScope(host_node),
   parent_dom: host_node,
@@ -4647,6 +4861,7 @@ fn scan_suffix_fast(
   }
 }
 
+@target(javascript)
 fn scan_four_ends(
   scope: RenderScope(host_node),
   parent_dom: host_node,
@@ -4820,6 +5035,7 @@ fn scan_four_ends(
   }
 }
 
+@target(javascript)
 fn mount_range_offset(
   scope: RenderScope(host_node),
   rest_news: Vec(Node(Erased)),
@@ -4849,6 +5065,7 @@ fn mount_range_offset(
   }
 }
 
+@target(javascript)
 fn remove_old_range(
   tree: Tree(host_node),
   olds: Vec(MountedNode(host_node)),
@@ -4865,6 +5082,7 @@ fn remove_old_range(
   }
 }
 
+@target(javascript)
 fn reconcile_middle(
   scope: RenderScope(host_node),
   parent_dom: host_node,
@@ -4995,6 +5213,7 @@ fn reconcile_middle(
   }
 }
 
+@target(javascript)
 fn build_new_key_index(
   news: Vec(Node(Erased)),
   new_start: Int,
@@ -5037,6 +5256,7 @@ fn build_new_key_index(
   }
 }
 
+@target(javascript)
 fn pop_keyed_match(
   key_head: MutMap(String, Int),
   next_dup: Int32Vec,
@@ -5058,6 +5278,7 @@ fn pop_keyed_match(
   }
 }
 
+@target(javascript)
 fn match_olds_loop(
   scope: RenderScope(host_node),
   parent_dom: host_node,
@@ -5169,6 +5390,7 @@ fn match_olds_loop(
   }
 }
 
+@target(javascript)
 fn remove_old_indices(
   tree: Tree(host_node),
   olds: Vec(MountedNode(host_node)),
@@ -5187,6 +5409,7 @@ fn remove_old_indices(
   }
 }
 
+@target(javascript)
 fn place_unmoved_backward(
   scope: RenderScope(host_node),
   parent_dom: host_node,
@@ -5235,6 +5458,7 @@ fn place_unmoved_backward(
   }
 }
 
+@target(javascript)
 /// O(M log M) Longest Increasing Subsequence over nonzero entries of `sources`.
 fn compute_lis(sources: Int32Vec, len: Int) -> #(Int32Vec, Int) {
   let tails = ffi.int32_new(len)
@@ -5252,6 +5476,7 @@ fn compute_lis(sources: Int32Vec, len: Int) -> #(Int32Vec, Int) {
   #(lis_pos, lis_len)
 }
 
+@target(javascript)
 fn lis_scan(
   sources: Int32Vec,
   r: Int,
@@ -5296,6 +5521,7 @@ fn lis_scan(
   }
 }
 
+@target(javascript)
 fn lis_bsearch(tails: Int32Vec, lo: Int, hi: Int, target: Int) -> Int {
   case lo >= hi {
     True -> lo
@@ -5309,6 +5535,7 @@ fn lis_bsearch(tails: Int32Vec, lo: Int, hi: Int, target: Int) -> Int {
   }
 }
 
+@target(javascript)
 fn lis_reconstruct(prev: Int32Vec, lis_pos: Int32Vec, j: Int, k: Int) -> Nil {
   case j < 0 {
     True -> Nil
@@ -5319,6 +5546,7 @@ fn lis_reconstruct(prev: Int32Vec, lis_pos: Int32Vec, j: Int, k: Int) -> Nil {
   }
 }
 
+@target(javascript)
 fn place_moved_backward(
   scope: RenderScope(host_node),
   parent_dom: host_node,
@@ -5381,6 +5609,7 @@ fn place_moved_backward(
   }
 }
 
+@target(javascript)
 fn sum_live_and_rebind(
   vec: Vec(MountedNode(host_node)),
   idx: Int,
@@ -5404,6 +5633,7 @@ fn sum_live_and_rebind(
 
 // --- Tree Snapshot Builder (consumed by `runtime.snapshot_tree` & `lui/testing/play`) ---
 
+@target(javascript)
 pub fn snapshot_instance(
   inst: Instance(host_node),
   encode: fn(Codec(Erased), Erased) -> Result(Json, String),
@@ -5478,6 +5708,7 @@ pub fn snapshot_instance(
   )
 }
 
+@target(javascript)
 fn snapshot_kept_vec(
   vec: Vec(KeptEntry(host_node)),
   idx: Int,
@@ -5504,6 +5735,7 @@ fn snapshot_kept_vec(
   }
 }
 
+@target(javascript)
 pub fn snapshot_mounted(
   node: MountedNode(host_node),
   encode: fn(Codec(Erased), Erased) -> Result(Json, String),
@@ -5578,6 +5810,7 @@ pub fn snapshot_mounted(
   }
 }
 
+@target(javascript)
 fn snapshot_vec(
   vec: Vec(MountedNode(host_node)),
   idx: Int,
@@ -5612,3 +5845,6 @@ fn snapshot_vec(
     }
   }
 }
+
+@internal
+pub type JsOnlyTarget

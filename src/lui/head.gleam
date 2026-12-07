@@ -1,7 +1,11 @@
+@target(erlang)
+import gleam/bit_array
 import gleam/dict.{type Dict}
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+@target(erlang)
+import gleam/order.{type Order, Eq, Gt, Lt}
 import gleam/string
 import lui/internal/ffi
 import lui/internal/policy
@@ -108,9 +112,55 @@ pub fn empty_resolved() -> ResolvedHead {
   empty_resolved_const
 }
 
+@target(javascript)
 /// Apply a title template string (e.g. `"%s | MyApp"`) to a child title.
 pub fn apply_template(template: String, title: String) -> String {
-  string.replace(in: template, each: "%s", with: title)
+  // Split/join substitutes `title` literally (avoids JS `replaceAll` `$&`/`$$` expansion).
+  string.split(template, on: "%s") |> string.join(with: title)
+}
+
+@target(erlang)
+pub fn apply_template(template: String, title: String) -> String {
+  let bytes = bit_array.from_string(template)
+  case has_percent_s(bytes) {
+    False -> template
+    True ->
+      case
+        replace_percent_s_loop(bytes, bit_array.from_string(title), [])
+        |> list.reverse
+        |> bit_array.concat
+        |> bit_array.to_string
+      {
+        Ok(s) -> s
+        Error(_) -> template
+      }
+  }
+}
+
+@target(erlang)
+fn has_percent_s(bytes: BitArray) -> Bool {
+  case bytes {
+    <<>> -> False
+    <<37:8, 115:8, _rest:bits>> -> True
+    <<_b:8, rest:bits>> -> has_percent_s(rest)
+    _ -> False
+  }
+}
+
+@target(erlang)
+fn replace_percent_s_loop(
+  bytes: BitArray,
+  title_bytes: BitArray,
+  acc: List(BitArray),
+) -> List(BitArray) {
+  case bytes {
+    <<>> -> acc
+    <<37:8, 115:8, rest:bits>> ->
+      replace_percent_s_loop(rest, title_bytes, [title_bytes, ..acc])
+    <<b:8, rest:bits>> ->
+      replace_percent_s_loop(rest, title_bytes, [<<b:8>>, ..acc])
+    _ -> acc
+  }
 }
 
 /// Fold a flat ancestor-to-descendant list of `HeadEntry` values into a `ResolvedHead`.
@@ -306,11 +356,78 @@ fn empty_tree_state() -> TreeState {
   )
 }
 
+@target(javascript)
 /// Register the host-independent head fold and signature engine.
 pub fn register_engine() -> Nil {
   ffi.register_head_engine(fold_head_tree, resolved_signature)
 }
 
+@target(erlang)
+pub fn register_engine() -> Nil {
+  Nil
+}
+
+@target(erlang)
+fn compare_utf16(a: String, b: String) -> Order {
+  compare_utf16_bytes(bit_array.from_string(a), bit_array.from_string(b))
+}
+
+@target(erlang)
+fn compare_utf16_bytes(a: BitArray, b: BitArray) -> Order {
+  case a, b {
+    <<>>, <<>> -> Eq
+    <<>>, _ -> Lt
+    _, <<>> -> Gt
+    <<ca:utf8_codepoint, ra:bits>>, <<cb:utf8_codepoint, rb:bits>> -> {
+      let ia = string.utf_codepoint_to_int(ca)
+      let ib = string.utf_codepoint_to_int(cb)
+      case ia == ib {
+        True -> compare_utf16_bytes(ra, rb)
+        False -> {
+          let ua = first_utf16_unit(ia)
+          let ub = first_utf16_unit(ib)
+          case int.compare(ua, ub) {
+            Eq -> int.compare(ia, ib)
+            other -> other
+          }
+        }
+      }
+    }
+    _, _ -> string.compare("", "")
+  }
+}
+
+@target(erlang)
+fn first_utf16_unit(cp: Int) -> Int {
+  case cp > 0xffff {
+    False -> cp
+    True -> 0xd800 + int.bitwise_shift_right(cp - 0x10000, 10)
+  }
+}
+
+@target(erlang)
+fn utf16_length(value: String) -> Int {
+  utf16_length_bytes(bit_array.from_string(value), 0)
+}
+
+@target(erlang)
+fn utf16_length_bytes(bytes: BitArray, acc: Int) -> Int {
+  case bytes {
+    <<>> -> acc
+    <<b:8, rest:bits>> if b < 128 -> utf16_length_bytes(rest, acc + 1)
+    <<cp:utf8_codepoint, rest:bits>> -> {
+      let step = case string.utf_codepoint_to_int(cp) > 0xffff {
+        True -> 2
+        False -> 1
+      }
+      utf16_length_bytes(rest, acc + step)
+    }
+    <<_b:8, rest:bits>> -> utf16_length_bytes(rest, acc + 1)
+    _ -> acc
+  }
+}
+
+@target(javascript)
 fn visit_node(node: HeadNode) -> TreeState {
   let #(own_state, own_template) = collect_own_entries(node.path, node.entries)
 
@@ -323,6 +440,35 @@ fn visit_node(node: HeadNode) -> TreeState {
     children -> {
       let sorted_children =
         list.sort(children, by: fn(a, b) { string.compare(a.path, b.path) })
+      let child_states = list.map(sorted_children, visit_node)
+      let merged_children =
+        list.fold(child_states, empty_tree_state(), merge_siblings)
+      combine_own_and_children(own_state, own_template, merged_children)
+    }
+  }
+
+  case node.reducer {
+    None -> combined
+    Some(reduce_fn) -> {
+      let reduced = reduce_fn(to_resolved(combined))
+      from_reduced(node.path, combined, reduced)
+    }
+  }
+}
+
+@target(erlang)
+fn visit_node(node: HeadNode) -> TreeState {
+  let #(own_state, own_template) = collect_own_entries(node.path, node.entries)
+
+  let combined = case node.children {
+    [] -> own_state
+    [single] -> {
+      let merged_children = visit_node(single)
+      combine_own_and_children(own_state, own_template, merged_children)
+    }
+    children -> {
+      let sorted_children =
+        list.sort(children, by: fn(a, b) { compare_utf16(a.path, b.path) })
       let child_states = list.map(sorted_children, visit_node)
       let merged_children =
         list.fold(child_states, empty_tree_state(), merge_siblings)
@@ -777,8 +923,14 @@ fn dir_str(d: Direction) -> String {
   }
 }
 
+@target(javascript)
 fn field_sig(value: String) -> String {
   int.to_string(string.code_unit_size(value)) <> ":" <> value
+}
+
+@target(erlang)
+fn field_sig(value: String) -> String {
+  int.to_string(utf16_length(value)) <> ":" <> value
 }
 
 fn optional_sig(value: Option(String)) -> String {
@@ -812,10 +964,20 @@ fn link_sig(link: LinkTag) -> String {
   <> list_sig(link.attrs, pair_sig)
 }
 
+@target(javascript)
 fn link_merge_sig(link: LinkTag) -> String {
   let attrs =
     list.sort(link.attrs, by: fn(a, b) {
       string.compare(string.lowercase(a.0), string.lowercase(b.0))
+    })
+  link_sig(LinkTag(..link, attrs: attrs))
+}
+
+@target(erlang)
+fn link_merge_sig(link: LinkTag) -> String {
+  let attrs =
+    list.sort(link.attrs, by: fn(a, b) {
+      compare_utf16(string.lowercase(a.0), string.lowercase(b.0))
     })
   link_sig(LinkTag(..link, attrs: attrs))
 }
@@ -928,6 +1090,7 @@ fn union_order(a: List(String), b: List(String)) -> List(String) {
   list.fold(b, a, add_unique)
 }
 
+@target(javascript)
 fn append_tokens(existing: List(String), raw: String) -> List(String) {
   raw
   |> string.split(" ")
@@ -936,4 +1099,48 @@ fn append_tokens(existing: List(String), raw: String) -> List(String) {
   |> list.map(string.trim)
   |> list.filter(fn(t) { t != "" })
   |> list.fold(existing, add_unique)
+}
+
+@target(erlang)
+fn append_tokens(existing: List(String), raw: String) -> List(String) {
+  split_head_tokens_bytes(bit_array.from_string(raw), [], [])
+  |> list.reverse
+  |> list.map(ffi.trim_pattern_whitespace)
+  |> list.filter(fn(t) { t != "" })
+  |> list.fold(existing, add_unique)
+}
+
+@target(erlang)
+fn split_head_tokens_bytes(
+  bytes: BitArray,
+  current: List(BitArray),
+  acc: List(String),
+) -> List(String) {
+  case bytes {
+    <<>> ->
+      case current {
+        [] -> acc
+        _ -> [bytes_to_string_rev(current), ..acc]
+      }
+    <<b:8, rest:bits>> if b == 32 || b == 9 || b == 10 ->
+      case current {
+        [] -> split_head_tokens_bytes(rest, [], acc)
+        _ ->
+          split_head_tokens_bytes(rest, [], [
+            bytes_to_string_rev(current),
+            ..acc
+          ])
+      }
+    <<b:8, rest:bits>> ->
+      split_head_tokens_bytes(rest, [<<b:8>>, ..current], acc)
+    _ -> acc
+  }
+}
+
+@target(erlang)
+fn bytes_to_string_rev(chunks: List(BitArray)) -> String {
+  case bit_array.to_string(bit_array.concat(list.reverse(chunks))) {
+    Ok(s) -> s
+    Error(_) -> ""
+  }
 }

@@ -11,12 +11,15 @@ import lui/command
 import lui/component
 import lui/feature
 import lui/head
+@target(javascript)
 import lui/html/browser_host
+@target(javascript)
 import lui/html/hydrate
 import lui/html/server
 import lui/mount
 import lui/part
 import lui/query
+@target(javascript)
 import lui/renderer
 import lui/route
 import lui/router
@@ -101,12 +104,15 @@ pub type ResolvedHead =
 pub type HeadMarkup =
   server.HeadMarkup
 
+@target(javascript)
 pub type MountedRoot(msg) =
   renderer.MountedRoot(msg)
 
+@target(javascript)
 pub type MountOptions =
   renderer.MountOptions
 
+@target(javascript)
 pub type DomNode =
   browser_host.DomNode
 
@@ -116,6 +122,7 @@ pub type ServerOptions =
 pub type SsrResult =
   server.SsrResult
 
+@target(javascript)
 pub type HydrateOptions =
   hydrate.HydrateOptions
 
@@ -380,11 +387,13 @@ pub fn lazy_child_with(
 
 // --- Browser Mounting ---
 
+@target(javascript)
 /// Default `MountOptions` for mounting a root component.
 pub fn default_mount_options() -> MountOptions {
   renderer.default_mount_options()
 }
 
+@target(javascript)
 /// Mount `comp` with `props` into a browser DOM `container`.
 pub fn mount(
   comp: Component(props, model, msg, event),
@@ -394,6 +403,7 @@ pub fn mount(
   browser_host.mount(comp, props, container)
 }
 
+@target(javascript)
 /// Mount `comp` with `props` into `container` using explicit `MountOptions`.
 pub fn mount_with(
   comp: Component(props, model, msg, event),
@@ -404,6 +414,7 @@ pub fn mount_with(
   browser_host.mount_with(comp, props, container, opts)
 }
 
+@target(javascript)
 /// Look up an element by `element_id` and mount `comp` into it.
 pub fn mount_by_id(
   comp: Component(props, model, msg, event),
@@ -413,6 +424,7 @@ pub fn mount_by_id(
   browser_host.mount_by_id(comp, props, element_id)
 }
 
+@target(javascript)
 /// Look up an element by `element_id` and mount `comp` with explicit `MountOptions`.
 pub fn mount_by_id_with(
   comp: Component(props, model, msg, event),
@@ -423,6 +435,7 @@ pub fn mount_by_id_with(
   browser_host.mount_by_id_with(comp, props, element_id, opts)
 }
 
+@target(javascript)
 /// Look up an element by CSS `selector` and mount `comp` into it.
 pub fn mount_selector(
   comp: Component(props, model, msg, event),
@@ -432,6 +445,7 @@ pub fn mount_selector(
   browser_host.mount_selector(comp, props, selector)
 }
 
+@target(javascript)
 /// Look up an element by CSS `selector` and mount `comp` with explicit `MountOptions`.
 pub fn mount_selector_with(
   comp: Component(props, model, msg, event),
@@ -444,31 +458,37 @@ pub fn mount_selector_with(
 
 // --- MountedRoot Lifecycle ---
 
+@target(javascript)
 /// Dispatch `msg` into a live `MountedRoot`.
 pub fn dispatch(root: MountedRoot(msg), msg: msg) -> Nil {
   renderer.send(root, msg)
 }
 
+@target(javascript)
 /// Synchronously flush all pending dirty renders and host commits.
 pub fn flush_sync(root: MountedRoot(msg)) -> Nil {
   renderer.flush_sync(root)
 }
 
+@target(javascript)
 /// Unmount a live `MountedRoot`, releasing commands, subscriptions, mounts, and host resources.
 pub fn dispose(root: MountedRoot(msg)) -> Nil {
   renderer.dispose(root)
 }
 
+@target(javascript)
 /// Register a callback invoked once initial hydration and all deferred SSR paths settle.
 pub fn on_adopted(root: MountedRoot(msg), callback: fn() -> Nil) -> Nil {
   renderer.on_adopted(root, callback)
 }
 
+@target(javascript)
 /// Return `True` if initial mount/hydration and all deferred SSR paths have settled.
 pub fn is_adopted(root: MountedRoot(msg)) -> Bool {
   renderer.is_adopted(root)
 }
 
+@target(javascript)
 /// Return the currently resolved document head of `root`.
 pub fn current_head(root: MountedRoot(msg)) -> ResolvedHead {
   renderer.head(root)

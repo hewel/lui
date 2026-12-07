@@ -1,46 +1,65 @@
+@target(javascript)
 import gleam/int
+@target(javascript)
 import gleam/list
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import lui/component.{type Component, type HeadlessComponent}
+@target(javascript)
 import lui/html
+@target(javascript)
 import lui/html/browser_host.{type DomNode}
+@target(javascript)
 import lui/html/hydrate
+@target(javascript)
 import lui/html/server.{type SsrResult}
+@target(javascript)
 import lui/part
+@target(javascript)
 import lui/renderer.{type MountedRoot}
+@target(javascript)
 import lui/step.{type ReadKey, type SharedKey, type Step}
+@target(javascript)
 import lui/view.{type Node, type Part}
 
 // =============================================================================
 // Domain Types & Shared Channel
 // =============================================================================
 
+@target(javascript)
 pub type Row {
   Row(id: String, label: String, done: Bool)
 }
 
+@target(javascript)
 pub type AppMessage {
   Toggle(id: String)
   Reverse
 }
 
+@target(javascript)
 pub type Flip {
   Flip
 }
 
+@target(javascript)
 pub type DisclosureParts {
   DisclosureParts(open: Bool, trigger: Part, panel: Part)
 }
 
+@target(javascript)
 pub type ProviderModel {
   ProviderModel(open: Option(String), touches: Int)
 }
 
+@target(javascript)
 pub type ProviderMessage {
   Touch
   Open(id: String)
 }
 
+@target(javascript)
 pub fn provider_key() -> SharedKey(Option(String), ProviderMessage) {
   step.shared_key("provider")
 }
@@ -49,6 +68,7 @@ pub fn provider_key() -> SharedKey(Option(String), ProviderMessage) {
 // Shared App Logic
 // =============================================================================
 
+@target(javascript)
 fn build_rows(index: Int, acc: List(Row)) -> List(Row) {
   case index < 0 {
     True -> acc
@@ -62,10 +82,12 @@ fn build_rows(index: Int, acc: List(Row)) -> List(Row) {
   }
 }
 
+@target(javascript)
 fn init_app(count: Int) -> Step(List(Row), AppMessage, Nil) {
   step.stay(build_rows(count - 1, []))
 }
 
+@target(javascript)
 fn update_app(
   rows: List(Row),
   message: AppMessage,
@@ -85,6 +107,7 @@ fn update_app(
   }
 }
 
+@target(javascript)
 fn done_label(done: Bool) -> String {
   case done {
     True -> "done"
@@ -97,6 +120,7 @@ fn done_label(done: Bool) -> String {
 // Body, ReaderRow)
 // =============================================================================
 
+@target(javascript)
 /// Normal child per row: owns its markup and open state, skips on equal props.
 fn make_normal_row() -> Component(Row, Bool, Flip, Nil) {
   component.new(
@@ -121,6 +145,7 @@ fn make_normal_row() -> Component(Row, Bool, Flip, Nil) {
   )
 }
 
+@target(javascript)
 /// Headless disclosure: owns only the open state and emits trigger/panel parts
 /// via the fluent `lui/part` builder.
 fn make_disclosure() -> HeadlessComponent(Nil, Bool, Flip, Nil, DisclosureParts) {
@@ -146,6 +171,7 @@ fn make_disclosure() -> HeadlessComponent(Nil, Bool, Flip, Nil, DisclosureParts)
   )
 }
 
+@target(javascript)
 fn render_headless_row(
   disclosure_comp: HeadlessComponent(Nil, Bool, Flip, Nil, DisclosureParts),
   row: Row,
@@ -162,6 +188,7 @@ fn render_headless_row(
   |> html.bool_attr("data-done", row.done)
 }
 
+@target(javascript)
 /// Normal row component wrapping a headless Disclosure so props skip happens
 /// above the headless view closure.
 fn make_wrapped_row(
@@ -190,6 +217,7 @@ fn make_wrapped_row(
   )
 }
 
+@target(javascript)
 /// Headless shared-state owner: `Touch` mutates model without changing the
 /// shared `open` value; `Open` toggles `open` (which is shared with readers).
 fn make_provider(
@@ -217,6 +245,7 @@ fn make_provider(
   |> component.with_parts(fn(_p, model, _props) { model })
 }
 
+@target(javascript)
 /// Sends `Touch` / `Open("r0")` upward to `Provider` via `step.send`.
 fn make_poker(
   key: SharedKey(Option(String), ProviderMessage),
@@ -241,6 +270,7 @@ fn make_poker(
   )
 }
 
+@target(javascript)
 fn under_provider(
   provider_comp: HeadlessComponent(
     Nil,
@@ -268,6 +298,7 @@ fn under_provider(
   ])
 }
 
+@target(javascript)
 /// Normal boundary component directly under Provider holding headless rows.
 fn make_body(
   disclosure_comp: HeadlessComponent(Nil, Bool, Flip, Nil, DisclosureParts),
@@ -284,6 +315,7 @@ fn make_body(
   )
 }
 
+@target(javascript)
 /// Wrapped row that also subscribes to Provider's read-only shared `open` value.
 fn make_reader_row(
   disclosure_comp: HeadlessComponent(Nil, Bool, Flip, Nil, DisclosureParts),
@@ -318,6 +350,7 @@ fn make_reader_row(
 // All 8 Benchmark Variants
 // =============================================================================
 
+@target(javascript)
 /// 1. `lui-plain`: rows as plain elements of the list's own view.
 pub fn plain() -> Component(Int, List(Row), AppMessage, Nil) {
   component.new(
@@ -347,6 +380,7 @@ pub fn plain() -> Component(Int, List(Row), AppMessage, Nil) {
   )
 }
 
+@target(javascript)
 /// 2. `lui-normal`: one normal child component per row.
 pub fn normal() -> Component(Int, List(Row), AppMessage, Nil) {
   let normal_row_comp = make_normal_row()
@@ -364,6 +398,7 @@ pub fn normal() -> Component(Int, List(Row), AppMessage, Nil) {
   )
 }
 
+@target(javascript)
 /// 3. `lui-headless`: headless Disclosure per row directly in the list's view.
 pub fn headless() -> Component(Int, List(Row), AppMessage, Nil) {
   let disclosure_comp = make_disclosure()
@@ -379,6 +414,7 @@ pub fn headless() -> Component(Int, List(Row), AppMessage, Nil) {
   )
 }
 
+@target(javascript)
 /// 4. `lui-wrapped`: normal row component wrapping a headless Disclosure.
 pub fn wrapped() -> Component(Int, List(Row), AppMessage, Nil) {
   let disclosure_comp = make_disclosure()
@@ -397,6 +433,7 @@ pub fn wrapped() -> Component(Int, List(Row), AppMessage, Nil) {
   )
 }
 
+@target(javascript)
 /// 5. `lui-owner-headless`: headless rows directly inside Provider's closure.
 pub fn owner_headless() -> Component(Int, List(Row), AppMessage, Nil) {
   let key = provider_key()
@@ -417,6 +454,7 @@ pub fn owner_headless() -> Component(Int, List(Row), AppMessage, Nil) {
   )
 }
 
+@target(javascript)
 /// 6. `lui-owner-wrapped`: wrapped rows inside Provider's closure.
 pub fn owner_wrapped() -> Component(Int, List(Row), AppMessage, Nil) {
   let key = provider_key()
@@ -440,6 +478,7 @@ pub fn owner_wrapped() -> Component(Int, List(Row), AppMessage, Nil) {
   )
 }
 
+@target(javascript)
 /// 7. `lui-owner-boundary`: one normal Body component under Provider holding headless rows.
 pub fn owner_boundary() -> Component(Int, List(Row), AppMessage, Nil) {
   let key = provider_key()
@@ -459,6 +498,7 @@ pub fn owner_boundary() -> Component(Int, List(Row), AppMessage, Nil) {
   )
 }
 
+@target(javascript)
 /// 8. `lui-owner-readers`: wrapped rows that each read Provider's shared `open`.
 pub fn owner_readers() -> Component(Int, List(Row), AppMessage, Nil) {
   let key = provider_key()
@@ -487,6 +527,7 @@ pub fn owner_readers() -> Component(Int, List(Row), AppMessage, Nil) {
 // Variant Dispatch & JS Benchmark Harness Helpers (Mount, SSR, Hydrate)
 // =============================================================================
 
+@target(javascript)
 pub fn variant_component(
   name: String,
 ) -> Result(Component(Int, List(Row), AppMessage, Nil), String) {
@@ -503,6 +544,7 @@ pub fn variant_component(
   }
 }
 
+@target(javascript)
 pub fn mount_component(
   comp: Component(Int, List(Row), AppMessage, Nil),
   count: Int,
@@ -511,6 +553,7 @@ pub fn mount_component(
   browser_host.mount(comp, count, container)
 }
 
+@target(javascript)
 pub fn render_component_to_html(
   comp: Component(Int, List(Row), AppMessage, Nil),
   count: Int,
@@ -518,6 +561,7 @@ pub fn render_component_to_html(
   server.render_to_html(comp, count)
 }
 
+@target(javascript)
 pub fn hydrate_component(
   comp: Component(Int, List(Row), AppMessage, Nil),
   count: Int,
@@ -527,6 +571,7 @@ pub fn hydrate_component(
   hydrate.hydrate(comp, count, container, state_json)
 }
 
+@target(javascript)
 pub fn mount_variant(
   name: String,
   count: Int,
@@ -538,6 +583,7 @@ pub fn mount_variant(
   }
 }
 
+@target(javascript)
 pub fn render_variant_to_html(name: String, count: Int) -> SsrResult {
   case variant_component(name) {
     Ok(comp) -> render_component_to_html(comp, count)
@@ -545,6 +591,7 @@ pub fn render_variant_to_html(name: String, count: Int) -> SsrResult {
   }
 }
 
+@target(javascript)
 pub fn hydrate_variant(
   name: String,
   count: Int,
@@ -557,22 +604,30 @@ pub fn hydrate_variant(
   }
 }
 
+@target(javascript)
 pub fn send_toggle(root: MountedRoot(AppMessage), id: String) -> Nil {
   renderer.send(root, Toggle(id))
 }
 
+@target(javascript)
 pub fn send_reverse(root: MountedRoot(AppMessage)) -> Nil {
   renderer.send(root, Reverse)
 }
 
+@target(javascript)
 pub fn dispose_root(root: MountedRoot(AppMessage)) -> Nil {
   renderer.dispose(root)
 }
 
+@target(javascript)
 pub fn on_adopted(root: MountedRoot(AppMessage), cb: fn() -> Nil) -> Nil {
   renderer.on_adopted(root, cb)
 }
 
+@target(javascript)
 pub fn is_adopted(root: MountedRoot(AppMessage)) -> Bool {
   renderer.is_adopted(root)
 }
+
+@internal
+pub type JsOnlyTarget

@@ -1,20 +1,34 @@
+@target(javascript)
 import gleam/dict.{type Dict}
+@target(javascript)
 import gleam/float
+@target(javascript)
 import gleam/int
+@target(javascript)
 import gleam/list
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import gleam/string
+@target(javascript)
 import lui/head.{type ResolvedHead}
+@target(javascript)
 import lui/internal/attribute.{type Namespace, Html, Svg}
+@target(javascript)
 import lui/internal/ffi.{type MutMap, type Ref, type Vec}
+@target(javascript)
 import lui/internal/path_ns
+@target(javascript)
 import lui/internal/policy
+@target(javascript)
 import lui/mount
+@target(javascript)
 import lui/renderer.{
   type EventDispatchResult, type Host, type HostEventRecord, type HydrationHost,
   type NodeType, CommentNode, ElementNode, EventDispatchResult, Host,
   HostEventRecord, HydrationHost, OtherNode, TextNode,
 }
+@target(javascript)
 import lui/view.{
   type Attr, type EventHandler, type EventOptions, type EventPayload, type Node,
   type PropValue, Attribute, BoolProp, ChildKindNode, DynamicProp, ElementKind,
@@ -23,6 +37,7 @@ import lui/view.{
   RefKey, SlotKind, StringProp, TextKind,
 }
 
+@target(javascript)
 /// Classification of an in-memory `TestNode`.
 pub type TestNodeKind {
   TestElement(tag: String, is_svg: Bool)
@@ -31,11 +46,13 @@ pub type TestNodeKind {
   TestContainer
 }
 
+@target(javascript)
 /// Detailed outcome of firing an event on a `TestNode`.
 pub type FireResult {
   FireResult(handled: Bool, default_prevented: Bool, capture_pointer: Bool)
 }
 
+@target(javascript)
 /// Mutable in-memory DOM node implementing `renderer.Host(TestNode)`.
 ///
 /// Each node carries a unique, stable `id` assigned once at creation so tests
@@ -64,11 +81,13 @@ pub opaque type TestNode {
   )
 }
 
+@target(javascript)
 /// Internal mutable bookkeeping for a `TestTree`.
 pub opaque type TestTreeState {
   TestTreeState(head: Ref(ResolvedHead), commits: Ref(Int), disposed: Ref(Bool))
 }
 
+@target(javascript)
 /// In-memory document tree paired with a `renderer.Host(TestNode)`.
 ///
 /// Pass `tree.root` (or `test_host.root(tree)`) as the mount container.
@@ -76,6 +95,7 @@ pub type TestTree {
   TestTree(root: TestNode, state: TestTreeState)
 }
 
+@target(javascript)
 /// Projected immutable view snapshot backed by a fresh `TestNode` tree for
 /// `lui/testing/scene`.
 @internal
@@ -89,12 +109,14 @@ pub type ProjectedScene(msg) {
 
 // --- Host Construction ---
 
+@target(javascript)
 /// Create an in-memory `Host(TestNode)` and its root `TestTree` using the
 /// default microtask flush scheduler.
 pub fn make_test_host() -> #(Host(TestNode), TestTree) {
   make_test_host_internal(None)
 }
 
+@target(javascript)
 /// Create an in-memory `Host(TestNode)` and `TestTree` with a custom flush
 /// scheduler override for deterministic scheduling tests.
 pub fn make_test_host_with_schedule(
@@ -103,6 +125,7 @@ pub fn make_test_host_with_schedule(
   make_test_host_internal(Some(schedule))
 }
 
+@target(javascript)
 /// Create an in-memory `HydrationHost(TestNode)` and `TestTree` supporting
 /// namespace inspection, attribute lookup, pre-hydration dirty-control capture,
 /// and stale attribute/style reconciliation on adopted elements.
@@ -119,6 +142,7 @@ pub fn make_hydration_host() -> #(HydrationHost(TestNode), TestTree) {
   #(hydration_host, tree)
 }
 
+@target(javascript)
 fn make_test_host_internal(
   schedule: Option(fn(fn() -> Nil) -> Nil),
 ) -> #(Host(TestNode), TestTree) {
@@ -189,6 +213,7 @@ fn make_test_host_internal(
   #(host, tree)
 }
 
+@target(javascript)
 fn new_node(
   kind: TestNodeKind,
   key: Option(String),
@@ -214,31 +239,37 @@ fn new_node(
 
 // --- Tree Inspection ---
 
+@target(javascript)
 /// Return the root container node of a `TestTree`.
 pub fn root(tree: TestTree) -> TestNode {
   tree.root
 }
 
+@target(javascript)
 /// Return the latest `ResolvedHead` applied to this `TestTree`.
 pub fn get_head(tree: TestTree) -> ResolvedHead {
   ffi.get_ref(tree.state.head)
 }
 
+@target(javascript)
 /// Return the number of host commit cycles performed on this `TestTree`.
 pub fn commits(tree: TestTree) -> Int {
   ffi.get_ref(tree.state.commits)
 }
 
+@target(javascript)
 /// Return `True` once `dispose_host` has been invoked on this `TestTree`.
 pub fn is_disposed(tree: TestTree) -> Bool {
   ffi.get_ref(tree.state.disposed)
 }
 
+@target(javascript)
 /// Serialize the entire `TestTree` root to an HTML string.
 pub fn tree_html(tree: TestTree) -> String {
   to_html(tree.root)
 }
 
+@target(javascript)
 /// Return the concatenated text content of the entire `TestTree`.
 pub fn tree_text(tree: TestTree) -> String {
   text_content(tree.root)
@@ -246,22 +277,26 @@ pub fn tree_text(tree: TestTree) -> String {
 
 // --- Node Identity, Conversion & Properties ---
 
+@target(javascript)
 /// Return the unique, stable identity ID of a `TestNode` (preserved across moves).
 pub fn node_id(node: TestNode) -> Int {
   node.id
 }
 
+@target(javascript)
 /// Return the `TestNodeKind` of a `TestNode`.
 pub fn node_kind(node: TestNode) -> TestNodeKind {
   node.kind
 }
 
+@target(javascript)
 /// Return the optional VDOM key captured when projecting a `view.Node`.
 @internal
 pub fn node_key(node: TestNode) -> Option(String) {
   node.key
 }
 
+@target(javascript)
 /// Return the element tag name, or `""` for non-element nodes.
 pub fn tag_name(node: TestNode) -> String {
   case node.kind {
@@ -270,6 +305,7 @@ pub fn tag_name(node: TestNode) -> String {
   }
 }
 
+@target(javascript)
 /// Read an attribute value from a `TestNode` (also supports `"class"`).
 pub fn get_attr(node: TestNode, name: String) -> Option(String) {
   case name == "class" {
@@ -282,16 +318,19 @@ pub fn get_attr(node: TestNode, name: String) -> Option(String) {
   }
 }
 
+@target(javascript)
 /// Return all attributes currently set on a `TestNode` (excluding `class`).
 pub fn get_attrs(node: TestNode) -> List(#(String, String)) {
   ffi.map_entries(node.attrs)
 }
 
+@target(javascript)
 /// Read the CSS class string of a `TestNode` (`""` if none).
 pub fn get_class(node: TestNode) -> String {
   ffi.get_ref(node.class_name)
 }
 
+@target(javascript)
 /// Return `True` if `node` has all whitespace-separated CSS class tokens in `class_name`.
 pub fn has_class(node: TestNode, class_name: String) -> Bool {
   let wanted = split_ws(class_name)
@@ -304,26 +343,31 @@ pub fn has_class(node: TestNode, class_name: String) -> Bool {
   }
 }
 
+@target(javascript)
 /// Read an inline CSS style property from a `TestNode`.
 pub fn get_style(node: TestNode, name: String) -> Option(String) {
   ffi.map_get(node.styles, name)
 }
 
+@target(javascript)
 /// Return all inline CSS style properties currently set on a `TestNode`.
 pub fn get_styles(node: TestNode) -> List(#(String, String)) {
   ffi.map_entries(node.styles)
 }
 
+@target(javascript)
 /// Read a DOM/host property value (`value`, `checked`, `selected`, `open`, etc.).
 pub fn get_prop(node: TestNode, name: String) -> Option(PropValue) {
   ffi.map_get(node.props, name)
 }
 
+@target(javascript)
 /// Return all DOM/host property entries currently set on a `TestNode`.
 pub fn get_props(node: TestNode) -> List(#(String, PropValue)) {
   ffi.map_entries(node.props)
 }
 
+@target(javascript)
 /// Read the string `"value"` property of a form control, falling back to its `"value"` attribute.
 pub fn get_value(node: TestNode) -> Option(String) {
   case ffi.map_get(node.props, "value") {
@@ -336,6 +380,7 @@ pub fn get_value(node: TestNode) -> Option(String) {
   }
 }
 
+@target(javascript)
 /// Read the boolean `"checked"` property of a checkbox/radio control, falling back to its attribute.
 pub fn get_checked(node: TestNode) -> Bool {
   case ffi.map_get(node.props, "checked") {
@@ -349,16 +394,19 @@ pub fn get_checked(node: TestNode) -> Bool {
   }
 }
 
+@target(javascript)
 /// Return the direct child list of a `TestNode` in document order.
 pub fn get_children(node: TestNode) -> List(TestNode) {
   ffi.vec_to_list(node.children)
 }
 
+@target(javascript)
 /// Return the current parent of a `TestNode`, if attached.
 pub fn get_parent(node: TestNode) -> Option(TestNode) {
   ffi.get_ref(node.parent)
 }
 
+@target(javascript)
 /// Convert an opaque `mount.HostNode` received inside a `Mount` callback to a `TestNode`.
 pub fn to_test_node(node: mount.HostNode) -> Result(TestNode, String) {
   case ffi.is_test_node(node) {
@@ -367,6 +415,7 @@ pub fn to_test_node(node: mount.HostNode) -> Result(TestNode, String) {
   }
 }
 
+@target(javascript)
 /// Convert a `TestNode` into an opaque `mount.HostNode`.
 pub fn to_host_node(node: TestNode) -> mount.HostNode {
   ffi.unsafe_coerce(node)
@@ -374,6 +423,7 @@ pub fn to_host_node(node: TestNode) -> mount.HostNode {
 
 // --- HTML & Text Serialization ---
 
+@target(javascript)
 /// Serialize a `TestNode` (and its subtree) into an HTML string.
 pub fn to_html(node: TestNode) -> String {
   case node.kind {
@@ -401,6 +451,7 @@ pub fn to_html(node: TestNode) -> String {
   }
 }
 
+@target(javascript)
 fn serialize_element_attrs(node: TestNode, is_svg: Bool) -> String {
   let class_part = case ffi.get_ref(node.class_name) {
     "" -> []
@@ -432,6 +483,7 @@ fn serialize_element_attrs(node: TestNode, is_svg: Bool) -> String {
   |> string.concat
 }
 
+@target(javascript)
 /// Return the concatenated plain text content of `node` and its descendants
 /// (comments are ignored, matching DOM `textContent`).
 pub fn text_content(node: TestNode) -> String {
@@ -448,6 +500,7 @@ pub fn text_content(node: TestNode) -> String {
 
 // --- Tree Queries ---
 
+@target(javascript)
 /// Find all element nodes in pre-order matching `predicate`.
 pub fn query_all(
   root: TestNode,
@@ -457,6 +510,7 @@ pub fn query_all(
   |> list.reverse
 }
 
+@target(javascript)
 fn collect_matching(
   node: TestNode,
   predicate: fn(TestNode) -> Bool,
@@ -481,6 +535,7 @@ fn collect_matching(
   }
 }
 
+@target(javascript)
 /// Find all element nodes matching `tag` (case-insensitive) in document order.
 pub fn query_all_by_tag(root: TestNode, tag: String) -> List(TestNode) {
   let target = string.lowercase(tag)
@@ -492,6 +547,7 @@ pub fn query_all_by_tag(root: TestNode, tag: String) -> List(TestNode) {
   })
 }
 
+@target(javascript)
 /// Find all element nodes containing CSS class token(s) in `class_name` in document order.
 pub fn query_all_by_class(
   root: TestNode,
@@ -508,11 +564,13 @@ pub fn query_all_by_class(
   }
 }
 
+@target(javascript)
 /// Find the first element node with `id == id` in document order.
 pub fn query_by_id(root: TestNode, id: String) -> Option(TestNode) {
   query_by_attr(root, "id", id)
 }
 
+@target(javascript)
 /// Find the first element node with attribute `name == value` in document order.
 pub fn query_by_attr(
   root: TestNode,
@@ -522,6 +580,7 @@ pub fn query_by_attr(
   find_first(root, fn(node) { get_attr(node, name) == Some(value) })
 }
 
+@target(javascript)
 /// Find all element nodes with attribute `name == value` in document order.
 pub fn query_all_by_attr(
   root: TestNode,
@@ -531,11 +590,13 @@ pub fn query_all_by_attr(
   query_all(root, fn(node) { get_attr(node, name) == Some(value) })
 }
 
+@target(javascript)
 /// Find the first element node with `data-testid == test_id`.
 pub fn query_by_test_id(root: TestNode, test_id: String) -> Option(TestNode) {
   query_by_attr(root, "data-testid", test_id)
 }
 
+@target(javascript)
 /// Find the innermost element node matching `text` (prefers exact trimmed match
 /// before falling back to innermost substring match).
 pub fn query_by_text(root: TestNode, text: String) -> Option(TestNode) {
@@ -545,6 +606,7 @@ pub fn query_by_text(root: TestNode, text: String) -> Option(TestNode) {
   }
 }
 
+@target(javascript)
 /// Find all innermost element nodes matching `text` (exact trimmed matches first;
 /// if none, innermost substring matches).
 pub fn query_all_by_text(root: TestNode, text: String) -> List(TestNode) {
@@ -562,6 +624,7 @@ pub fn query_all_by_text(root: TestNode, text: String) -> List(TestNode) {
   }
 }
 
+@target(javascript)
 fn collect_innermost_text(
   node: TestNode,
   matches: fn(TestNode) -> Bool,
@@ -589,6 +652,7 @@ fn collect_innermost_text(
   }
 }
 
+@target(javascript)
 fn find_first(
   node: TestNode,
   predicate: fn(TestNode) -> Bool,
@@ -604,6 +668,7 @@ fn find_first(
   }
 }
 
+@target(javascript)
 fn find_in_children(
   children: Vec(TestNode),
   index: Int,
@@ -621,6 +686,7 @@ fn find_in_children(
 
 // --- Event Firing & Bubbling ---
 
+@target(javascript)
 /// Fire an event on `node`, bubbling up its parent chain for bubbling events
 /// until a listener handles it (`handled == True`). Returns `True` if handled.
 pub fn fire_event(
@@ -631,6 +697,7 @@ pub fn fire_event(
   fire_event_detailed(node, event_name, payload).handled
 }
 
+@target(javascript)
 /// Fire an event on `node` with bubbling up the parent chain, returning full
 /// `FireResult(handled, default_prevented, capture_pointer)` details.
 pub fn fire_event_detailed(
@@ -649,6 +716,7 @@ pub fn fire_event_detailed(
   bubble_event(node, event_name, payload, allow_bubble, False, False)
 }
 
+@target(javascript)
 fn bubble_event(
   current: TestNode,
   event_name: String,
@@ -696,6 +764,7 @@ fn bubble_event(
   }
 }
 
+@target(javascript)
 fn bubble_to_parent(
   current: TestNode,
   event_name: String,
@@ -732,6 +801,7 @@ fn bubble_to_parent(
   }
 }
 
+@target(javascript)
 fn dispatch_on_node(
   node: TestNode,
   event_name: String,
@@ -747,6 +817,7 @@ fn dispatch_on_node(
   }
 }
 
+@target(javascript)
 fn dispatch_direct_event(
   node: TestNode,
   event_name: String,
@@ -760,6 +831,7 @@ fn dispatch_direct_event(
 
 // --- View Projection for lui/testing/scene ---
 
+@target(javascript)
 /// Project a pure `view.Node(msg)` onto a fresh `TestNode` tree using the
 /// unified namespace, attribute policy, locator, bubbling, and HTML serializer
 /// engine. Child and headless boundaries are recorded as `#(name, key)` pairs
@@ -784,6 +856,7 @@ pub fn project_view(
   )
 }
 
+@target(javascript)
 fn project_into(
   parent: TestNode,
   parent_ns: Namespace,
@@ -902,6 +975,7 @@ fn project_into(
   }
 }
 
+@target(javascript)
 fn attach_scene_events(
   element: TestNode,
   handlers: List(EventHandler(msg)),
@@ -969,6 +1043,7 @@ fn attach_scene_events(
 
 // --- Hydration Hooks for TestNode ---
 
+@target(javascript)
 fn is_svg_node(node: TestNode) -> Bool {
   case node.kind {
     TestElement(_, True) -> True
@@ -976,6 +1051,7 @@ fn is_svg_node(node: TestNode) -> Bool {
   }
 }
 
+@target(javascript)
 fn node_namespace(node: TestNode) -> Namespace {
   case node.kind {
     TestElement(_, True) -> Svg
@@ -983,6 +1059,7 @@ fn node_namespace(node: TestNode) -> Namespace {
   }
 }
 
+@target(javascript)
 fn capture_dirty_control(node: TestNode, tag: String) -> Nil {
   case node.kind {
     TestElement(_, False) ->
@@ -997,6 +1074,7 @@ fn capture_dirty_control(node: TestNode, tag: String) -> Nil {
   }
 }
 
+@target(javascript)
 fn capture_dirty_input(node: TestNode) -> Nil {
   let input_type =
     case ffi.map_get(node.props, "type") {
@@ -1026,6 +1104,7 @@ fn capture_dirty_input(node: TestNode) -> Nil {
   }
 }
 
+@target(javascript)
 fn capture_dirty_textarea(node: TestNode) -> Nil {
   let default_value = text_content(node)
   let live_value = option.unwrap(get_value(node), default_value)
@@ -1035,6 +1114,7 @@ fn capture_dirty_textarea(node: TestNode) -> Nil {
   }
 }
 
+@target(javascript)
 fn capture_dirty_option(node: TestNode) -> Nil {
   let effective_default = case find_owning_select(node) {
     Some(select_node) -> {
@@ -1054,6 +1134,7 @@ fn capture_dirty_option(node: TestNode) -> Nil {
   }
 }
 
+@target(javascript)
 fn capture_dirty_select(node: TestNode) -> Nil {
   let #(options, is_multiple, default_indices, default_value) =
     compute_select_effective_defaults(node)
@@ -1079,6 +1160,7 @@ fn capture_dirty_select(node: TestNode) -> Nil {
   }
 }
 
+@target(javascript)
 fn find_owning_select(node: TestNode) -> Option(TestNode) {
   case ffi.get_ref(node.parent) {
     None -> None
@@ -1095,6 +1177,7 @@ fn find_owning_select(node: TestNode) -> Option(TestNode) {
   }
 }
 
+@target(javascript)
 fn collect_select_options(node: TestNode) -> List(TestNode) {
   node.children
   |> ffi.vec_to_list
@@ -1111,6 +1194,7 @@ fn collect_select_options(node: TestNode) -> List(TestNode) {
   })
 }
 
+@target(javascript)
 fn compute_select_effective_defaults(
   select_node: TestNode,
 ) -> #(List(TestNode), Bool, List(Int), String) {
@@ -1159,6 +1243,7 @@ fn compute_select_effective_defaults(
   #(options, is_multiple, default_indices, default_value)
 }
 
+@target(javascript)
 fn first_enabled_option_index(
   options: List(TestNode),
   index: Int,
@@ -1173,6 +1258,7 @@ fn first_enabled_option_index(
   }
 }
 
+@target(javascript)
 fn is_option_disabled(opt: TestNode) -> Bool {
   case option.is_some(get_attr(opt, "disabled")) {
     True -> True
@@ -1191,6 +1277,7 @@ fn is_option_disabled(opt: TestNode) -> Bool {
   }
 }
 
+@target(javascript)
 fn option_live_selected(opt: TestNode, fallback_default: Bool) -> Bool {
   case ffi.map_get(opt.props, "selected") {
     Some(BoolProp(b)) -> b
@@ -1198,6 +1285,7 @@ fn option_live_selected(opt: TestNode, fallback_default: Bool) -> Bool {
   }
 }
 
+@target(javascript)
 fn option_value_text(opt: TestNode) -> String {
   case get_attr(opt, "value") {
     Some(v) -> v
@@ -1205,6 +1293,7 @@ fn option_value_text(opt: TestNode) -> String {
   }
 }
 
+@target(javascript)
 fn select_live_value(
   select_node: TestNode,
   options: List(TestNode),
@@ -1227,6 +1316,7 @@ fn select_live_value(
   }
 }
 
+@target(javascript)
 fn option_index_of(
   options: List(TestNode),
   target_id: Int,
@@ -1242,6 +1332,7 @@ fn option_index_of(
   }
 }
 
+@target(javascript)
 fn list_nth(items: List(a), index: Int) -> Option(a) {
   case items, index {
     [], _ -> None
@@ -1251,6 +1342,7 @@ fn list_nth(items: List(a), index: Int) -> Option(a) {
   }
 }
 
+@target(javascript)
 fn reconcile_adopted_attrs(
   node: TestNode,
   class_name: String,
@@ -1378,6 +1470,7 @@ fn reconcile_adopted_attrs(
   }
 }
 
+@target(javascript)
 fn prop_is_truthy(value: PropValue) -> Bool {
   case value {
     BoolProp(b) -> b
@@ -1389,6 +1482,7 @@ fn prop_is_truthy(value: PropValue) -> Bool {
   }
 }
 
+@target(javascript)
 fn normalize_style_key(name: String) -> String {
   case string.starts_with(name, "--") {
     True -> name
@@ -1398,6 +1492,7 @@ fn normalize_style_key(name: String) -> String {
 
 // --- Internal Host Mutation Helpers ---
 
+@target(javascript)
 fn set_node_attr(node: TestNode, name: String, value: String) -> Nil {
   case name == "class" {
     True -> ffi.set_ref(node.class_name, value)
@@ -1412,6 +1507,7 @@ fn set_node_attr(node: TestNode, name: String, value: String) -> Nil {
   }
 }
 
+@target(javascript)
 fn remove_node_attr(node: TestNode, name: String) -> Nil {
   case name == "class" {
     True -> ffi.set_ref(node.class_name, "")
@@ -1422,6 +1518,7 @@ fn remove_node_attr(node: TestNode, name: String) -> Nil {
   }
 }
 
+@target(javascript)
 fn set_node_style(node: TestNode, name: String, value: String) -> Nil {
   case value == "" {
     True -> {
@@ -1432,11 +1529,13 @@ fn set_node_style(node: TestNode, name: String, value: String) -> Nil {
   }
 }
 
+@target(javascript)
 fn remove_node_style(node: TestNode, name: String) -> Nil {
   let _ = ffi.map_delete(node.styles, name)
   Nil
 }
 
+@target(javascript)
 fn set_node_prop(node: TestNode, name: String, value: PropValue) -> Nil {
   case value {
     StringProp(v) ->
@@ -1452,6 +1551,7 @@ fn set_node_prop(node: TestNode, name: String, value: PropValue) -> Nil {
   }
 }
 
+@target(javascript)
 fn write_controlled_or_ordinary_prop(
   node: TestNode,
   name: String,
@@ -1483,6 +1583,7 @@ fn write_controlled_or_ordinary_prop(
   }
 }
 
+@target(javascript)
 fn remove_node_prop(node: TestNode, name: String) -> Nil {
   let _ = ffi.map_delete(node.props, name)
   let _ = ffi.map_delete(node.prehydrate_dirty, name)
@@ -1490,6 +1591,7 @@ fn remove_node_prop(node: TestNode, name: String) -> Nil {
   Nil
 }
 
+@target(javascript)
 fn insert_node_before(
   parent: TestNode,
   child: TestNode,
@@ -1514,6 +1616,7 @@ fn insert_node_before(
   }
 }
 
+@target(javascript)
 fn insert_single_before(
   parent: TestNode,
   child: TestNode,
@@ -1536,6 +1639,7 @@ fn insert_single_before(
   }
 }
 
+@target(javascript)
 fn detach_from_parent(child: TestNode) -> Nil {
   case ffi.get_ref(child.parent) {
     None -> Nil
@@ -1549,6 +1653,7 @@ fn detach_from_parent(child: TestNode) -> Nil {
   }
 }
 
+@target(javascript)
 fn remove_child_node(parent: TestNode, child: TestNode) -> Nil {
   case find_child_index(parent.children, child.id, 0) {
     Some(idx) -> {
@@ -1560,11 +1665,13 @@ fn remove_child_node(parent: TestNode, child: TestNode) -> Nil {
   }
 }
 
+@target(javascript)
 fn clear_node_children(parent: TestNode) -> Nil {
   detach_all_children(parent.children, 0)
   ffi.vec_clear(parent.children)
 }
 
+@target(javascript)
 fn detach_all_children(children: Vec(TestNode), index: Int) -> Nil {
   case ffi.vec_get_opt(children, index) {
     None -> Nil
@@ -1576,12 +1683,14 @@ fn detach_all_children(children: Vec(TestNode), index: Int) -> Nil {
   }
 }
 
+@target(javascript)
 fn clear_events_recursive(node: TestNode) -> Nil {
   ffi.set_ref(node.event_record, None)
   ffi.map_clear(node.events)
   clear_events_in_vec(node.children, 0)
 }
 
+@target(javascript)
 fn clear_events_in_vec(children: Vec(TestNode), index: Int) -> Nil {
   case ffi.vec_get_opt(children, index) {
     None -> Nil
@@ -1592,6 +1701,7 @@ fn clear_events_in_vec(children: Vec(TestNode), index: Int) -> Nil {
   }
 }
 
+@target(javascript)
 fn get_next_sibling(node: TestNode) -> Option(TestNode) {
   case ffi.get_ref(node.parent) {
     None -> None
@@ -1603,6 +1713,7 @@ fn get_next_sibling(node: TestNode) -> Option(TestNode) {
   }
 }
 
+@target(javascript)
 fn get_node_type(node: TestNode) -> NodeType {
   case node.kind {
     TestElement(_, _) -> ElementNode
@@ -1612,6 +1723,7 @@ fn get_node_type(node: TestNode) -> NodeType {
   }
 }
 
+@target(javascript)
 fn find_child_index(
   children: Vec(TestNode),
   target_id: Int,
@@ -1627,6 +1739,7 @@ fn find_child_index(
   }
 }
 
+@target(javascript)
 fn vec_remove_at(v: Vec(a), index: Int) -> Nil {
   let len = ffi.vec_length(v)
   shift_left(v, index, len - 1)
@@ -1634,6 +1747,7 @@ fn vec_remove_at(v: Vec(a), index: Int) -> Nil {
   Nil
 }
 
+@target(javascript)
 fn shift_left(v: Vec(a), index: Int, last: Int) -> Nil {
   case index < last {
     True -> {
@@ -1644,6 +1758,7 @@ fn shift_left(v: Vec(a), index: Int, last: Int) -> Nil {
   }
 }
 
+@target(javascript)
 fn vec_insert_at(v: Vec(a), index: Int, value: a) -> Nil {
   let len = ffi.vec_length(v)
   case index >= len {
@@ -1656,6 +1771,7 @@ fn vec_insert_at(v: Vec(a), index: Int, value: a) -> Nil {
   }
 }
 
+@target(javascript)
 fn shift_right(v: Vec(a), cursor: Int, target: Int) -> Nil {
   case cursor > target {
     True -> {
@@ -1668,6 +1784,7 @@ fn shift_right(v: Vec(a), cursor: Int, target: Int) -> Nil {
 
 // --- Token Helpers ---
 
+@target(javascript)
 /// Split a whitespace-delimited class list into non-empty tokens.
 @internal
 pub fn split_ws(raw: String) -> List(String) {
@@ -1679,3 +1796,6 @@ pub fn split_ws(raw: String) -> List(String) {
   |> list.map(string.trim)
   |> list.filter(fn(t) { t != "" })
 }
+
+@internal
+pub type JsOnlyTarget

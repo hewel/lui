@@ -1,12 +1,17 @@
+@target(javascript)
 import gleam/int
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import lui/internal/ffi.{
   type Erased, type MutMap, type MutSet, type Ref, type Vec,
 }
+@target(javascript)
 import lui/mount.{
   type Mount, type MountFamily, EphemeralMount, KeyedMount, UnmappedMount,
 }
 
+@target(javascript)
 /// Opaque runtime mount engine state for an active element mount hook.
 pub type ActiveMount(host_node) {
   ActiveMount(
@@ -27,6 +32,7 @@ pub type ActiveMount(host_node) {
   )
 }
 
+@target(javascript)
 /// Callbacks bridging `kernel.Tree` to the tree-shakeable mount engine.
 pub type MountEnv(host_node) {
   MountEnv(
@@ -42,6 +48,7 @@ pub type MountEnv(host_node) {
   )
 }
 
+@target(javascript)
 type RankedMount {
   RankedMount(
     is_consumer: Int,
@@ -53,6 +60,7 @@ type RankedMount {
   )
 }
 
+@target(javascript)
 /// Register the element-mount reconciliation engine (called lazily by `view.with_mount` / `make_part*`).
 pub fn register() -> Nil {
   ffi.register_mount_engine(
@@ -63,6 +71,7 @@ pub fn register() -> Nil {
   )
 }
 
+@target(javascript)
 fn sort_mounts_by_layer(
   env: MountEnv(host_node),
   mounts: List(Erased),
@@ -86,6 +95,7 @@ fn sort_mounts_by_layer(
   vec
 }
 
+@target(javascript)
 fn push_ranked_mounts(
   env: MountEnv(host_node),
   mounts: List(Erased),
@@ -122,6 +132,7 @@ fn push_ranked_mounts(
   }
 }
 
+@target(javascript)
 fn mount_family_tag(family: MountFamily) -> String {
   case family {
     UnmappedMount -> "u"
@@ -130,6 +141,7 @@ fn mount_family_tag(family: MountFamily) -> String {
   }
 }
 
+@target(javascript)
 fn mount_entry_key(
   owner_id: Int,
   name: String,
@@ -149,10 +161,12 @@ fn mount_entry_key(
   <> mount_family_tag(family)
 }
 
+@target(javascript)
 fn is_live_mount_spec(m: Mount(Erased)) -> Bool {
   mount.mount_is_live(m)
 }
 
+@target(javascript)
 fn schedule_mount_start(
   env: MountEnv(host_node),
   entry: ActiveMount(host_node),
@@ -220,6 +234,7 @@ fn schedule_mount_start(
   }
 }
 
+@target(javascript)
 fn stop_active_mount(entry: ActiveMount(host_node)) -> Nil {
   ffi.set_ref(entry.active, False)
   ffi.set_ref(entry.on_update, None)
@@ -233,6 +248,7 @@ fn stop_active_mount(entry: ActiveMount(host_node)) -> Nil {
   }
 }
 
+@target(javascript)
 fn attach_mounts_impl(
   env: MountEnv(host_node),
   dom: host_node,
@@ -253,6 +269,7 @@ fn attach_mounts_impl(
   }
 }
 
+@target(javascript)
 fn run_inert_paints(
   env: MountEnv(host_node),
   ranked: Vec(RankedMount),
@@ -277,6 +294,7 @@ fn run_inert_paints(
   }
 }
 
+@target(javascript)
 fn start_ranked_mounts(
   env: MountEnv(host_node),
   ranked: Vec(RankedMount),
@@ -297,6 +315,7 @@ fn start_ranked_mounts(
   }
 }
 
+@target(javascript)
 fn make_active_mount(
   rm: RankedMount,
   dom: host_node,
@@ -322,11 +341,13 @@ fn make_active_mount(
   )
 }
 
+@target(javascript)
 type MountPlan(host_node) {
   KeepMount(existing: ActiveMount(host_node), ranked: RankedMount)
   StartFreshMount(ranked: RankedMount)
 }
 
+@target(javascript)
 fn patch_mounts_impl(
   env: MountEnv(host_node),
   dom: host_node,
@@ -367,10 +388,12 @@ fn patch_mounts_impl(
   }
 }
 
+@target(javascript)
 fn stop_all_active_mounts_impl(vec: Vec(ActiveMount(host_node))) -> Nil {
   stop_all_loop(vec, 0, ffi.vec_length(vec))
 }
 
+@target(javascript)
 fn stop_all_loop(vec: Vec(ActiveMount(host_node)), idx: Int, len: Int) -> Nil {
   case idx >= len {
     True -> Nil
@@ -381,6 +404,7 @@ fn stop_all_loop(vec: Vec(ActiveMount(host_node)), idx: Int, len: Int) -> Nil {
   }
 }
 
+@target(javascript)
 fn restart_active_mounts_impl(
   env: MountEnv(host_node),
   vec: Vec(ActiveMount(host_node)),
@@ -388,6 +412,7 @@ fn restart_active_mounts_impl(
   restart_loop(env, vec, 0, ffi.vec_length(vec))
 }
 
+@target(javascript)
 fn restart_loop(
   env: MountEnv(host_node),
   vec: Vec(ActiveMount(host_node)),
@@ -407,6 +432,7 @@ fn restart_loop(
   }
 }
 
+@target(javascript)
 fn index_active_mounts(
   vec: Vec(ActiveMount(host_node)),
   idx: Int,
@@ -431,6 +457,7 @@ fn index_active_mounts(
   }
 }
 
+@target(javascript)
 fn claim_compatible_mount(
   bucket: Vec(ActiveMount(host_node)),
   idx: Int,
@@ -465,6 +492,7 @@ fn claim_compatible_mount(
   }
 }
 
+@target(javascript)
 fn plan_ranked_mounts(
   ranked: Vec(RankedMount),
   idx: Int,
@@ -509,6 +537,7 @@ fn plan_ranked_mounts(
   }
 }
 
+@target(javascript)
 fn stop_unmatched_mounts(
   old_vec: Vec(ActiveMount(host_node)),
   idx: Int,
@@ -528,6 +557,7 @@ fn stop_unmatched_mounts(
   }
 }
 
+@target(javascript)
 fn execute_mount_plan(
   env: MountEnv(host_node),
   plan: Vec(MountPlan(host_node)),
@@ -583,3 +613,6 @@ fn execute_mount_plan(
     }
   }
 }
+
+@internal
+pub type JsOnlyTarget

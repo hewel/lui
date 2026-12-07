@@ -1,18 +1,33 @@
+@target(javascript)
 import gleam/dynamic.{type Dynamic}
+@target(javascript)
 import gleam/int
+@target(javascript)
 import gleam/list
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import lui/codec.{type Codec, type CodecDiagnostic, CodecDiagnostic, Decode}
+@target(javascript)
 import lui/component.{type Component}
+@target(javascript)
 import lui/feature.{type FeatureKey}
+@target(javascript)
 import lui/html/browser_host.{type DomNode}
+@target(javascript)
 import lui/internal/dom_adoption
+@target(javascript)
 import lui/internal/ffi.{type Erased, type MutMap, type MutSet}
+@target(javascript)
 import lui/internal/kernel.{type AdoptionAdapter, type RestoreSaved}
+@target(javascript)
 import lui/internal/kernel_hydrate
+@target(javascript)
 import lui/internal/runtime
+@target(javascript)
 import lui/renderer.{type HydrationHost, type MountedRoot}
 
+@target(javascript)
 /// Opaque configuration options for hydrating server-rendered HTML into a live client root.
 pub opaque type HydrateOptions {
   HydrateOptions(
@@ -24,6 +39,7 @@ pub opaque type HydrateOptions {
   )
 }
 
+@target(javascript)
 /// Opaque decoded SSR state payload produced by `lui/html/server.render_to_html`.
 pub opaque type ParsedState {
   ParsedState(
@@ -34,11 +50,13 @@ pub opaque type ParsedState {
   )
 }
 
+@target(javascript)
 @external(javascript, "../../lui_ffi.mjs", "decode_ssr_state")
 fn ffi_decode_ssr_state(
   raw_json: String,
 ) -> Result(#(String, Bool, MutMap(String, Dynamic), MutSet(String)), String)
 
+@target(javascript)
 /// Default `HydrateOptions` for standard hydration.
 pub fn default_options() -> HydrateOptions {
   HydrateOptions(
@@ -50,11 +68,13 @@ pub fn default_options() -> HydrateOptions {
   )
 }
 
+@target(javascript)
 /// Set an explicit `root_key` on `HydrateOptions`.
 pub fn with_root_key(opts: HydrateOptions, root_key: String) -> HydrateOptions {
   HydrateOptions(..opts, root_key: root_key)
 }
 
+@target(javascript)
 /// Attach a serialized SSR `state_json` payload on `HydrateOptions`.
 pub fn with_state_json(
   opts: HydrateOptions,
@@ -67,6 +87,7 @@ pub fn with_state_json(
   HydrateOptions(..opts, state_json: next)
 }
 
+@target(javascript)
 /// Attach an error observer `(path, phase, error)` on `HydrateOptions`.
 pub fn with_on_error(
   opts: HydrateOptions,
@@ -75,6 +96,7 @@ pub fn with_on_error(
   HydrateOptions(..opts, on_error: Some(on_error))
 }
 
+@target(javascript)
 /// Attach a privacy-safe codec diagnostic observer invoked when SSR state decoding
 /// fails or encounters a component without a registered `Codec`.
 pub fn with_codec_diagnostic(
@@ -84,6 +106,7 @@ pub fn with_codec_diagnostic(
   HydrateOptions(..opts, on_codec_diagnostic: Some(on_diagnostic))
 }
 
+@target(javascript)
 /// Provide a typed feature component implementation into `HydrateOptions`.
 pub fn with_feature(
   opts: HydrateOptions,
@@ -97,6 +120,7 @@ pub fn with_feature(
   HydrateOptions(..opts, features: next)
 }
 
+@target(javascript)
 /// Parse an SSR `state_json` string into an opaque `ParsedState` carrying per-path
 /// encoded component states and deferred lazy/feature paths.
 pub fn parse_state(state_json: String) -> Result(ParsedState, String) {
@@ -112,36 +136,43 @@ pub fn parse_state(state_json: String) -> Result(ParsedState, String) {
   }
 }
 
+@target(javascript)
 /// Return the serialized `root_key` recorded in `ParsedState`.
 pub fn root_key(state: ParsedState) -> String {
   state.root_key
 }
 
+@target(javascript)
 /// Return `True` if `ParsedState` came from static SSR output.
 pub fn is_static(state: ParsedState) -> Bool {
   state.is_static
 }
 
+@target(javascript)
 /// Look up the raw JSON `Dynamic` saved state for canonical component `path`.
 pub fn state_at(state: ParsedState, path: String) -> Option(Dynamic) {
   ffi.map_get(state.states, path)
 }
 
+@target(javascript)
 /// Return `True` if `path` was deferred during SSR (e.g., pending lazy/feature boundary).
 pub fn is_deferred(state: ParsedState, path: String) -> Bool {
   ffi.set_has(state.deferred, path)
 }
 
+@target(javascript)
 /// Return the number of serialized component state entries in `ParsedState`.
 pub fn state_count(state: ParsedState) -> Int {
   ffi.map_size(state.states)
 }
 
+@target(javascript)
 /// Return the number of deferred component paths in `ParsedState`.
 pub fn deferred_count(state: ParsedState) -> Int {
   ffi.set_size(state.deferred)
 }
 
+@target(javascript)
 /// Hydrate server-rendered DOM inside `container` in-place using `BrowserHost`,
 /// adopting matching DOM nodes without recreating them.
 pub fn hydrate(
@@ -158,6 +189,7 @@ pub fn hydrate(
   )
 }
 
+@target(javascript)
 /// Hydrate server-rendered DOM inside `container` with explicit `HydrateOptions`.
 pub fn hydrate_with(
   comp: Component(props, model, msg, event),
@@ -175,6 +207,7 @@ pub fn hydrate_with(
   )
 }
 
+@target(javascript)
 /// Hydrate a pre-populated custom or test `HydrationHost(h)` container in-place.
 pub fn hydrate_on_host(
   host: HydrationHost(h),
@@ -193,6 +226,7 @@ pub fn hydrate_on_host(
   )
 }
 
+@target(javascript)
 /// Package-internal logged hydration entrypoint used exclusively by `lui/testing/play.hydrate`.
 @internal
 pub fn hydrate_on_host_logged(
@@ -212,6 +246,7 @@ pub fn hydrate_on_host_logged(
   )
 }
 
+@target(javascript)
 /// Look up a container by `element_id` and hydrate server-rendered DOM in-place.
 pub fn hydrate_by_id(
   comp: Component(props, model, msg, event),
@@ -225,6 +260,7 @@ pub fn hydrate_by_id(
   }
 }
 
+@target(javascript)
 /// Look up a container by CSS `selector` and hydrate server-rendered DOM in-place.
 pub fn hydrate_selector(
   comp: Component(props, model, msg, event),
@@ -241,6 +277,7 @@ pub fn hydrate_selector(
 
 // --- Internal Helpers ---
 
+@target(javascript)
 fn hydrate_with_adapter(
   adapter: AdoptionAdapter(h),
   container: h,
@@ -307,6 +344,7 @@ fn hydrate_with_adapter(
   }
 }
 
+@target(javascript)
 fn apply_on_error(
   opts: renderer.MountOptions,
   on_error: Option(fn(String, String, String) -> Nil),
@@ -317,6 +355,7 @@ fn apply_on_error(
   }
 }
 
+@target(javascript)
 fn apply_features(
   opts: renderer.MountOptions,
   features: List(#(String, Erased)),
@@ -326,6 +365,7 @@ fn apply_features(
   })
 }
 
+@target(javascript)
 fn make_restore_saved(
   states: MutMap(String, Dynamic),
   on_diag: Option(fn(CodecDiagnostic) -> Nil),
@@ -365,6 +405,7 @@ fn make_restore_saved(
   }
 }
 
+@target(javascript)
 fn sanitize_decode_message(raw: String) -> String {
   case raw {
     "missing codec"
@@ -377,6 +418,7 @@ fn sanitize_decode_message(raw: String) -> String {
   }
 }
 
+@target(javascript)
 fn emit_decode_diagnostic(
   on_diag: Option(fn(CodecDiagnostic) -> Nil),
   ordinal: Int,
@@ -396,3 +438,6 @@ fn emit_decode_diagnostic(
     }
   }
 }
+
+@internal
+pub type JsOnlyTarget

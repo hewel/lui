@@ -1,8 +1,13 @@
+@target(javascript)
 import gleam/option.{type Option, None, Some}
+@target(javascript)
 import lui/internal/ffi.{type Erased, type Ref, type Vec}
+@target(javascript)
 import lui/internal/instance.{type Instance}
+@target(javascript)
 import lui/internal/mount_engine.{type ActiveMount}
 
+@target(javascript)
 pub type KaPolicy {
   KaAlways
   KaWhenKey(predicate: fn(String) -> Bool)
@@ -14,6 +19,7 @@ pub type KaPolicy {
   )
 }
 
+@target(javascript)
 pub type KeptEntry(host_node, mnode) {
   KeptEntry(
     key: String,
@@ -24,6 +30,7 @@ pub type KeptEntry(host_node, mnode) {
   )
 }
 
+@target(javascript)
 pub type KaNodeKind(host_node, mnode) {
   KaLeaf
   KaElement(
@@ -41,6 +48,7 @@ pub type KaNodeKind(host_node, mnode) {
   )
 }
 
+@target(javascript)
 pub type KaEnv(host_node, mnode) {
   KaEnv(
     runs_mounts: Bool,
@@ -57,6 +65,7 @@ pub type KaEnv(host_node, mnode) {
   )
 }
 
+@target(javascript)
 /// Register the KeepAlive engine (called lazily by `view.keep_alive*` and `component.keep_alive_child*`).
 pub fn register(policy_decode: fn(Erased) -> KaPolicy) -> Nil {
   ffi.register_ka_engine(
@@ -93,6 +102,7 @@ pub fn register(policy_decode: fn(Erased) -> KaPolicy) -> Nil {
   )
 }
 
+@target(javascript)
 fn restore_or_mount_impl(
   env: KaEnv(host_node, mnode),
   owner: Instance(host_node),
@@ -121,6 +131,7 @@ fn restore_or_mount_impl(
   }
 }
 
+@target(javascript)
 fn park_or_dispose_impl(
   env: KaEnv(host_node, mnode),
   policy_decode: fn(Erased) -> KaPolicy,
@@ -176,6 +187,7 @@ fn park_or_dispose_impl(
   }
 }
 
+@target(javascript)
 fn sweep_owner_impl(
   env: KaEnv(host_node, mnode),
   policy_decode: fn(Erased) -> KaPolicy,
@@ -192,6 +204,7 @@ fn sweep_owner_impl(
   )
 }
 
+@target(javascript)
 fn sweep_entries_loop(
   env: KaEnv(host_node, mnode),
   policy_decode: fn(Erased) -> KaPolicy,
@@ -230,6 +243,7 @@ fn sweep_entries_loop(
   }
 }
 
+@target(javascript)
 fn evict_parked_impl(
   env: KaEnv(host_node, mnode),
   policy_decode: fn(Erased) -> KaPolicy,
@@ -238,6 +252,7 @@ fn evict_parked_impl(
   evict_parked_loop(env, policy_decode, batch, 0, ffi.vec_length(batch))
 }
 
+@target(javascript)
 fn evict_parked_loop(
   env: KaEnv(host_node, mnode),
   policy_decode: fn(Erased) -> KaPolicy,
@@ -282,6 +297,7 @@ fn evict_parked_loop(
   }
 }
 
+@target(javascript)
 fn should_keep_mounted(
   env: KaEnv(host_node, mnode),
   policy_decode: fn(Erased) -> KaPolicy,
@@ -323,6 +339,7 @@ fn should_keep_mounted(
   }
 }
 
+@target(javascript)
 fn find_primary_instance(
   env: KaEnv(host_node, mnode),
   node: mnode,
@@ -339,6 +356,7 @@ fn find_primary_instance(
   }
 }
 
+@target(javascript)
 fn find_primary_in_vec(
   env: KaEnv(host_node, mnode),
   vec: Vec(mnode),
@@ -355,6 +373,7 @@ fn find_primary_in_vec(
   }
 }
 
+@target(javascript)
 fn set_kept_backlink(
   env: KaEnv(host_node, mnode),
   node: mnode,
@@ -366,6 +385,7 @@ fn set_kept_backlink(
   }
 }
 
+@target(javascript)
 fn parent_is_parked(inst: Instance(host_node)) -> Bool {
   case instance.parent(inst) {
     Some(parent) -> instance.is_parked(parent)
@@ -373,6 +393,7 @@ fn parent_is_parked(inst: Instance(host_node)) -> Bool {
   }
 }
 
+@target(javascript)
 fn update_effective_parked(
   env: KaEnv(host_node, mnode),
   inst: Instance(host_node),
@@ -424,6 +445,7 @@ fn update_effective_parked(
   }
 }
 
+@target(javascript)
 fn update_children_parked(
   env: KaEnv(host_node, mnode),
   vec: Vec(Instance(host_node)),
@@ -440,6 +462,7 @@ fn update_children_parked(
   }
 }
 
+@target(javascript)
 fn walk_ka(
   env: KaEnv(host_node, mnode),
   node: mnode,
@@ -490,6 +513,7 @@ fn walk_ka(
   }
 }
 
+@target(javascript)
 fn walk_ka_vec(
   env: KaEnv(host_node, mnode),
   vec: Vec(mnode),
@@ -508,14 +532,17 @@ fn walk_ka_vec(
   }
 }
 
+@target(javascript)
 fn detach_mounts(env: KaEnv(host_node, mnode), node: mnode) -> Nil {
   walk_ka(env, node, ffi.call_mount_stop_all, fn(_) { Nil }, True)
 }
 
+@target(javascript)
 fn reattach_mounts(env: KaEnv(host_node, mnode), node: mnode) -> Nil {
   walk_ka(env, node, env.restart_mounts, fn(_) { Nil }, True)
 }
 
+@target(javascript)
 fn park_mounted_roots(env: KaEnv(host_node, mnode), node: mnode) -> Nil {
   walk_ka(
     env,
@@ -529,6 +556,7 @@ fn park_mounted_roots(env: KaEnv(host_node, mnode), node: mnode) -> Nil {
   )
 }
 
+@target(javascript)
 fn unpark_mounted_roots(env: KaEnv(host_node, mnode), node: mnode) -> Nil {
   walk_ka(
     env,
@@ -542,6 +570,7 @@ fn unpark_mounted_roots(env: KaEnv(host_node, mnode), node: mnode) -> Nil {
   )
 }
 
+@target(javascript)
 fn rebind_parent_dom(
   env: KaEnv(host_node, mnode),
   node: mnode,
@@ -579,6 +608,7 @@ fn rebind_parent_dom(
   }
 }
 
+@target(javascript)
 fn rebind_frag_dom(
   env: KaEnv(host_node, mnode),
   vec: Vec(mnode),
@@ -595,3 +625,6 @@ fn rebind_frag_dom(
     }
   }
 }
+
+@internal
+pub type JsOnlyTarget

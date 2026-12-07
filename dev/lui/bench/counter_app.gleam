@@ -1,14 +1,21 @@
+@target(javascript)
 import gleam/int
+@target(javascript)
 import lui/component.{type Component}
+@target(javascript)
 import lui/html
+@target(javascript)
 import lui/html/browser_host
+@target(javascript)
 import lui/step
 
+@target(javascript)
 pub type Message {
   Increment
   Decrement
 }
 
+@target(javascript)
 pub fn counter() -> Component(Nil, Int, Message, Nil) {
   component.simple(
     name: "Counter",
@@ -29,9 +36,13 @@ pub fn counter() -> Component(Nil, Int, Message, Nil) {
   )
 }
 
+@target(javascript)
 pub fn main() -> Nil {
   case browser_host.mount_by_id(counter(), Nil, "app") {
     Ok(_mounted) -> Nil
     Error(reason) -> panic as reason
   }
 }
+
+@internal
+pub type JsOnlyTarget

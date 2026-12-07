@@ -1,22 +1,33 @@
+@target(javascript)
 import gleam/int
+@target(javascript)
 import gleam/option.{Some}
+@target(javascript)
 import lui/component.{type Component}
+@target(javascript)
 import lui/feature.{type FeatureKey}
+@target(javascript)
 import lui/html
+@target(javascript)
 import lui/html/browser_host
+@target(javascript)
 import lui/step
 
+@target(javascript)
 @external(javascript, "./bench_ffi.mjs", "schedule_microtask")
 fn schedule_microtask(task: fn() -> Nil) -> Nil
 
+@target(javascript)
 pub type BreakerMessage {
   Break
 }
 
+@target(javascript)
 pub type AppMessage {
   Failed
 }
 
+@target(javascript)
 fn badge_view() -> Component(Nil, Nil, Nil, Nil) {
   component.simple(
     name: "BadgeView",
@@ -26,6 +37,7 @@ fn badge_view() -> Component(Nil, Nil, Nil, Nil) {
   )
 }
 
+@target(javascript)
 fn frame() -> Component(Nil, Nil, Nil, Nil) {
   component.simple(
     name: "Frame",
@@ -35,6 +47,7 @@ fn frame() -> Component(Nil, Nil, Nil, Nil) {
   )
 }
 
+@target(javascript)
 fn breaker() -> Component(Nil, Nil, BreakerMessage, Nil) {
   component.simple(
     name: "Breaker",
@@ -50,6 +63,7 @@ fn breaker() -> Component(Nil, Nil, BreakerMessage, Nil) {
   )
 }
 
+@target(javascript)
 pub fn app(
   badge_key: FeatureKey(Nil, Nil),
 ) -> Component(Nil, Int, AppMessage, Nil) {
@@ -100,6 +114,7 @@ pub fn app(
   })
 }
 
+@target(javascript)
 pub fn provided() -> Component(Nil, Nil, Nil, Nil) {
   // Allocate the feature token once at the composition root and share it with
   // both the provider registry and consumer subtree.
@@ -122,9 +137,13 @@ pub fn provided() -> Component(Nil, Nil, Nil, Nil) {
   })
 }
 
+@target(javascript)
 pub fn main() -> Nil {
   case browser_host.mount_by_id(provided(), Nil, "app") {
     Ok(_mounted) -> Nil
     Error(reason) -> panic as reason
   }
 }
+
+@internal
+pub type JsOnlyTarget
