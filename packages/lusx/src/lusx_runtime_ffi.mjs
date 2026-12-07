@@ -4,8 +4,8 @@
 
 // Style representation: { s: Object<slotKey, string | null | [cls, varName, val]> }
 
-const EMPTY_SLOTS = Object.freeze(Object.create(null));
-const EMPTY_STYLE = Object.freeze({ s: EMPTY_SLOTS });
+const EMPTY_SLOTS = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.create(null));
+const EMPTY_STYLE = /* @__PURE__ */ Object.freeze({ s: EMPTY_SLOTS });
 
 export function empty_style() {
   return EMPTY_STYLE;
@@ -167,7 +167,20 @@ export function resolve_slot_var(stylesList, slotKey) {
 // Compact Dynamic Value Formatters (exact parity with s.gleam)
 // ---------------------------------------------------------------------------
 
+function assertFiniteInt(n, name) {
+  if (typeof n !== "number" || !Number.isInteger(n)) {
+    throw new RangeError(`[lusx] ${name} requires a finite integer, got ${String(n)}`);
+  }
+}
+
+function assertFiniteNum(n, name) {
+  if (typeof n !== "number" || !Number.isFinite(n)) {
+    throw new RangeError(`[lusx] ${name} requires a finite number, got ${String(n)}`);
+  }
+}
+
 export function __fmt_space(n) {
+  assertFiniteInt(n, "spacing");
   if (n === 0) return "0";
   const sign = n < 0 ? "-" : "";
   const abs = n < 0 ? -n : n;
@@ -178,28 +191,37 @@ export function __fmt_space(n) {
 }
 
 export function __fmt_px(n) {
+  assertFiniteInt(n, "px");
   return n === 0 ? "0" : `${n}px`;
 }
 
 export function __fmt_float(n) {
+  assertFiniteNum(n, "float");
   const v = n === 0 ? 0 : n;
   return String(v).replace("e+", "e");
 }
 
 export function __fmt_rem(n) {
+  assertFiniteNum(n, "rem");
   return n === 0 ? "0" : `${__fmt_float(n)}rem`;
 }
 
 export function __fmt_pct(n) {
+  assertFiniteNum(n, "percentage");
   return `${__fmt_float(n)}%`;
 }
 
 export function __fmt_frac(num, den) {
+  assertFiniteInt(num, "fraction numerator");
+  assertFiniteInt(den, "fraction denominator");
   if (den <= 0) return "0%";
   return `${__fmt_float((num * 100) / den)}%`;
 }
 
 export function __fmt_oklch(l, ch, h) {
+  assertFiniteNum(l, "oklch lightness");
+  assertFiniteNum(ch, "oklch chroma");
+  assertFiniteNum(h, "oklch hue");
   return `oklch(${__fmt_float(l)} ${__fmt_float(ch)} ${__fmt_float(h)})`;
 }
 
@@ -208,10 +230,12 @@ export function __fmt_raw(s) {
 }
 
 export function __fmt_int(n) {
+  assertFiniteInt(n, "integer");
   return String(n);
 }
 
 export function __fmt_ms(n) {
+  assertFiniteInt(n, "ms");
   return `${n}ms`;
 }
 
@@ -220,12 +244,14 @@ export function __fmt_color(color) {
 }
 
 export function __fmt_color_alpha(color, pct) {
+  assertFiniteInt(pct, "alpha");
   const css = __fmt_color(color);
   const clamped = pct < 0 ? 0 : pct > 100 ? 100 : pct;
   return `color-mix(in oklab, ${css} ${clamped}%, transparent)`;
 }
 
 export function __fmt_opacity(n) {
+  assertFiniteInt(n, "opacity");
   const c = n < 0 ? 0 : n > 100 ? 100 : n;
   if (c === 0) return "0";
   if (c === 100) return "1";
@@ -234,10 +260,12 @@ export function __fmt_opacity(n) {
 }
 
 export function __fmt_grid(n) {
+  assertFiniteInt(n, "grid");
   return `repeat(${n}, minmax(0, 1fr))`;
 }
 
 export function __fmt_span(n) {
+  assertFiniteInt(n, "span");
   return `span ${n} / span ${n}`;
 }
 

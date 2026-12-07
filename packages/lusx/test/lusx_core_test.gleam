@@ -1,5 +1,6 @@
 import gleam/dict
-import gleam/option.{Some}
+import gleam/option.{None, Some}
+import gleam/string
 import gleeunit/should
 import lusx/c
 import lusx/internal/catalog
@@ -9,6 +10,7 @@ import lusx/internal/hash
 import lusx/internal/ir
 import lusx/s
 import lusx/var
+import lusx_gen
 
 // Verify `s.Decl` constants remain valid Gleam `pub const` expressions downstream.
 const const_flex: s.Decl = s.flex
@@ -289,4 +291,101 @@ pub fn retained_v1_fold_and_hash_parity_test() {
     <> pt_cls
     <> "{padding-top:1rem}}",
   )
+}
+
+pub fn lusx_gen_js_identifier_conversion_and_validation_test() {
+  lusx_gen.snake_to_camel("flex_col") |> should.equal("flexCol")
+  lusx_gen.snake_to_camel("text_2xl") |> should.equal("text2xl")
+  lusx_gen.snake_to_camel("blue_500") |> should.equal("blue500")
+  lusx_gen.snake_to_camel("aria_expanded") |> should.equal("ariaExpanded")
+
+  let base_tokens =
+    lusx_gen.TokensSpec(
+      schema_version: 1,
+      preset: "test",
+      colors: lusx_gen.ColorsSpec(
+        keywords: dict.from_list([#("white", "#fff")]),
+        palettes: dict.from_list([#("blue", dict.from_list([#("500", "#00f")]))]),
+      ),
+      breakpoints: dict.new(),
+      radius: dict.new(),
+      shadows: dict.new(),
+      text_sizes: dict.new(),
+      leading: dict.new(),
+      font_weights: dict.new(),
+      tracking: dict.new(),
+      max_widths: dict.new(),
+      transitions: lusx_gen.TransitionsToken("ease", "150ms", "all", "color"),
+    )
+  let base_catalog =
+    lusx_gen.CatalogSpec(
+      schema_version: 1,
+      catalog_version: 1,
+      slot_order: [lusx_gen.SlotEntry("display", False)],
+      static_consts: [
+        lusx_gen.StaticConstRaw(
+          "flex_col",
+          Some([lusx_gen.AtomSpec("display", "display", "flex")]),
+          None,
+          None,
+          None,
+        ),
+      ],
+      param_utils: [],
+      var_setters: [],
+      unsets: [],
+      conditions: [],
+    )
+
+  lusx_gen.validate_specs(base_tokens, base_catalog) |> should.be_ok
+
+  // Reserved JS keyword in lusx/s must fail validation
+  let reserved_catalog =
+    lusx_gen.CatalogSpec(..base_catalog, static_consts: [
+      lusx_gen.StaticConstRaw(
+        "static",
+        Some([lusx_gen.AtomSpec("display", "display", "static")]),
+        None,
+        None,
+        None,
+      ),
+    ])
+  let assert Error(reserved_err) =
+    lusx_gen.validate_specs(base_tokens, reserved_catalog)
+  reserved_err |> string.contains("Reserved JS keyword") |> should.be_true
+
+  // Duplicate camelCase collision in lusx/s must fail validation
+  let colliding_catalog =
+    lusx_gen.CatalogSpec(..base_catalog, static_consts: [
+      lusx_gen.StaticConstRaw(
+        "flex_col",
+        Some([lusx_gen.AtomSpec("display", "display", "flex")]),
+        None,
+        None,
+        None,
+      ),
+      lusx_gen.StaticConstRaw(
+        "flex__col",
+        Some([lusx_gen.AtomSpec("display", "display", "flex")]),
+        None,
+        None,
+        None,
+      ),
+    ])
+  let assert Error(dup_err) =
+    lusx_gen.validate_specs(base_tokens, colliding_catalog)
+  dup_err |> string.contains("Duplicate JS export name") |> should.be_true
+
+  // Color keyword colliding with hand-written c.var must fail validation
+  let colliding_tokens =
+    lusx_gen.TokensSpec(
+      ..base_tokens,
+      colors: lusx_gen.ColorsSpec(
+        keywords: dict.from_list([#("var", "#000")]),
+        palettes: dict.new(),
+      ),
+    )
+  let assert Error(c_dup_err) =
+    lusx_gen.validate_specs(colliding_tokens, base_catalog)
+  c_dup_err |> string.contains("Duplicate JS export name") |> should.be_true
 }

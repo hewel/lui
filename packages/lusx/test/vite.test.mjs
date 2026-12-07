@@ -1,0 +1,382 @@
+import assert from "node:assert/strict";
+import { EventEmitter, on } from "node:events";
+import { mkdir, mkdtemp, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
+import { build, createServer } from "vite";
+import { lusx } from "../dist/vite.js";
+
+const PACKAGE_ROOT = resolve(import.meta.dirname, "..");
+const CSS_ID = "virtual:lusx.css";
+const BLUE = "oklch(62.3% 0.214 259.815)";
+const RED = "oklch(63.7% 0.237 25.331)";
+const tokens = (color) => `import { colorVar } from "lusx";\nimport * as c from "lusx/c";\nexport const BRAND = c.${color};\nexport const ACCENT = colorVar("--accent");`;
+const APP = `import { inlineProps, props, style, type Color } from "lusx";
+import * as s from "lusx/s";
+import { BRAND } from "./tokens.ts";
+export const stat = inlineProps([s.bg(BRAND), s.hover([s.bg(BRAND)])]);
+export const dynamic = (n: number, brand: Color) => props(style([s.p(n), s.bg(brand)]));
+if (import.meta.hot) import.meta.hot.accept();`;
+const LAZY = `import { props, style } from "lusx";
+import * as s from "lusx/s";
+import { colorVar } from "lusx/var";
+import { BRAND } from "./tokens.ts";
+export const lazyProps = props(style([s.setColor(colorVar("lazy-accent"), BRAND), s.md([s.grid])]));
+if (import.meta.hot) import.meta.hot.accept();`;
+const SERVER_ONLY = `import { inlineProps } from "lusx";
+import * as s from "lusx/s";
+export const serverOnly = inlineProps([s.z(92)]);`;
+
+async function fixture(t, files = {}) {
+  const root = await mkdtemp(join(tmpdir(), "lusx-vite-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, "node_modules"));
+  await symlink(PACKAGE_ROOT, join(root, "node_modules/lusx"), "junction");
+  await Promise.all(Object.entries({
+    "package.json": '{"type":"module","sideEffects":false}',
+    "tokens.ts": tokens("blue500"),
+    "App.ts": APP,
+    ...files,
+  }).map(([name, code]) => writeFile(join(root, name), code)));
+  return { root, configFile: false, logLevel: "silent" };
+}
+
+async function buildOutput(config, options = {}) {
+  const result = await build({ ...config, build: { write: false, minify: false, ...options } });
+  return [result].flat().flatMap(({ output }) => output);
+}
+
+function getAsset(output, pattern) {
+  const matches = output.filter((item) => item.type === "asset" && pattern.test(item.fileName));
+  assert.equal(matches.length, 1, `expected one ${pattern} asset: ${output.map((item) => item.fileName).join(", ")}`);
+  return { file: matches[0].fileName, text: String(matches[0].source) };
+}
+
+function ruleClass(css, declaration) {
+  for (const [, name, body] of css.matchAll(/\.(x[a-z0-9]+)\{([^{}]+)\}/g)) {
+    if (body === declaration) return name;
+  }
+  assert.fail(`missing CSS rule for ${declaration}:\n${css}`);
+}
+
+function stylesheetHref(html) {
+  const links = [...html.matchAll(/<link\b[^>]*\brel="stylesheet"[^>]*\bhref="([^"]+)"[^>]*>/g)];
+  assert.equal(links.length, 1, html);
+  return links[0][1];
+}
+
+function assertCascade(css, color) {
+  const expectedOrder = [`--lazy-accent:${color}`, "{padding-top:var(--x-", `:hover{background-color:${color}}`, "@media (min-width: 48rem)"];
+  let previous = -1;
+  for (const rule of expectedOrder) {
+    const current = css.indexOf(rule);
+    assert.ok(current > previous, `missing or misordered rule ${rule}:\n${css}`);
+    previous = current;
+  }
+}
+
+test("Vite production emits sorted, content-hashed CSS across chunks and links it under a non-root base", async (t) => {
+  const fixtureConfig = await fixture(t, {
+    "index.html": '<!doctype html><html><head><title>Lusx</title></head><body><script type="module" src="/main.ts"></script></body></html>',
+    "main.ts": `import "virtual:lusx.css";
+import { stat, dynamic } from "./App.ts";
+import { BRAND } from "./tokens.ts";
+import { dead } from "./dead.ts";
+document.body.className = stat.className!;
+window.addEventListener("resize", () => Object.assign(document.body.style, dynamic(innerWidth, BRAND).style));
+document.body.onclick = () => import("./lazy.ts").then(({ lazyProps }) => document.body.className = lazyProps.className!);
+if (import.meta.env.DEV) console.log(dead);`,
+    "lazy.ts": LAZY,
+    "dead.ts": `import { inlineProps } from "lusx";
+import * as s from "lusx/s";
+export const dead = inlineProps([s.z(91)]);`,
+    "ssr.ts": `import "virtual:lusx.css";
+export { stat, dynamic } from "./App.ts";
+export { serverOnly } from "./ServerOnly.ts";`,
+    "ServerOnly.ts": SERVER_ONLY,
+  });
+  const config = { ...fixtureConfig, base: "/app/", plugins: [lusx()] };
+
+  async function client(color) {
+    const output = await buildOutput(config);
+    const css = getAsset(output, /\.css$/);
+    assert.match(css.file, /^assets\/lusx-[\w-]+\.css$/);
+    assert.equal(stylesheetHref(getAsset(output, /^index\.html$/).text), `/app/${css.file}`);
+    assertCascade(css.text, color);
+    assert.match(css.text, /background-color:var\(--x-[a-z0-9]+\)/);
+    assert.doesNotMatch(css.text, /z-index:9[12]\b/);
+    const entry = output.find((chunk) => chunk.type === "chunk" && chunk.isEntry);
+    const lazy = output.find((chunk) => chunk.type === "chunk" && chunk.isDynamicEntry);
+    assert.ok(entry.dynamicImports.includes(lazy.fileName));
+    assert.ok(Object.hasOwn(lazy.modules, join(config.root, "lazy.ts").replaceAll("\\", "/")));
+    return css;
+  }
+
+  const first = await client(BLUE);
+  assert.ok(!first.text.includes(RED));
+  const ssr = await buildOutput(config, { ssr: true, rollupOptions: { input: join(config.root, "ssr.ts") } });
+  assert.ok(!ssr.some((item) => item.type === "asset" && /\.(css|html)$/.test(item.fileName)));
+  const serverEntry = ssr.find((item) => item.type === "chunk" && item.isEntry);
+  assert.ok(serverEntry);
+  const server = await import(`data:text/javascript;base64,${Buffer.from(serverEntry.code).toString("base64")}`);
+  assert.ok(server.stat.className.split(" ").includes(ruleClass(first.text, `background-color:${BLUE}`)));
+  assert.match(server.serverOnly.className, /^x[a-z0-9]+$/);
+  const dyn = server.dynamic(6, { css: RED });
+  const vars = {};
+  for (const prop of ["padding-top", "padding-right", "padding-bottom", "padding-left", "background-color"]) {
+    const name = first.text.match(new RegExp(`${prop}:var\\((--x-[a-z0-9]+)\\)`))?.[1];
+    assert.ok(name, `missing dynamic rule for ${prop}`);
+    vars[name] = prop === "background-color" ? RED : "1.5rem";
+    assert.ok(dyn.className.split(" ").includes(ruleClass(first.text, `${prop}:var(${name})`)));
+  }
+  assert.deepEqual(dyn.style, vars);
+
+  await writeFile(join(config.root, "tokens.ts"), tokens("red500"));
+  const second = await client(RED);
+  assert.notEqual(first.file, second.file);
+  assert.ok(!second.text.includes(BLUE));
+});
+
+test("Vite library mode emits a standalone CSS asset when bundled", async (t) => {
+  const config = await fixture(t, {
+    "lib.ts": `import "virtual:lusx.css";\nexport { stat } from "./App.ts";`,
+  });
+  const output = await buildOutput({ ...config, plugins: [lusx()] }, {
+    lib: { entry: join(config.root, "lib.ts"), formats: ["es"], fileName: "components" },
+  });
+  const css = getAsset(output, /\.css$/);
+  assert.equal(css.file, "lusx.css");
+  const entry = output.find((item) => item.type === "chunk" && item.isEntry);
+  const lib = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`);
+  assert.ok(lib.stat.className.split(" ").includes(ruleClass(css.text, `background-color:${BLUE}`)));
+});
+
+test("Vite library mode extracts when lusx is externalized and honors custom assetFileNames", async (t) => {
+  const config = await fixture(t, {
+    "lib.ts": `import "virtual:lusx.css";\nexport { stat, dynamic } from "./App.ts";`,
+  });
+  const output = await buildOutput({ ...config, plugins: [lusx()] }, {
+    lib: { entry: join(config.root, "lib.ts"), formats: ["es"], fileName: "components" },
+    rollupOptions: {
+      external: [/^lusx(\/|$)/],
+      output: { assetFileNames: "styles/[name]-[hash][extname]" },
+    },
+  });
+  const css = getAsset(output, /\.css$/);
+  assert.match(css.file, /^styles\/lusx-[\w-]+\.css$/, `Expected hashed library CSS asset, got ${css.file}`);
+  assert.ok(css.text.includes(`background-color:${BLUE}`), `Expected extracted CSS in externalized library build:\n${css.text}`);
+  const entry = output.find((item) => item.type === "chunk" && item.isEntry);
+  assert.ok(entry);
+  assert.doesNotMatch(entry.code, /from\s*["']lusx(?:\/s)?["']/, `Externalized library should not import root "lusx" or "lusx/s":\n${entry.code}`);
+  assert.match(entry.code, /from\s*["']lusx\/runtime["']/, `Expected externalized library to import "lusx/runtime":\n${entry.code}`);
+  // Rewrite bare "lusx/runtime" to the real dist/runtime.js to execute the built externalized library bundle.
+  const runtimeUrl = new URL("../dist/runtime.js", import.meta.url).href;
+  const runnable = entry.code.replaceAll('"lusx/runtime"', JSON.stringify(runtimeUrl));
+  const lib = await import(`data:text/javascript;base64,${Buffer.from(runnable).toString("base64")}`);
+  assert.ok(lib.stat.className.split(" ").includes(ruleClass(css.text, `background-color:${BLUE}`)));
+});
+
+test("Vite HTML injection skips script, style, comment, title, and attribute </head> markers", async (t) => {
+  const html = [
+    "<!doctype html><html><head>",
+    "<!-- </head> -->",
+    "<title></head></title>",
+    '<meta name="marker" content="</head>">',
+    '<script>const marker = "</head>";</script>',
+    "<style>/* </head> */</style>",
+    "</head><body><script type=\"module\" src=\"/main.ts\"></script></body></html>",
+  ].join("\n");
+  const fixtureConfig = await fixture(t, {
+    "index.html": html,
+    "main.ts": `import "virtual:lusx.css";\nimport { stat } from "./App.ts";\ndocument.body.className = stat.className!;`,
+  });
+  const output = await buildOutput({ ...fixtureConfig, base: "/sub/", plugins: [lusx()] });
+  const css = getAsset(output, /\.css$/);
+  const emittedHtml = getAsset(output, /^index\.html$/).text;
+  const href = stylesheetHref(emittedHtml);
+  assert.equal(href, `/sub/${css.file}`);
+  assert.ok(emittedHtml.includes('<script>const marker = "</head>";</script>'), "Script content must remain intact");
+  assert.ok(emittedHtml.includes("<style>/* </head> */</style>"), "Style content must remain intact");
+  assert.ok(emittedHtml.includes("<title></head></title>"), "Title content must remain intact");
+  assert.ok(emittedHtml.includes('<meta name="marker" content="</head>">'), "Meta attribute must remain intact");
+  assert.equal(emittedHtml.includes(`<!-- <link`), false, "Stylesheet link must not be injected inside HTML comment");
+  const commentCloseIndex = emittedHtml.indexOf("-->");
+  const linkIndex = emittedHtml.indexOf(`href="${href}"`);
+  const styleCloseIndex = emittedHtml.indexOf("</style>");
+  const realHeadCloseIndex = emittedHtml.lastIndexOf("</head>");
+  assert.ok(linkIndex > commentCloseIndex && linkIndex > styleCloseIndex && linkIndex < realHeadCloseIndex,
+    `Expected stylesheet link after comment and </style> and before final </head>:\n${emittedHtml}`);
+});
+
+test("Vite dev does not commit stale CSS when a token changes during an owner's first transform", async (t) => {
+  const config = await fixture(t, {
+    "pad.ts": "export const PAD = 4;",
+    "App.ts": `import { inlineProps } from "lusx";
+import * as s from "lusx/s";
+import { BRAND } from "./tokens.ts";
+import { PAD } from "./pad.ts";
+export const stat = inlineProps([s.bg(BRAND), s.p(PAD)]);
+if (import.meta.hot) import.meta.hot.accept();`,
+  });
+
+  // Deterministic barrier: pause App.ts's first transform AFTER it resolves/reads tokens.ts
+  // (when it proceeds to resolve "./pad.ts"), mutate tokens.ts and fire hotUpdate, then release.
+  let enteredBarrier;
+  const barrierReached = new Promise((resolve) => { enteredBarrier = resolve; });
+  let releaseBarrier;
+  const barrierOpen = new Promise((resolve) => { releaseBarrier = resolve; });
+  let pausedOnce = false;
+  const barrierPlugin = {
+    name: "test-first-read-barrier",
+    enforce: "pre",
+    async resolveId(source, importer) {
+      if (!pausedOnce && source === "./pad.ts" && importer?.endsWith("App.ts")) {
+        pausedOnce = true;
+        enteredBarrier();
+        await barrierOpen;
+      }
+      return null;
+    },
+  };
+
+  let hotUpdateSeen;
+  const hotUpdateDone = new Promise((resolve) => { hotUpdateSeen = resolve; });
+  const observerPlugin = {
+    name: "test-hot-update-observer",
+    enforce: "post",
+    hotUpdate({ file }) {
+      if (this.environment?.name === "client" && file.endsWith("tokens.ts")) hotUpdateSeen();
+    },
+  };
+
+  const server = await createServer({
+    ...config,
+    plugins: [barrierPlugin, lusx(), observerPlugin],
+    server: { middlewareMode: true, ws: false, watch: null, preTransformRequests: false },
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  try {
+    const client = server.environments.client;
+    await client.transformRequest(CSS_ID);
+    const firstTransformPromise = client.transformRequest("/App.ts");
+    await barrierReached;
+
+    // Token changes on disk and Vite processes hotUpdate BEFORE App.ts finishes its first commit.
+    await writeFile(join(config.root, "tokens.ts"), tokens("red500"));
+    server.watcher.emit("change", join(config.root, "tokens.ts"));
+    await Promise.race([
+      hotUpdateDone,
+      new Promise((_, reject) => setTimeout(() => reject(new Error("Timed out waiting for hotUpdate")), 4000)),
+    ]);
+    releaseBarrier();
+
+    const appResult = await firstTransformPromise;
+    assert.ok(appResult?.code);
+    const cssResult = await client.transformRequest(CSS_ID);
+    assert.ok(cssResult?.code);
+    const redClass = ruleClass(cssResult.code, `background-color:${RED}`);
+    assert.ok(appResult.code.includes(redClass), `Expected fresh RED class ${redClass} in App.ts:\n${appResult.code}`);
+    assert.equal(cssResult.code.includes(BLUE), false, `Stale BLUE rule leaked into virtual CSS:\n${cssResult.code}`);
+  } finally {
+    releaseBarrier();
+    await server.close();
+  }
+});
+
+test("Vite dev refreshes early virtual CSS, invalidates remote token owners, and removes stale rules", async (t) => {
+  const config = await fixture(t, { "Lazy.ts": LAZY, "ServerOnly.ts": SERVER_ONLY });
+  const server = await createServer({
+    ...config,
+    plugins: [lusx()],
+    server: { middlewareMode: true, ws: false, watch: null, preTransformRequests: false },
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  try {
+    const client = server.environments.client;
+    const messages = new EventEmitter();
+    const { send } = client.hot;
+    t.mock.method(client.hot, "send", (payload) => {
+      send.call(client.hot, payload);
+      if (payload.type === "update") messages.emit("updates", payload.updates);
+    });
+    async function change(event, file, expectedPaths) {
+      // Inject one event at Vite's watcher boundary, then wait for Vite's real HMR pipeline.
+      const updates = on(messages, "updates", { signal: AbortSignal.timeout(4000) });
+      server.watcher.emit(event, join(config.root, file));
+      for await (const [batch] of updates) {
+        if (expectedPaths.every((path) => batch.some((update) => update.acceptedPath === path))) return;
+      }
+    }
+    async function transformed(url, environment = client) {
+      const result = await environment.transformRequest(url);
+      assert.ok(result, `no transformed response for ${url}`);
+      return result.code;
+    }
+
+    const empty = await transformed(CSS_ID);
+    assert.doesNotMatch(empty, /\.x[a-z0-9]+\{/);
+    const app = await transformed("/App.ts");
+    assert.doesNotMatch(app, /["']lusx\/s["']|\/dist\/s\.js\b/);
+    const appCss = await transformed(CSS_ID);
+    const oldClass = ruleClass(appCss, `background-color:${BLUE}`);
+    assert.ok(app.includes(oldClass));
+    assert.doesNotMatch(appCss, /--lazy-accent:/);
+    await transformed("/Lazy.ts");
+    const both = await transformed(CSS_ID);
+    assert.match(both, /--lazy-accent:oklch\(62\.3% 0\.214 259\.815\)/);
+    assert.match(both, /display:grid/);
+    assert.ok(both.includes(oldClass));
+
+    // Walk the full transitive Vite dev ESM module graph and verify ZERO fallback/declaration/Gleam chunks are loaded.
+    const visited = new Set();
+    const queue = ["/App.ts", "/Lazy.ts", "/tokens.ts"];
+    const graphIds = new Set();
+    while (queue.length > 0) {
+      const url = queue.shift();
+      if (!url || visited.has(url)) continue;
+      visited.add(url);
+      await transformed(url);
+      const mod = (await client.moduleGraph.getModuleByUrl(url)) ?? client.moduleGraph.getModuleById(url);
+      if (!mod) continue;
+      if (mod.id) graphIds.add(mod.id.replaceAll("\\", "/"));
+      for (const dep of mod.importedModules) {
+        if (dep.id) graphIds.add(dep.id.replaceAll("\\", "/"));
+        if (dep.url && !visited.has(dep.url) && !dep.url.startsWith("/@vite/")) queue.push(dep.url);
+      }
+    }
+    const allIds = [...graphIds];
+    assert.ok(allIds.some((id) => id.endsWith("/dist/runtime.js")), `Expected dist/runtime.js in dev graph:\n${allIds.join("\n")}`);
+    assert.ok(allIds.some((id) => id.endsWith("/dist/var.js")), `Expected dist/var.js in dev graph:\n${allIds.join("\n")}`);
+    for (const forbidden of [/\/dist\/index\.js\b/, /\/dist\/_uncompiled\.js\b/, /\/dist\/s\.js\b/, /\/dist\/chunks\/s-/, /\/dist\/_compiler\.js\b/, /gleam/i]) {
+      assert.equal(allIds.some((id) => forbidden.test(id)), false, `Transitive Vite dev graph leaked ${forbidden}:\n${allIds.join("\n")}`);
+    }
+
+    const serverOnly = await transformed("/ServerOnly.ts", server.environments.ssr);
+    assert.match(serverOnly, /className: ["']x[a-z0-9]+["']/);
+
+    await writeFile(join(config.root, "tokens.ts"), tokens("red500"));
+    await change("change", "tokens.ts", ["/App.ts", CSS_ID]);
+    const updatedApp = await transformed("/App.ts");
+    const updatedCss = await transformed(CSS_ID);
+    const newClass = ruleClass(updatedCss, `background-color:${RED}`);
+    assert.notEqual(newClass, oldClass);
+    assert.ok(updatedApp.includes(newClass));
+    assert.ok(!updatedApp.includes(oldClass));
+    assert.ok(!updatedCss.includes(oldClass));
+    assert.doesNotMatch(updatedCss, /z-index:92/);
+
+    await writeFile(join(config.root, "Lazy.ts"), `export const lazyProps = {};\nif (import.meta.hot) import.meta.hot.accept();`);
+    await change("change", "Lazy.ts", ["/Lazy.ts"]);
+    await transformed("/Lazy.ts");
+    const withoutLazy = await transformed(CSS_ID);
+    assert.doesNotMatch(withoutLazy, /--lazy-accent:|display:grid/);
+    assert.ok(withoutLazy.includes(newClass));
+
+    await unlink(join(config.root, "App.ts"));
+    await change("unlink", "App.ts", [CSS_ID]);
+    assert.equal(await transformed(CSS_ID), empty);
+  } finally {
+    await server.close();
+  }
+});

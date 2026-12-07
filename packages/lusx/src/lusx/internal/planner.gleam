@@ -15,6 +15,18 @@ pub type CallKind {
   StyleCall
   InlineCall
   PartInlineCall
+  InlinePropsCall
+  InlineAttrsCall
+}
+
+pub fn call_kind_label(kind: CallKind) -> String {
+  case kind {
+    StyleCall -> "style"
+    InlineCall -> "inline"
+    PartInlineCall -> "part_inline"
+    InlinePropsCall -> "inlineProps"
+    InlineAttrsCall -> "inlineAttrs"
+  }
 }
 
 pub type ExprNode {
@@ -74,6 +86,7 @@ pub type SitePlan {
     needs_iife: Bool,
     all_eval_expr_ids: List(Int),
     inline_classes: List(String),
+    slot_order: List(String),
   )
 }
 
@@ -110,11 +123,7 @@ pub fn plan_module(
           #([plan, ..plans], rules, diags)
         }
         prelude.Error(diag) -> {
-          let kind = case site.kind {
-            StyleCall -> "style"
-            InlineCall -> "inline"
-            PartInlineCall -> "part_inline"
-          }
+          let kind = call_kind_label(site.kind)
           let message =
             "[lusx] Unable to statically extract "
             <> kind
@@ -586,9 +595,8 @@ fn walk_list(
 type SlotOutput {
   SlotOutput(
     static_slots_rev: List(#(String, Option(String))),
-    static_classes_rev: List(String),
+    inline_classes_rev: List(String),
     targets_rev: Dict(Int, List(DynTarget)),
-    step_order_rev: List(Int),
     next_step: Int,
     reordered: Bool,
     rules: List(ir.RuleMeta),
@@ -609,7 +617,7 @@ fn resolve_slot(
       SlotOutput(
         ..out,
         static_slots_rev: [#(key, Some(rule.cls)), ..out.static_slots_rev],
-        static_classes_rev: [rule.cls, ..out.static_classes_rev],
+        inline_classes_rev: [rule.cls, ..out.inline_classes_rev],
         rules: [rule, ..out.rules],
       )
     }
@@ -625,19 +633,24 @@ fn resolve_slot(
           mode,
         )
       let target = DynTarget(key, rule.cls, var_name, False)
+      let inline_classes_rev = case rule.cls {
+        "" -> out.inline_classes_rev
+        cls -> [cls, ..out.inline_classes_rev]
+      }
       let rules = [rule, ..out.rules]
       case dict.get(out.targets_rev, step) {
         Ok(targets) ->
           SlotOutput(
             ..out,
+            inline_classes_rev: inline_classes_rev,
             targets_rev: dict.insert(out.targets_rev, step, [target, ..targets]),
             rules: rules,
           )
         prelude.Error(_) ->
           SlotOutput(
             ..out,
+            inline_classes_rev: inline_classes_rev,
             targets_rev: dict.insert(out.targets_rev, step, [target]),
-            step_order_rev: [step, ..out.step_order_rev],
             next_step: out.next_step + 1,
             reordered: out.reordered || step != out.next_step,
             rules: rules,
@@ -663,10 +676,11 @@ fn plan_site(
   })
 
   // A slot keeps its first insertion position but only its last writer emits CSS.
+  let slot_order = list.reverse(stage.slot_keys_rev)
   let out =
     list.fold(
-      list.reverse(stage.slot_keys_rev),
-      SlotOutput([], [], dict.new(), [], 0, False, []),
+      slot_order,
+      SlotOutput([], [], dict.new(), 0, False, []),
       fn(out, key) {
         let assert Ok(slot) = dict.get(stage.slots, key)
         resolve_slot(out, key, slot, mode)
@@ -694,20 +708,6 @@ fn plan_site(
             surviving_targets: result.unwrap(dict.get(targets, index), []),
           )
         })
-      let inline_classes =
-        list.fold(
-          list.reverse(out.step_order_rev),
-          out.static_classes_rev,
-          fn(classes, index) {
-            let assert Ok(targets) = dict.get(targets, index)
-            list.fold(targets, classes, fn(classes, target) {
-              case target.cls {
-                "" -> classes
-                cls -> [cls, ..classes]
-              }
-            })
-          },
-        )
       let plan =
         SitePlan(
           site.site_id,
@@ -716,7 +716,8 @@ fn plan_site(
           steps,
           needs_iife,
           list.flat_map(steps, fn(step) { step.eval_expr_ids }),
-          list.reverse(inline_classes),
+          list.reverse(out.inline_classes_rev),
+          slot_order,
         )
       Ok(#(plan, out.rules))
     }

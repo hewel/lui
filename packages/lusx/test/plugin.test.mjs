@@ -855,10 +855,10 @@ test("maintains canonical float parity between uncompiled Gleam, static compile,
 
     export function dyn(n, d) {
       return {
-        pct: style(toList([w_pct(n())])),
-        rem: style(toList([w_rem(n())])),
-        frac: style(toList([w_frac(n(), d())])),
-        setLen: style(toList([set_len_rem(lv, n())])),
+        get pct() { return style(toList([w_pct(n())])); },
+        get rem() { return style(toList([w_rem(n())])); },
+        get frac() { return style(toList([w_frac(n(), d())])); },
+        get setLen() { return style(toList([set_len_rem(lv, n())])); },
       };
     }
   `;

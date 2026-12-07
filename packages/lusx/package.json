@@ -4,21 +4,79 @@
   "private": true,
   "type": "module",
   "sideEffects": false,
+  "files": [
+    "dist",
+    "plugin",
+    "README.md"
+  ],
   "exports": {
-    "./rolldown": "./plugin/rolldown.mjs"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./s": {
+      "types": "./dist/s.d.ts",
+      "import": "./dist/s.js"
+    },
+    "./c": {
+      "types": "./dist/c.d.ts",
+      "import": "./dist/c.js"
+    },
+    "./var": {
+      "types": "./dist/var.d.ts",
+      "import": "./dist/var.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime.d.ts",
+      "import": "./dist/runtime.js"
+    },
+    "./rolldown": {
+      "types": "./dist/rolldown.d.ts",
+      "import": "./dist/rolldown.js"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "import": "./dist/vite.js"
+    }
   },
   "scripts": {
-    "build": "gleam build",
+    "build:gleam": "gleam build --warnings-as-errors",
+    "build:dist": "rolldown -c rolldown.config.mjs",
+    "verify:dist": "node scripts/verify_dist.mjs",
+    "build": "pnpm run build:gleam && pnpm run build:dist && pnpm run verify:dist",
     "gen:catalog": "gleam run -m lusx_gen",
     "check:catalog": "gleam run -m lusx_gen -- --check && gleam format --check src dev test",
     "sync:tw4": "gleam run -m lusx_sync_tw4",
     "check:tw4": "gleam run -m lusx_sync_tw4 -- --check",
     "test:gleam": "gleam test",
     "test:plugin": "node --test test/plugin.test.mjs",
-    "test": "pnpm run test:gleam && pnpm run test:plugin",
+    "test:js-runtime": "node --test test/js-runtime.test.mjs",
+    "test:js-rolldown": "node --test test/js-rolldown.test.mjs",
+    "test:vite": "node --test test/vite.test.mjs",
+    "test:types": "tsc -p test/types/tsconfig.exact.json && tsc -p test/types/tsconfig.loose.json",
+    "test:tarball": "node --test test/tarball.test.mjs",
+    "test": "pnpm run test:gleam && pnpm run test:plugin && pnpm run test:js-runtime && pnpm run test:js-rolldown && pnpm run test:vite && pnpm run test:types && pnpm run test:tarball",
     "format:check": "gleam format --check src test"
   },
+  "dependencies": {
+    "magic-string": "^1.4.5"
+  },
   "peerDependencies": {
-    "rolldown": "^1.4.0"
+    "rolldown": "^1.4.0",
+    "vite": "^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "rolldown": {
+      "optional": true
+    },
+    "vite": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "preact": "^10.26.0",
+    "typescript": "^5.9.0",
+    "vite": "^8.4.1"
   }
 }

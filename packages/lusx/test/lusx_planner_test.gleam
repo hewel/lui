@@ -5,10 +5,11 @@ import gleeunit/should
 import lusx/internal/catalog
 import lusx/internal/planner.{
   type CallKind, type CallSiteInput, type ExprNode, type ModulePlan,
-  CallSiteInput, Diagnostic, DynTarget, EvalStep, InlineCall, LitFloat, LitInt,
-  LitList, LitString, LusxCCall, LusxCConst, LusxColorVar, LusxLenVar, LusxSCall,
-  LusxSConst, OpColorAlpha, OpColorOklch, OpExpr, OpFloat, OpInt, OpString,
-  PartInlineCall, RuntimeExpr, StyleCall, UnsupportedExpr, Warn,
+  CallSiteInput, Diagnostic, DynTarget, EvalStep, InlineAttrsCall, InlineCall,
+  InlinePropsCall, LitFloat, LitInt, LitList, LitString, LusxCCall, LusxCConst,
+  LusxColorVar, LusxLenVar, LusxSCall, LusxSConst, OpColorAlpha, OpColorOklch,
+  OpExpr, OpFloat, OpInt, OpString, PartInlineCall, RuntimeExpr, StyleCall,
+  UnsupportedExpr, Warn,
 }
 
 fn site(id: Int, kind: CallKind, decls: List(ExprNode)) -> CallSiteInput {
@@ -340,8 +341,12 @@ pub fn var_setters_emit_direct_base_bindings_and_conditional_classes_test() {
     conditional
   let assert [#("w", Some(width)), #("var:--other", Some(other))] =
     site.static_slots
+  site.slot_order
+  |> should.equal([
+    "var:--surface", "var:--size", "hover|var:--size", "w", "var:--other",
+  ])
   site.inline_classes
-  |> should.equal([width, other, base_surface_cls, base_size_cls, cls])
+  |> should.equal([base_surface_cls, base_size_cls, cls, width, other])
   site.needs_iife |> should.be_false
   module
   |> rule_keys
@@ -584,4 +589,71 @@ pub fn dynamic_hex_and_oklch_lower_without_rejecting_site_test() {
     "|border-color|var(" <> border_target.var_name <> ")",
     "|color|var(" <> color_target.var_name <> ")",
   ])
+}
+
+pub fn reordered_dynamic_slot_order_matches_inline_classes_across_call_kinds_test() {
+  let decls = [
+    LusxSCall("w_px", [RuntimeExpr(1, False)]),
+    LusxSCall("h_px", [RuntimeExpr(2, False)]),
+    LusxSCall("w_px", [RuntimeExpr(3, False)]),
+  ]
+  let module =
+    planner.plan_module(
+      [
+        site(1, StyleCall, decls),
+        site(2, InlinePropsCall, decls),
+        site(3, InlineAttrsCall, decls),
+      ],
+      planner.dark_media(),
+    )
+  module.diagnostics |> should.equal([])
+  let assert [style_plan, props_plan, attrs_plan] = module.sites
+  [style_plan.kind, props_plan.kind, attrs_plan.kind]
+  |> should.equal([StyleCall, InlinePropsCall, InlineAttrsCall])
+  let assert [
+    EvalStep([1], catalog.FmtPx, [OpExpr(1)], []),
+    EvalStep([2], catalog.FmtPx, [OpExpr(2)], [h_target]),
+    EvalStep([3], catalog.FmtPx, [OpExpr(3)], [w_target]),
+  ] = style_plan.eval_steps
+  list.each(module.sites, fn(p) {
+    p.static_slots |> should.equal([])
+    p.slot_order |> should.equal(["w", "h"])
+    p.inline_classes |> should.equal([w_target.cls, h_target.cls])
+    p.all_eval_expr_ids |> should.equal([1, 2, 3])
+    p.needs_iife |> should.be_true
+    p.eval_steps |> should.equal(style_plan.eval_steps)
+  })
+
+  // Dynamic slot before tombstone and static slot preserves first-insertion order
+  let mixed =
+    plan([
+      LusxSCall("w_px", [RuntimeExpr(10, False)]),
+      LusxSConst("unset_h"),
+      LusxSConst("flex"),
+    ])
+  let assert [mixed_site] = mixed.sites
+  let assert [EvalStep([10], catalog.FmtPx, [OpExpr(10)], [mixed_w])] =
+    mixed_site.eval_steps
+  mixed_site.slot_order |> should.equal(["w", "h", "display"])
+  mixed_site.static_slots
+  |> should.equal([#("h", None), #("display", Some("xyqma3hy"))])
+  mixed_site.inline_classes |> should.equal([mixed_w.cls, "xyqma3hy"])
+  mixed_site.needs_iife |> should.be_false
+}
+
+pub fn inline_props_and_attrs_diagnostics_use_camel_case_labels_test() {
+  planner.call_kind_label(InlinePropsCall) |> should.equal("inlineProps")
+  planner.call_kind_label(InlineAttrsCall) |> should.equal("inlineAttrs")
+  let module =
+    planner.plan_module(
+      [
+        site(1, InlinePropsCall, [UnsupportedExpr(11, "spread decls")]),
+        site(2, InlineAttrsCall, [UnsupportedExpr(22, "mutable array")]),
+      ],
+      planner.dark_media(),
+    )
+  module.sites |> should.equal([])
+  let assert [d1, d2] = module.diagnostics
+  d1.message |> string.contains("inlineProps") |> should.be_true
+  d2.message |> string.contains("inlineAttrs") |> should.be_true
 }
