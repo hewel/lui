@@ -1,0 +1,2189 @@
+{
+  "benchmark": "lusx-vs-tailwind",
+  "meta": {
+    "timestamp": "2026-12-08T10:41:23.669Z",
+    "gitCommit": "7db6bd4",
+    "node": "v26.13.0",
+    "gleam": "1.19.2",
+    "platform": "linux",
+    "arch": "x64",
+    "cpu": "AMD Ryzen 9 7950X 16-Core Processor",
+    "cpuCores": 32,
+    "versions": {
+      "tailwindcss": "4.3.5",
+      "tailwindVite": "4.3.5",
+      "tailwindMerge": "3.7.3",
+      "clsx": "2.1.1",
+      "vite": "8.4.1",
+      "rolldown": "1.4.0",
+      "lightningcss": "1.33.0"
+    }
+  },
+  "buildAndSize": {
+    "scales": [
+      10,
+      100,
+      500
+    ],
+    "rounds": 5,
+    "coldBuilds": {
+      "10": {
+        "static": {
+          "tailwind-v4 (no preflight)": {
+            "buildMs": {
+              "median": 21.49,
+              "mean": 21.46,
+              "min": 17.65,
+              "max": 25.65,
+              "samples": [
+                25.65,
+                20.98,
+                21.55,
+                21.49,
+                17.65
+              ]
+            },
+            "css": {
+              "raw": 10897,
+              "gzip": 2530,
+              "brotli": 2140
+            },
+            "js": {
+              "raw": 5997,
+              "gzip": 1234,
+              "brotli": 1018
+            },
+            "total": {
+              "raw": 16894,
+              "gzip": 3764,
+              "brotli": 3158,
+              "combinedGzip": 3585
+            }
+          },
+          "tailwind-v4 (+ preflight)": {
+            "buildMs": {
+              "median": 17.27,
+              "mean": 17.39,
+              "min": 13.66,
+              "max": 19.96,
+              "samples": [
+                19.96,
+                16.14,
+                17.27,
+                13.66,
+                19.91
+              ]
+            },
+            "css": {
+              "raw": 14969,
+              "gzip": 3742,
+              "brotli": 3176
+            },
+            "js": {
+              "raw": 5997,
+              "gzip": 1234,
+              "brotli": 1018
+            },
+            "total": {
+              "raw": 20966,
+              "gzip": 4976,
+              "brotli": 4194,
+              "combinedGzip": 4790
+            }
+          },
+          "lusx-ts (vite)": {
+            "buildMs": {
+              "median": 16.08,
+              "mean": 16.14,
+              "min": 14.58,
+              "max": 17.67,
+              "samples": [
+                17.67,
+                15.08,
+                17.29,
+                16.08,
+                14.58
+              ]
+            },
+            "css": {
+              "raw": 6936,
+              "gzip": 2378,
+              "brotli": 2071
+            },
+            "js": {
+              "raw": 6748,
+              "gzip": 1820,
+              "brotli": 1518
+            },
+            "total": {
+              "raw": 13684,
+              "gzip": 4198,
+              "brotli": 3589,
+              "combinedGzip": 3691
+            }
+          },
+          "lusx-ts (rolldown)": {
+            "buildMs": {
+              "median": 8.77,
+              "mean": 9.32,
+              "min": 7.84,
+              "max": 11.81,
+              "samples": [
+                11.81,
+                8.77,
+                8.02,
+                7.84,
+                10.17
+              ]
+            },
+            "css": {
+              "raw": 6936,
+              "gzip": 2378,
+              "brotli": 2071
+            },
+            "js": {
+              "raw": 6520,
+              "gzip": 1470,
+              "brotli": 1234
+            },
+            "total": {
+              "raw": 13456,
+              "gzip": 3848,
+              "brotli": 3305,
+              "combinedGzip": 3342
+            }
+          },
+          "lusx-gleam (rolldown)": {
+            "gleamBuildMs": {
+              "median": 36.16,
+              "mean": 36.68,
+              "min": 33.95,
+              "max": 39.91,
+              "samples": [
+                37.91,
+                35.48,
+                36.16,
+                33.95,
+                39.91
+              ]
+            },
+            "rolldownMs": {
+              "median": 90.13,
+              "mean": 92.86,
+              "min": 85.41,
+              "max": 104.73,
+              "samples": [
+                104.73,
+                95.06,
+                90.13,
+                85.41,
+                88.95
+              ]
+            },
+            "totalBuildMs": {
+              "median": 128.86,
+              "mean": 129.54,
+              "min": 119.36,
+              "max": 142.64,
+              "samples": [
+                142.64,
+                130.54,
+                126.29,
+                119.36,
+                128.86
+              ]
+            },
+            "css": {
+              "raw": 6936,
+              "gzip": 2378,
+              "brotli": 2071
+            },
+            "js": {
+              "raw": 8708,
+              "gzip": 2331,
+              "brotli": 2010
+            },
+            "total": {
+              "raw": 15644,
+              "gzip": 4709,
+              "brotli": 4081,
+              "combinedGzip": 4200
+            }
+          }
+        },
+        "overridable": {
+          "tailwind-v4 (no preflight)": {
+            "buildMs": {
+              "median": 16.71,
+              "mean": 17.2,
+              "min": 14.84,
+              "max": 20.51,
+              "samples": [
+                17.56,
+                16.71,
+                14.84,
+                20.51,
+                16.4
+              ]
+            },
+            "css": {
+              "raw": 10963,
+              "gzip": 2546,
+              "brotli": 2158
+            },
+            "js": {
+              "raw": 36089,
+              "gzip": 10406,
+              "brotli": 9058
+            },
+            "total": {
+              "raw": 47052,
+              "gzip": 12952,
+              "brotli": 11216,
+              "combinedGzip": 12931
+            }
+          },
+          "tailwind-v4 (+ preflight)": {
+            "buildMs": {
+              "median": 16.96,
+              "mean": 18.13,
+              "min": 16.09,
+              "max": 20.96,
+              "samples": [
+                20.96,
+                16.09,
+                16.16,
+                16.96,
+                20.46
+              ]
+            },
+            "css": {
+              "raw": 15035,
+              "gzip": 3759,
+              "brotli": 3191
+            },
+            "js": {
+              "raw": 36089,
+              "gzip": 10406,
+              "brotli": 9058
+            },
+            "total": {
+              "raw": 51124,
+              "gzip": 14165,
+              "brotli": 12249,
+              "combinedGzip": 14101
+            }
+          },
+          "lusx-ts (vite)": {
+            "buildMs": {
+              "median": 17.3,
+              "mean": 17.34,
+              "min": 15.23,
+              "max": 19.74,
+              "samples": [
+                18.56,
+                19.74,
+                15.88,
+                15.23,
+                17.3
+              ]
+            },
+            "css": {
+              "raw": 6992,
+              "gzip": 2409,
+              "brotli": 2102
+            },
+            "js": {
+              "raw": 13792,
+              "gzip": 3199,
+              "brotli": 2642
+            },
+            "total": {
+              "raw": 20784,
+              "gzip": 5608,
+              "brotli": 4744,
+              "combinedGzip": 5145
+            }
+          },
+          "lusx-ts (rolldown)": {
+            "buildMs": {
+              "median": 9.5,
+              "mean": 9.91,
+              "min": 8.9,
+              "max": 11.41,
+              "samples": [
+                10.53,
+                11.41,
+                9.5,
+                9.21,
+                8.9
+              ]
+            },
+            "css": {
+              "raw": 6992,
+              "gzip": 2409,
+              "brotli": 2102
+            },
+            "js": {
+              "raw": 13794,
+              "gzip": 2940,
+              "brotli": 2405
+            },
+            "total": {
+              "raw": 20786,
+              "gzip": 5349,
+              "brotli": 4507,
+              "combinedGzip": 4878
+            }
+          },
+          "lusx-gleam (rolldown)": {
+            "gleamBuildMs": {
+              "median": 38.25,
+              "mean": 38.34,
+              "min": 35.93,
+              "max": 40.16,
+              "samples": [
+                35.93,
+                40.16,
+                37.85,
+                39.49,
+                38.25
+              ]
+            },
+            "rolldownMs": {
+              "median": 92.17,
+              "mean": 92.73,
+              "min": 87.99,
+              "max": 98.86,
+              "samples": [
+                98.86,
+                87.99,
+                92.76,
+                92.17,
+                91.88
+              ]
+            },
+            "totalBuildMs": {
+              "median": 130.61,
+              "mean": 131.07,
+              "min": 128.15,
+              "max": 134.79,
+              "samples": [
+                134.79,
+                128.15,
+                130.61,
+                131.66,
+                130.13
+              ]
+            },
+            "css": {
+              "raw": 6992,
+              "gzip": 2409,
+              "brotli": 2102
+            },
+            "js": {
+              "raw": 16839,
+              "gzip": 3781,
+              "brotli": 3187
+            },
+            "total": {
+              "raw": 23831,
+              "gzip": 6190,
+              "brotli": 5289,
+              "combinedGzip": 5737
+            }
+          }
+        }
+      },
+      "100": {
+        "static": {
+          "tailwind-v4 (no preflight)": {
+            "buildMs": {
+              "median": 18.46,
+              "mean": 18.96,
+              "min": 17.35,
+              "max": 22.33,
+              "samples": [
+                18.47,
+                17.35,
+                18.18,
+                22.33,
+                18.46
+              ]
+            },
+            "css": {
+              "raw": 12710,
+              "gzip": 2771,
+              "brotli": 2326
+            },
+            "js": {
+              "raw": 52642,
+              "gzip": 3313,
+              "brotli": 2538
+            },
+            "total": {
+              "raw": 65352,
+              "gzip": 6084,
+              "brotli": 4864,
+              "combinedGzip": 6006
+            }
+          },
+          "tailwind-v4 (+ preflight)": {
+            "buildMs": {
+              "median": 19.21,
+              "mean": 20.91,
+              "min": 18,
+              "max": 26.04,
+              "samples": [
+                26.04,
+                19.21,
+                18.62,
+                18,
+                22.67
+              ]
+            },
+            "css": {
+              "raw": 16782,
+              "gzip": 3992,
+              "brotli": 3391
+            },
+            "js": {
+              "raw": 52642,
+              "gzip": 3313,
+              "brotli": 2538
+            },
+            "total": {
+              "raw": 69424,
+              "gzip": 7305,
+              "brotli": 5929,
+              "combinedGzip": 7237
+            }
+          },
+          "lusx-ts (vite)": {
+            "buildMs": {
+              "median": 58.73,
+              "mean": 59.01,
+              "min": 57.75,
+              "max": 60.49,
+              "samples": [
+                58.73,
+                57.95,
+                60.12,
+                57.75,
+                60.49
+              ]
+            },
+            "css": {
+              "raw": 8257,
+              "gzip": 2685,
+              "brotli": 2330
+            },
+            "js": {
+              "raw": 60610,
+              "gzip": 4372,
+              "brotli": 2817
+            },
+            "total": {
+              "raw": 68867,
+              "gzip": 7057,
+              "brotli": 5147,
+              "combinedGzip": 6601
+            }
+          },
+          "lusx-ts (rolldown)": {
+            "buildMs": {
+              "median": 51.82,
+              "mean": 55.24,
+              "min": 48.78,
+              "max": 69.62,
+              "samples": [
+                48.78,
+                51.82,
+                69.62,
+                54.17,
+                51.8
+              ]
+            },
+            "css": {
+              "raw": 8257,
+              "gzip": 2685,
+              "brotli": 2330
+            },
+            "js": {
+              "raw": 64163,
+              "gzip": 3999,
+              "brotli": 2631
+            },
+            "total": {
+              "raw": 72420,
+              "gzip": 6684,
+              "brotli": 4961,
+              "combinedGzip": 6256
+            }
+          },
+          "lusx-gleam (rolldown)": {
+            "gleamBuildMs": {
+              "median": 76.16,
+              "mean": 76.4,
+              "min": 75.03,
+              "max": 78.99,
+              "samples": [
+                78.99,
+                76.16,
+                75.43,
+                76.37,
+                75.03
+              ]
+            },
+            "rolldownMs": {
+              "median": 144.07,
+              "mean": 146.11,
+              "min": 133.61,
+              "max": 165.84,
+              "samples": [
+                165.84,
+                152.28,
+                144.07,
+                133.61,
+                134.76
+              ]
+            },
+            "totalBuildMs": {
+              "median": 219.5,
+              "mean": 222.51,
+              "min": 209.79,
+              "max": 244.83,
+              "samples": [
+                244.83,
+                228.44,
+                219.5,
+                209.98,
+                209.79
+              ]
+            },
+            "css": {
+              "raw": 8257,
+              "gzip": 2685,
+              "brotli": 2330
+            },
+            "js": {
+              "raw": 63213,
+              "gzip": 5068,
+              "brotli": 3395
+            },
+            "total": {
+              "raw": 71470,
+              "gzip": 7753,
+              "brotli": 5725,
+              "combinedGzip": 7260
+            }
+          }
+        },
+        "overridable": {
+          "tailwind-v4 (no preflight)": {
+            "buildMs": {
+              "median": 21.29,
+              "mean": 22.02,
+              "min": 20.33,
+              "max": 24.35,
+              "samples": [
+                21.29,
+                20.33,
+                23.49,
+                24.35,
+                20.66
+              ]
+            },
+            "css": {
+              "raw": 12776,
+              "gzip": 2789,
+              "brotli": 2342
+            },
+            "js": {
+              "raw": 90014,
+              "gzip": 14278,
+              "brotli": 11131
+            },
+            "total": {
+              "raw": 102790,
+              "gzip": 17067,
+              "brotli": 13473,
+              "combinedGzip": 17094
+            }
+          },
+          "tailwind-v4 (+ preflight)": {
+            "buildMs": {
+              "median": 21.76,
+              "mean": 22.76,
+              "min": 20.31,
+              "max": 25.94,
+              "samples": [
+                24.96,
+                20.31,
+                20.82,
+                25.94,
+                21.76
+              ]
+            },
+            "css": {
+              "raw": 16848,
+              "gzip": 4009,
+              "brotli": 3413
+            },
+            "js": {
+              "raw": 90014,
+              "gzip": 14278,
+              "brotli": 11131
+            },
+            "total": {
+              "raw": 106862,
+              "gzip": 18287,
+              "brotli": 14544,
+              "combinedGzip": 18271
+            }
+          },
+          "lusx-ts (vite)": {
+            "buildMs": {
+              "median": 72.69,
+              "mean": 71.67,
+              "min": 68.44,
+              "max": 75.29,
+              "samples": [
+                68.44,
+                72.86,
+                72.69,
+                75.29,
+                69.06
+              ]
+            },
+            "css": {
+              "raw": 8313,
+              "gzip": 2716,
+              "brotli": 2362
+            },
+            "js": {
+              "raw": 117410,
+              "gzip": 8057,
+              "brotli": 5202
+            },
+            "total": {
+              "raw": 125723,
+              "gzip": 10773,
+              "brotli": 7564,
+              "combinedGzip": 10403
+            }
+          },
+          "lusx-ts (rolldown)": {
+            "buildMs": {
+              "median": 59.94,
+              "mean": 64.47,
+              "min": 59.41,
+              "max": 82.15,
+              "samples": [
+                82.15,
+                59.69,
+                59.94,
+                59.41,
+                61.15
+              ]
+            },
+            "css": {
+              "raw": 8313,
+              "gzip": 2716,
+              "brotli": 2362
+            },
+            "js": {
+              "raw": 122812,
+              "gzip": 7885,
+              "brotli": 4983
+            },
+            "total": {
+              "raw": 131125,
+              "gzip": 10601,
+              "brotli": 7345,
+              "combinedGzip": 10222
+            }
+          },
+          "lusx-gleam (rolldown)": {
+            "gleamBuildMs": {
+              "median": 85.75,
+              "mean": 85.25,
+              "min": 83.39,
+              "max": 86.26,
+              "samples": [
+                86.26,
+                85.84,
+                85.01,
+                83.39,
+                85.75
+              ]
+            },
+            "rolldownMs": {
+              "median": 154.51,
+              "mean": 154.11,
+              "min": 148.28,
+              "max": 160.61,
+              "samples": [
+                158.55,
+                160.61,
+                154.51,
+                148.28,
+                148.63
+              ]
+            },
+            "totalBuildMs": {
+              "median": 239.52,
+              "mean": 239.37,
+              "min": 231.67,
+              "max": 246.45,
+              "samples": [
+                244.81,
+                246.45,
+                239.52,
+                231.67,
+                234.38
+              ]
+            },
+            "css": {
+              "raw": 8313,
+              "gzip": 2716,
+              "brotli": 2362
+            },
+            "js": {
+              "raw": 127900,
+              "gzip": 8924,
+              "brotli": 5800
+            },
+            "total": {
+              "raw": 136213,
+              "gzip": 11640,
+              "brotli": 8162,
+              "combinedGzip": 11245
+            }
+          }
+        }
+      },
+      "500": {
+        "static": {
+          "tailwind-v4 (no preflight)": {
+            "buildMs": {
+              "median": 33.63,
+              "mean": 33.76,
+              "min": 31.75,
+              "max": 36.01,
+              "samples": [
+                36.01,
+                33.63,
+                31.75,
+                35.34,
+                32.08
+              ]
+            },
+            "css": {
+              "raw": 12710,
+              "gzip": 2771,
+              "brotli": 2326
+            },
+            "js": {
+              "raw": 260380,
+              "gzip": 9668,
+              "brotli": 6061
+            },
+            "total": {
+              "raw": 273090,
+              "gzip": 12439,
+              "brotli": 8387,
+              "combinedGzip": 12661
+            }
+          },
+          "tailwind-v4 (+ preflight)": {
+            "buildMs": {
+              "median": 33.54,
+              "mean": 36.36,
+              "min": 31.76,
+              "max": 47.62,
+              "samples": [
+                35.92,
+                31.76,
+                32.94,
+                47.62,
+                33.54
+              ]
+            },
+            "css": {
+              "raw": 16782,
+              "gzip": 3992,
+              "brotli": 3391
+            },
+            "js": {
+              "raw": 260380,
+              "gzip": 9668,
+              "brotli": 6061
+            },
+            "total": {
+              "raw": 277162,
+              "gzip": 13660,
+              "brotli": 9452,
+              "combinedGzip": 13954
+            }
+          },
+          "lusx-ts (vite)": {
+            "buildMs": {
+              "median": 258.56,
+              "mean": 259.57,
+              "min": 248.37,
+              "max": 271.2,
+              "samples": [
+                258.56,
+                266.73,
+                252.96,
+                271.2,
+                248.37
+              ]
+            },
+            "css": {
+              "raw": 8257,
+              "gzip": 2685,
+              "brotli": 2330
+            },
+            "js": {
+              "raw": 300410,
+              "gzip": 14110,
+              "brotli": 5378
+            },
+            "total": {
+              "raw": 308667,
+              "gzip": 16795,
+              "brotli": 7708,
+              "combinedGzip": 16541
+            }
+          },
+          "lusx-ts (rolldown)": {
+            "buildMs": {
+              "median": 241.34,
+              "mean": 244.35,
+              "min": 234.53,
+              "max": 262.04,
+              "samples": [
+                262.04,
+                242.56,
+                234.53,
+                241.34,
+                241.27
+              ]
+            },
+            "css": {
+              "raw": 8257,
+              "gzip": 2685,
+              "brotli": 2330
+            },
+            "js": {
+              "raw": 320763,
+              "gzip": 13717,
+              "brotli": 5262
+            },
+            "total": {
+              "raw": 329020,
+              "gzip": 16402,
+              "brotli": 7592,
+              "combinedGzip": 16227
+            }
+          },
+          "lusx-gleam (rolldown)": {
+            "gleamBuildMs": {
+              "median": 246.8,
+              "mean": 247.02,
+              "min": 244.2,
+              "max": 250.83,
+              "samples": [
+                244.2,
+                250.83,
+                248.14,
+                246.8,
+                245.13
+              ]
+            },
+            "rolldownMs": {
+              "median": 362.75,
+              "mean": 367.77,
+              "min": 354.43,
+              "max": 389.59,
+              "samples": [
+                374.17,
+                357.88,
+                354.43,
+                389.59,
+                362.75
+              ]
+            },
+            "totalBuildMs": {
+              "median": 608.71,
+              "mean": 614.78,
+              "min": 602.57,
+              "max": 636.39,
+              "samples": [
+                618.37,
+                608.71,
+                602.57,
+                636.39,
+                607.88
+              ]
+            },
+            "css": {
+              "raw": 8257,
+              "gzip": 2685,
+              "brotli": 2330
+            },
+            "js": {
+              "raw": 305813,
+              "gzip": 14714,
+              "brotli": 6569
+            },
+            "total": {
+              "raw": 314070,
+              "gzip": 17399,
+              "brotli": 8899,
+              "combinedGzip": 17081
+            }
+          }
+        },
+        "overridable": {
+          "tailwind-v4 (no preflight)": {
+            "buildMs": {
+              "median": 43.15,
+              "mean": 42.39,
+              "min": 37.48,
+              "max": 46.29,
+              "samples": [
+                39.56,
+                43.15,
+                37.48,
+                45.49,
+                46.29
+              ]
+            },
+            "css": {
+              "raw": 12776,
+              "gzip": 2789,
+              "brotli": 2342
+            },
+            "js": {
+              "raw": 329752,
+              "gzip": 29752,
+              "brotli": 16800
+            },
+            "total": {
+              "raw": 342528,
+              "gzip": 32541,
+              "brotli": 19142,
+              "combinedGzip": 32599
+            }
+          },
+          "tailwind-v4 (+ preflight)": {
+            "buildMs": {
+              "median": 39.14,
+              "mean": 39.57,
+              "min": 36.84,
+              "max": 42.44,
+              "samples": [
+                40.81,
+                39.14,
+                38.61,
+                42.44,
+                36.84
+              ]
+            },
+            "css": {
+              "raw": 16848,
+              "gzip": 4009,
+              "brotli": 3413
+            },
+            "js": {
+              "raw": 329752,
+              "gzip": 29752,
+              "brotli": 16800
+            },
+            "total": {
+              "raw": 346600,
+              "gzip": 33761,
+              "brotli": 20213,
+              "combinedGzip": 33737
+            }
+          },
+          "lusx-ts (vite)": {
+            "buildMs": {
+              "median": 316.08,
+              "mean": 331.1,
+              "min": 314.66,
+              "max": 356.66,
+              "samples": [
+                352.69,
+                315.43,
+                316.08,
+                314.66,
+                356.66
+              ]
+            },
+            "css": {
+              "raw": 8313,
+              "gzip": 2716,
+              "brotli": 2362
+            },
+            "js": {
+              "raw": 578010,
+              "gzip": 28139,
+              "brotli": 11928
+            },
+            "total": {
+              "raw": 586323,
+              "gzip": 30855,
+              "brotli": 14290,
+              "combinedGzip": 30726
+            }
+          },
+          "lusx-ts (rolldown)": {
+            "buildMs": {
+              "median": 287.62,
+              "mean": 293.2,
+              "min": 283.97,
+              "max": 318.08,
+              "samples": [
+                283.97,
+                287.62,
+                285.34,
+                290.98,
+                318.08
+              ]
+            },
+            "css": {
+              "raw": 8313,
+              "gzip": 2716,
+              "brotli": 2362
+            },
+            "js": {
+              "raw": 607412,
+              "gzip": 28385,
+              "brotli": 11735
+            },
+            "total": {
+              "raw": 615725,
+              "gzip": 31101,
+              "brotli": 14097,
+              "combinedGzip": 30982
+            }
+          },
+          "lusx-gleam (rolldown)": {
+            "gleamBuildMs": {
+              "median": 298.55,
+              "mean": 296.19,
+              "min": 287.13,
+              "max": 301.05,
+              "samples": [
+                300.58,
+                293.65,
+                287.13,
+                298.55,
+                301.05
+              ]
+            },
+            "rolldownMs": {
+              "median": 405.09,
+              "mean": 411.49,
+              "min": 395.21,
+              "max": 442.16,
+              "samples": [
+                401.68,
+                395.21,
+                413.32,
+                405.09,
+                442.16
+              ]
+            },
+            "totalBuildMs": {
+              "median": 702.26,
+              "mean": 707.69,
+              "min": 688.86,
+              "max": 743.21,
+              "samples": [
+                702.26,
+                688.86,
+                700.45,
+                703.64,
+                743.21
+              ]
+            },
+            "css": {
+              "raw": 8313,
+              "gzip": 2716,
+              "brotli": 2362
+            },
+            "js": {
+              "raw": 621700,
+              "gzip": 29647,
+              "brotli": 13339
+            },
+            "total": {
+              "raw": 630013,
+              "gzip": 32363,
+              "brotli": 15701,
+              "combinedGzip": 32300
+            }
+          }
+        }
+      }
+    },
+    "hmr": {
+      "10": {
+        "tailwind-v4 (vite)": {
+          "componentEdit": {
+            "notifyMs": {
+              "median": 0.17,
+              "mean": 0.18,
+              "min": 0.15,
+              "max": 0.22,
+              "samples": [
+                0.22,
+                0.2,
+                0.16,
+                0.15,
+                0.17
+              ]
+            },
+            "totalMs": {
+              "median": 4.15,
+              "mean": 4.36,
+              "min": 3.75,
+              "max": 5.19,
+              "samples": [
+                5.19,
+                4.15,
+                3.75,
+                4.75,
+                3.95
+              ]
+            }
+          },
+          "sharedTokenEdit": {
+            "notifyMs": {
+              "median": 0.15,
+              "mean": 0.16,
+              "min": 0.13,
+              "max": 0.19,
+              "samples": [
+                0.14,
+                0.19,
+                0.15,
+                0.18,
+                0.13
+              ]
+            },
+            "totalMs": {
+              "median": 3.46,
+              "mean": 3.15,
+              "min": 2.58,
+              "max": 3.5,
+              "samples": [
+                2.58,
+                3.48,
+                3.46,
+                2.75,
+                3.5
+              ]
+            }
+          }
+        },
+        "lusx-ts (vite)": {
+          "componentEdit": {
+            "notifyMs": {
+              "median": 0.11,
+              "mean": 0.12,
+              "min": 0.11,
+              "max": 0.13,
+              "samples": [
+                0.13,
+                0.11,
+                0.11,
+                0.11,
+                0.12
+              ]
+            },
+            "totalMs": {
+              "median": 2.51,
+              "mean": 2.53,
+              "min": 2.32,
+              "max": 2.71,
+              "samples": [
+                2.51,
+                2.45,
+                2.32,
+                2.66,
+                2.71
+              ]
+            }
+          },
+          "sharedTokenEdit": {
+            "notifyMs": {
+              "median": 0.2,
+              "mean": 0.2,
+              "min": 0.17,
+              "max": 0.26,
+              "samples": [
+                0.17,
+                0.17,
+                0.26,
+                0.2,
+                0.22
+              ]
+            },
+            "totalMs": {
+              "median": 19.42,
+              "mean": 19.21,
+              "min": 17.62,
+              "max": 20.35,
+              "samples": [
+                20.35,
+                19.73,
+                19.42,
+                18.91,
+                17.62
+              ]
+            }
+          }
+        }
+      },
+      "100": {
+        "tailwind-v4 (vite)": {
+          "componentEdit": {
+            "notifyMs": {
+              "median": 0.16,
+              "mean": 0.16,
+              "min": 0.13,
+              "max": 0.18,
+              "samples": [
+                0.18,
+                0.18,
+                0.15,
+                0.13,
+                0.16
+              ]
+            },
+            "totalMs": {
+              "median": 4.18,
+              "mean": 4.2,
+              "min": 3.21,
+              "max": 5.92,
+              "samples": [
+                5.92,
+                4.39,
+                4.18,
+                3.21,
+                3.29
+              ]
+            }
+          },
+          "sharedTokenEdit": {
+            "notifyMs": {
+              "median": 0.23,
+              "mean": 0.22,
+              "min": 0.18,
+              "max": 0.26,
+              "samples": [
+                0.26,
+                0.2,
+                0.23,
+                0.18,
+                0.23
+              ]
+            },
+            "totalMs": {
+              "median": 3.85,
+              "mean": 3.57,
+              "min": 2.85,
+              "max": 4.11,
+              "samples": [
+                4.05,
+                2.85,
+                2.99,
+                3.85,
+                4.11
+              ]
+            }
+          }
+        },
+        "lusx-ts (vite)": {
+          "componentEdit": {
+            "notifyMs": {
+              "median": 0.1,
+              "mean": 0.1,
+              "min": 0.09,
+              "max": 0.12,
+              "samples": [
+                0.12,
+                0.1,
+                0.11,
+                0.1,
+                0.09
+              ]
+            },
+            "totalMs": {
+              "median": 2.42,
+              "mean": 2.42,
+              "min": 2.3,
+              "max": 2.5,
+              "samples": [
+                2.4,
+                2.5,
+                2.47,
+                2.3,
+                2.42
+              ]
+            }
+          },
+          "sharedTokenEdit": {
+            "notifyMs": {
+              "median": 0.43,
+              "mean": 0.42,
+              "min": 0.38,
+              "max": 0.46,
+              "samples": [
+                0.42,
+                0.43,
+                0.38,
+                0.46,
+                0.43
+              ]
+            },
+            "totalMs": {
+              "median": 174.61,
+              "mean": 179.88,
+              "min": 173.16,
+              "max": 200.3,
+              "samples": [
+                177.7,
+                174.61,
+                173.16,
+                200.3,
+                173.62
+              ]
+            }
+          }
+        }
+      },
+      "500": {
+        "tailwind-v4 (vite)": {
+          "componentEdit": {
+            "notifyMs": {
+              "median": 0.14,
+              "mean": 0.15,
+              "min": 0.12,
+              "max": 0.17,
+              "samples": [
+                0.16,
+                0.13,
+                0.12,
+                0.17,
+                0.14
+              ]
+            },
+            "totalMs": {
+              "median": 8.02,
+              "mean": 7.9,
+              "min": 7.03,
+              "max": 8.68,
+              "samples": [
+                8.68,
+                7.03,
+                7.63,
+                8.15,
+                8.02
+              ]
+            }
+          },
+          "sharedTokenEdit": {
+            "notifyMs": {
+              "median": 0.55,
+              "mean": 0.56,
+              "min": 0.52,
+              "max": 0.66,
+              "samples": [
+                0.66,
+                0.56,
+                0.52,
+                0.55,
+                0.52
+              ]
+            },
+            "totalMs": {
+              "median": 6.99,
+              "mean": 6.94,
+              "min": 6.2,
+              "max": 7.67,
+              "samples": [
+                6.2,
+                7,
+                6.82,
+                6.99,
+                7.67
+              ]
+            }
+          }
+        },
+        "lusx-ts (vite)": {
+          "componentEdit": {
+            "notifyMs": {
+              "median": 0.13,
+              "mean": 0.13,
+              "min": 0.12,
+              "max": 0.15,
+              "samples": [
+                0.13,
+                0.12,
+                0.14,
+                0.12,
+                0.15
+              ]
+            },
+            "totalMs": {
+              "median": 3.08,
+              "mean": 3.23,
+              "min": 2.65,
+              "max": 3.78,
+              "samples": [
+                2.65,
+                3.08,
+                3.78,
+                3.78,
+                2.86
+              ]
+            }
+          },
+          "sharedTokenEdit": {
+            "notifyMs": {
+              "median": 1.45,
+              "mean": 1.41,
+              "min": 1.3,
+              "max": 1.5,
+              "samples": [
+                1.45,
+                1.5,
+                1.34,
+                1.48,
+                1.3
+              ]
+            },
+            "totalMs": {
+              "median": 1006.1,
+              "mean": 998.65,
+              "min": 958.72,
+              "max": 1017.27,
+              "samples": [
+                1007.37,
+                1017.27,
+                1006.1,
+                958.72,
+                1003.81
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "runtime": {
+    "rounds": 7,
+    "iterations": 50000,
+    "variantCount": 1000,
+    "warmCount": 20,
+    "scenarios": {
+      "overrideWarmCache": {
+        "description": "Deterministic style override across 20 repeated component variants (fits inside tailwind-merge 500-entry LRU cache)",
+        "lusx-ts props(base, override)": {
+          "nsPerOp": {
+            "median": 2310.68,
+            "min": 2174.4,
+            "max": 2457.59,
+            "samples": [
+              2222.39,
+              2174.4,
+              2310.68,
+              2457.59,
+              2382.64,
+              2327.75,
+              2221.94
+            ]
+          },
+          "opsPerSec": {
+            "median": 432772.4,
+            "min": 406903.45,
+            "max": 459896.29,
+            "samples": [
+              449965.21,
+              459896.29,
+              432772.4,
+              406903.45,
+              419702.59,
+              429599.89,
+              450056.73
+            ]
+          }
+        },
+        "tailwind-merge (warm LRU cache)": {
+          "nsPerOp": {
+            "median": 73.49,
+            "min": 70.91,
+            "max": 88.77,
+            "samples": [
+              88.77,
+              73.49,
+              71.5,
+              71.57,
+              70.91,
+              76.4,
+              74.32
+            ]
+          },
+          "opsPerSec": {
+            "median": 13608049,
+            "min": 11264597.51,
+            "max": 14101408.87,
+            "samples": [
+              11264597.51,
+              13608049,
+              13985552.36,
+              13972303.54,
+              14101408.87,
+              13089145.72,
+              13455364.52
+            ]
+          }
+        },
+        "clsx (no conflict resolution)": {
+          "nsPerOp": {
+            "median": 13.09,
+            "min": 12.09,
+            "max": 27.39,
+            "samples": [
+              27.39,
+              12.14,
+              12.09,
+              12.22,
+              13.09,
+              15.09,
+              13.53
+            ]
+          },
+          "opsPerSec": {
+            "median": 76378089.88,
+            "min": 36504823.75,
+            "max": 82680980.4,
+            "samples": [
+              36504823.75,
+              82397571.58,
+              82680980.4,
+              81820472.79,
+              76378089.88,
+              66265714.91,
+              73915293.07
+            ]
+          }
+        }
+      },
+      "overrideColdCache": {
+        "description": "Deterministic style override across 1,000 rotating component variants (exceeds tailwind-merge 500-entry LRU cache)",
+        "lusx-ts props(base, override)": {
+          "nsPerOp": {
+            "median": 2153.96,
+            "min": 2101.67,
+            "max": 2204.57,
+            "samples": [
+              2190.84,
+              2204.57,
+              2101.67,
+              2133.14,
+              2162.57,
+              2118.9,
+              2153.96
+            ]
+          },
+          "opsPerSec": {
+            "median": 464261.47,
+            "min": 453602.56,
+            "max": 475812.1,
+            "samples": [
+              456446.1,
+              453602.56,
+              475812.1,
+              468793.46,
+              462413.68,
+              471942.25,
+              464261.47
+            ]
+          }
+        },
+        "tailwind-merge (cold LRU cache)": {
+          "nsPerOp": {
+            "median": 11257.37,
+            "min": 10890.12,
+            "max": 11495.65,
+            "samples": [
+              11091.33,
+              11224.02,
+              11344.77,
+              11257.37,
+              10890.12,
+              11312.58,
+              11495.65
+            ]
+          },
+          "opsPerSec": {
+            "median": 88830.73,
+            "min": 86989.41,
+            "max": 91826.37,
+            "samples": [
+              90160.52,
+              89094.66,
+              88146.38,
+              88830.73,
+              91826.37,
+              88397.19,
+              86989.41
+            ]
+          }
+        },
+        "clsx (no conflict resolution)": {
+          "nsPerOp": {
+            "median": 20.29,
+            "min": 15.86,
+            "max": 49.64,
+            "samples": [
+              33.44,
+              16.96,
+              16.52,
+              49.64,
+              35.96,
+              20.29,
+              15.86
+            ]
+          },
+          "opsPerSec": {
+            "median": 49277639.09,
+            "min": 20145937.17,
+            "max": 63061960.9,
+            "samples": [
+              29908652.99,
+              58966784.01,
+              60525799.73,
+              20145937.17,
+              27809310.45,
+              49277639.09,
+              63061960.9
+            ]
+          }
+        }
+      },
+      "dynamicAndOverrideWarm": {
+        "description": "Override + dynamic runtime widthPx (lusx var(--x-*) vs twMerge + inline style object, 20 warm variants)",
+        "lusx-ts props(base, override, style([s.wPx(w)]))": {
+          "nsPerOp": {
+            "median": 2552.13,
+            "min": 2472.14,
+            "max": 2575.72,
+            "samples": [
+              2472.14,
+              2499.51,
+              2552.13,
+              2563.08,
+              2558.88,
+              2575.72,
+              2512.46
+            ]
+          },
+          "opsPerSec": {
+            "median": 391829.36,
+            "min": 388240.71,
+            "max": 404507.27,
+            "samples": [
+              404507.27,
+              400078.01,
+              391829.36,
+              390154.93,
+              390796.56,
+              388240.71,
+              398016.16
+            ]
+          }
+        },
+        "tailwind-merge (warm) + inline style": {
+          "nsPerOp": {
+            "median": 78.84,
+            "min": 74.68,
+            "max": 105.55,
+            "samples": [
+              105.55,
+              79.76,
+              74.76,
+              78.84,
+              75.96,
+              74.68,
+              79.48
+            ]
+          },
+          "opsPerSec": {
+            "median": 12684531.39,
+            "min": 9474206.19,
+            "max": 13389892.24,
+            "samples": [
+              9474206.19,
+              12537100.41,
+              13375922.27,
+              12684531.39,
+              13165045.44,
+              13389892.24,
+              12581588.46
+            ]
+          }
+        },
+        "clsx + inline style (no conflict resolution)": {
+          "nsPerOp": {
+            "median": 13.54,
+            "min": 13.28,
+            "max": 26.14,
+            "samples": [
+              26.14,
+              18.48,
+              13.33,
+              13.28,
+              18.76,
+              13.52,
+              13.54
+            ]
+          },
+          "opsPerSec": {
+            "median": 73878160.14,
+            "min": 38258327.88,
+            "max": 75292360.23,
+            "samples": [
+              38258327.88,
+              54124738.04,
+              75040259.1,
+              75292360.23,
+              53317807.19,
+              73948088.44,
+              73878160.14
+            ]
+          }
+        }
+      },
+      "dynamicAndOverrideCold": {
+        "description": "Override + dynamic runtime widthPx across 1,000 rotating variants (cold LRU cache)",
+        "lusx-ts props(base, override, style([s.wPx(w)]))": {
+          "nsPerOp": {
+            "median": 2508.62,
+            "min": 2436.45,
+            "max": 2630.41,
+            "samples": [
+              2473.8,
+              2630.41,
+              2453.66,
+              2436.45,
+              2508.62,
+              2535.63,
+              2531.67
+            ]
+          },
+          "opsPerSec": {
+            "median": 398625.95,
+            "min": 380169.45,
+            "max": 410432.97,
+            "samples": [
+              404236.7,
+              380169.45,
+              407554.14,
+              410432.97,
+              398625.95,
+              394378.9,
+              394996.94
+            ]
+          }
+        },
+        "tailwind-merge (cold) + inline style": {
+          "nsPerOp": {
+            "median": 10976.98,
+            "min": 10718.07,
+            "max": 11523.96,
+            "samples": [
+              10718.07,
+              11407.42,
+              10976.98,
+              10794.23,
+              11523.96,
+              11086.81,
+              10925.98
+            ]
+          },
+          "opsPerSec": {
+            "median": 91099.73,
+            "min": 86775.72,
+            "max": 93300.35,
+            "samples": [
+              93300.35,
+              87662.2,
+              91099.73,
+              92642.09,
+              86775.72,
+              90197.26,
+              91524.98
+            ]
+          }
+        }
+      },
+      "unsetTombstone": {
+        "description": "Slot unset/replacement (lusx s.unsetP + s.unsetBg + new values vs tailwind-merge replacement)",
+        "lusx-ts props(base, unsetStyle)": {
+          "nsPerOp": {
+            "median": 2018.78,
+            "min": 1984.74,
+            "max": 2124.61,
+            "samples": [
+              2054.9,
+              2006.89,
+              1997.32,
+              2028.66,
+              2018.78,
+              2124.61,
+              1984.74
+            ]
+          },
+          "opsPerSec": {
+            "median": 495348.58,
+            "min": 470673.7,
+            "max": 503843.88,
+            "samples": [
+              486642.87,
+              498284.46,
+              500671.62,
+              492936.62,
+              495348.58,
+              470673.7,
+              503843.88
+            ]
+          }
+        }
+      }
+    }
+  },
+  "browser": {
+    "rows": 1000,
+    "rounds": 5,
+    "specCount": 50,
+    "computedStyleParityVerified": true,
+    "paritySample": {
+      "base": {
+        "display": "flex",
+        "paddingTop": "16px",
+        "paddingRight": "16px",
+        "paddingBottom": "16px",
+        "paddingLeft": "16px",
+        "borderTopLeftRadius": "4px",
+        "backgroundColor": "oklch(0.279 0.041 260.031)",
+        "color": "oklch(0.372 0.044 257.287)",
+        "width": "120px",
+        "userSelect": "none"
+      },
+      "dense": {
+        "display": "flex",
+        "paddingTop": "0px",
+        "paddingRight": "8px",
+        "paddingBottom": "4px",
+        "paddingLeft": "8px",
+        "borderTopLeftRadius": "6px",
+        "backgroundColor": "oklch(0.279 0.041 260.031)",
+        "color": "oklch(0.372 0.044 257.287)",
+        "width": "160px",
+        "userSelect": "none"
+      },
+      "dark": {
+        "display": "flex",
+        "paddingTop": "0px",
+        "paddingRight": "8px",
+        "paddingBottom": "4px",
+        "paddingLeft": "8px",
+        "borderTopLeftRadius": "6px",
+        "backgroundColor": "oklch(0.208 0.042 265.755)",
+        "color": "oklch(0.968 0.007 247.896)",
+        "width": "160px",
+        "userSelect": "none"
+      }
+    },
+    "results": {
+      "tailwind-v4 + twMerge": {
+        "mount1kMs": {
+          "median": 22.5,
+          "min": 21.6,
+          "max": 25.2,
+          "samples": [
+            22.3,
+            21.6,
+            25.2,
+            22.6,
+            22.5
+          ]
+        },
+        "override1kMs": {
+          "median": 36,
+          "min": 35.6,
+          "max": 48.8,
+          "samples": [
+            35.6,
+            36,
+            48.8,
+            36.2,
+            35.6
+          ]
+        },
+        "darkToggleMs": {
+          "median": 29.5,
+          "min": 24.4,
+          "max": 42.3,
+          "samples": [
+            29.5,
+            42.3,
+            38,
+            24.4,
+            29.5
+          ]
+        },
+        "clear1kMs": {
+          "median": 22.3,
+          "min": 20.8,
+          "max": 24.4,
+          "samples": [
+            22.3,
+            21.9,
+            24.4,
+            24.3,
+            20.8
+          ]
+        },
+        "heapUsedMiB": {
+          "median": 1.47,
+          "min": 1.47,
+          "max": 1.48,
+          "samples": [
+            1.47,
+            1.47,
+            1.47,
+            1.47,
+            1.48
+          ]
+        },
+        "dom": {
+          "nodes": 2000,
+          "classBytes": 333120,
+          "rules": 144
+        }
+      },
+      "tailwind-v4 + clsx (no dedup)": {
+        "mount1kMs": {
+          "median": 22.8,
+          "min": 21.8,
+          "max": 25.9,
+          "samples": [
+            25.9,
+            22.8,
+            21.8,
+            25.1,
+            22.8
+          ]
+        },
+        "override1kMs": {
+          "median": 35.2,
+          "min": 33.2,
+          "max": 36.1,
+          "samples": [
+            36,
+            35.2,
+            35.2,
+            36.1,
+            33.2
+          ]
+        },
+        "darkToggleMs": {
+          "median": 30.5,
+          "min": 29.1,
+          "max": 34.4,
+          "samples": [
+            30.5,
+            29.1,
+            34.4,
+            30.4,
+            31
+          ]
+        },
+        "clear1kMs": {
+          "median": 22.8,
+          "min": 21.2,
+          "max": 25.2,
+          "samples": [
+            25.1,
+            22.8,
+            21.2,
+            25.2,
+            22.3
+          ]
+        },
+        "heapUsedMiB": {
+          "median": 0.98,
+          "min": 0.98,
+          "max": 0.98,
+          "samples": [
+            0.98,
+            0.98,
+            0.98,
+            0.98,
+            0.98
+          ]
+        },
+        "dom": {
+          "nodes": 2000,
+          "classBytes": 333120,
+          "rules": 144
+        }
+      },
+      "lusx-ts (vite)": {
+        "mount1kMs": {
+          "median": 24.6,
+          "min": 23,
+          "max": 25.8,
+          "samples": [
+            24.7,
+            23,
+            24.6,
+            25.8,
+            24.4
+          ]
+        },
+        "override1kMs": {
+          "median": 26.8,
+          "min": 25.3,
+          "max": 31.3,
+          "samples": [
+            31.3,
+            26.8,
+            27.3,
+            25.3,
+            25.3
+          ]
+        },
+        "darkToggleMs": {
+          "median": 28.7,
+          "min": 18.6,
+          "max": 30.7,
+          "samples": [
+            26.7,
+            30.7,
+            30.1,
+            28.7,
+            18.6
+          ]
+        },
+        "clear1kMs": {
+          "median": 32.4,
+          "min": 32.2,
+          "max": 32.7,
+          "samples": [
+            32.2,
+            32.4,
+            32.3,
+            32.7,
+            32.4
+          ]
+        },
+        "heapUsedMiB": {
+          "median": 1.01,
+          "min": 1.01,
+          "max": 1.01,
+          "samples": [
+            1.01,
+            1.01,
+            1.01,
+            1.01,
+            1.01
+          ]
+        },
+        "dom": {
+          "nodes": 2000,
+          "classBytes": 461680,
+          "rules": 191
+        }
+      },
+      "lusx-gleam (rolldown)": {
+        "mount1kMs": {
+          "median": 24.8,
+          "min": 23.2,
+          "max": 25.1,
+          "samples": [
+            23.2,
+            25,
+            25.1,
+            23.4,
+            24.8
+          ]
+        },
+        "override1kMs": {
+          "median": 25.4,
+          "min": 24.4,
+          "max": 27.5,
+          "samples": [
+            25.4,
+            25.1,
+            27.5,
+            27.3,
+            24.4
+          ]
+        },
+        "darkToggleMs": {
+          "median": 17.6,
+          "min": 17.2,
+          "max": 19.6,
+          "samples": [
+            19.6,
+            17.2,
+            17.6,
+            17.2,
+            18.8
+          ]
+        },
+        "clear1kMs": {
+          "median": 32.4,
+          "min": 32.2,
+          "max": 32.7,
+          "samples": [
+            32.2,
+            32.3,
+            32.4,
+            32.7,
+            32.5
+          ]
+        },
+        "heapUsedMiB": {
+          "median": 1.03,
+          "min": 1.03,
+          "max": 1.03,
+          "samples": [
+            1.03,
+            1.03,
+            1.03,
+            1.03,
+            1.03
+          ]
+        },
+        "dom": {
+          "nodes": 2000,
+          "classBytes": 461680,
+          "rules": 191
+        }
+      }
+    }
+  }
+}
