@@ -18,6 +18,9 @@
     "test": "pnpm run test:gleam && pnpm run test:plugin",
     "format:check": "gleam format --check src dev test"
   },
+  "dependencies": {
+    "lightningcss": "^1.33.0"
+  },
   "peerDependencies": {
     "rolldown": "^1.4.0"
   }

@@ -15,6 +15,11 @@ const BLUE_500_OKLCH = "oklch(62.3% 0.214 259.815)";
 const EMERALD_500_OKLCH = "oklch(69.6% 0.17 162.48)";
 const SLATE_900_OKLCH = "oklch(20.8% 0.042 265.755)";
 const AMBER_500_OKLCH = "oklch(76.9% 0.188 70.08)";
+// Production Vite builds run Lightning CSS (stripping leading zero in decimals).
+const BLUE_500_BUILT = "oklch(62.3% .214 259.815)";
+const EMERALD_500_BUILT = "oklch(69.6% .17 162.48)";
+const SLATE_900_BUILT = "oklch(20.8% .042 265.755)";
+const AMBER_500_BUILT = "oklch(76.9% .188 70.08)";
 
 async function listFilesRecursive(dir) {
   const out = [];
@@ -375,13 +380,14 @@ describe("lusx-ts packed tarball consumer acceptance", () => {
         `Expected content-hashed lusx CSS filename, got ${path.basename(cssPath1)}`,
       );
       const css1 = await fsp.readFile(cssPath1, "utf8");
+      assert.equal(css1.includes("\n"), false, "Expected Lightning CSS minified production stylesheet");
       assert.ok(css1.includes("display:flex"));
-      assert.ok(css1.includes(BLUE_500_OKLCH));
+      assert.ok(css1.includes(BLUE_500_BUILT));
       assert.ok(css1.includes("var(--accent)"));
       assert.ok(css1.includes("padding-top:var(--x-"));
-      assert.ok(css1.includes(SLATE_900_OKLCH));
-      assert.ok(css1.includes(AMBER_500_OKLCH));
-      assert.equal(css1.includes(EMERALD_500_OKLCH), false);
+      assert.ok(css1.includes(SLATE_900_BUILT));
+      assert.ok(css1.includes(AMBER_500_BUILT));
+      assert.equal(css1.includes(EMERALD_500_BUILT), false);
 
       // 7. Edit src/tokens.ts color ONLY: c.blue500 -> c.emerald500, and run Build 2.
       await fsp.writeFile(
@@ -409,8 +415,9 @@ describe("lusx-ts packed tarball consumer acceptance", () => {
         `Expected content-hashed lusx CSS filename, got ${path.basename(cssPath2)}`,
       );
       const css2 = await fsp.readFile(cssPath2, "utf8");
-      assert.ok(css2.includes(EMERALD_500_OKLCH));
-      assert.equal(css2.includes(BLUE_500_OKLCH), false);
+      assert.equal(css2.includes("\n"), false, "Expected Lightning CSS minified production stylesheet");
+      assert.ok(css2.includes(EMERALD_500_BUILT));
+      assert.equal(css2.includes(BLUE_500_BUILT), false);
 
       // Two builds differing only in CSS MUST produce two DIFFERENT content-hashed CSS URLs.
       assert.notEqual(

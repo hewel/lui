@@ -255,8 +255,12 @@ lusxPlugin({
   darkMode: "media",
   // Emit CSS asset via Rolldown `emitFile` (default: true)
   emitCss: true,
-  // Optional callback receiving the final sorted CSS string
+  // Optional callback receiving the final sorted CSS string (after Lightning CSS)
   onCss: undefined,
+  // Process emitted CSS with Lightning CSS (default: enabled; follows `output.minify`).
+  // Pass `false` to emit raw compiler CSS, or `{ minify, targets, ... }` to customize.
+  // `targets` accepts Lightning CSS `Targets` objects or browser strings (e.g. ["chrome111", "safari16.4"]).
+  lightningcss: true,
 });
 ```
 

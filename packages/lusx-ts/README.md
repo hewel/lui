@@ -7,7 +7,7 @@ Compile-time, type-safe atomic CSS for **TypeScript** (Vite 8+ & Rolldown), buil
 - **Self-contained npm package (`dist/`):** Prebuilt ESM + `.d.ts` artifacts and bundled host compiler (`dist/_compiler.js`), zero runtime dependency on `packages/lusx` or Gleam.
 - **Zero-byte browser compiler:** Static `style([...])` folds to hoisted `/* @__PURE__ */` tables; static `inlineProps([...])` / `inlineAttrs([...])` collapses directly to parenthesized object literals; `lusx-ts/s`, fallback chunks, and compiler code tree-shake to `0` bytes in production and are pruned/redirected out of Vite dev module graphs.
 - **Framework-agnostic + batteries included:** `props()` (`{ className?, style?: LusxCssVars }`) for React/Preact, `attrs()` (`{ class?, style?: string }`) for Vue/Solid/Svelte/HTML, and `resolve()` (`{ className, vars }`) for CSSOM / custom renderers.
-- **Vite 8+ first-class DX:** Dev `virtual:lusx.css` with per-environment HMR and token reverse-dependency invalidation; production builds emit a globally sorted, content-hashed CSS asset from its final bytes and link it cleanly into HTML entries.
+- **Vite 8+ first-class DX:** Dev `virtual:lusx.css` with per-environment HMR and token reverse-dependency invalidation; production builds process emitted CSS through [Lightning CSS](https://lightningcss.dev/) (inheriting Vite's `build.cssMinify`, `build.cssTarget`, and `css.lightningcss` options, overridable via `lightningcss` plugin options or `lightningcss: false`), emit a globally sorted, content-hashed CSS asset from its final bytes, and link it cleanly into HTML entries.
 
 ---
 
@@ -25,7 +25,7 @@ export default defineConfig({
 });
 ```
 
-Or wire `lusxPlugin` from `"lusx-ts/rolldown"` for standalone Rolldown builds.
+Or wire `lusxPlugin` from `"lusx-ts/rolldown"` for standalone Rolldown builds (Lightning CSS runs on emitted CSS by default, following `output.minify`, with optional `lightningcss: { minify, targets, ... }` or `lightningcss: false`).
 
 ### 2. Import Virtual CSS & Author Typed Atomic Styles
 

@@ -85,7 +85,7 @@ async function bundleEntry(input, pluginOptions = {}, extraInputCode = null, rol
     plugins: [...virtualPlugins, plugin],
   });
 
-  const { output } = await bundle.generate({ format: "esm" });
+  const { output } = await bundle.generate({ format: "esm", ...(rolldownOptions.output ?? {}) });
   await bundle.close();
 
   const jsChunk = output.find((o) => o.type === "chunk");
@@ -113,10 +113,10 @@ test("folds static lusx.style, resolves cross-module tokens, and tree-shakes lus
 
   assert.ok(css.length > 0, "should emit non-empty lusx.css");
   // Cross-module tokens folded statically (Tailwind v4 oklch)
-  assert.match(css, /--ui-surface:oklch\(21% 0\.006 285\.885\)/, "set_color(tokens.surface, zinc_900) emitted statically");
-  assert.match(css, /background-color:var\(--ui-surface\)/, "c.var(tokens.surface) emitted statically");
-  assert.match(css, /border-top-left-radius:var\(--ui-radius-card\)/, "rounded_var(tokens.radius_card) emitted statically");
-  assert.match(css, /color:oklch\(54\.6% 0\.245 262\.881\)/, "tokens.brand (c.blue_600) emitted statically");
+  assert.match(css, /--ui-surface:\s*oklch\(21% 0?\.006 285\.885\)/, "set_color(tokens.surface, zinc_900) emitted statically");
+  assert.match(css, /background-color:\s*var\(--ui-surface\)/, "c.var(tokens.surface) emitted statically");
+  assert.match(css, /border-top-left-radius:\s*var\(--ui-radius-card\)/, "rounded_var(tokens.radius_card) emitted statically");
+  assert.match(css, /color:\s*oklch\(54\.6% 0?\.245 262\.881\)/, "tokens.brand (c.blue_600) emitted statically");
 
   // Tree-shaking verification: pure Gleam core, planner, and declaration library stripped completely
   assertZeroRenderedModules(output, [
@@ -133,10 +133,10 @@ test("folds static lusx.style, resolves cross-module tokens, and tree-shakes lus
   const html = mod.run();
   assert.match(html, /class="[^"]+"/, "rendered HTML carries resolved atomic classes");
   // Verify `pt(0)` replaced `pt(6)` and `unset_pb` removed `pb(6)`
-  const pt0Cls = css.match(/\.([a-z0-9]+)\{padding-top:0\}/)?.[1];
-  const pt6Cls = css.match(/\.([a-z0-9]+)\{padding-top:1\.5rem\}/)?.[1];
-  const pb6Cls = css.match(/\.([a-z0-9]+)\{padding-bottom:1\.5rem\}/)?.[1];
-  const pr6Cls = css.match(/\.([a-z0-9]+)\{padding-right:1\.5rem\}/)?.[1];
+  const pt0Cls = css.match(/\.([a-z0-9]+)\s*\{\s*padding-top:\s*0;?\s*\}/)?.[1];
+  const pt6Cls = css.match(/\.([a-z0-9]+)\s*\{\s*padding-top:\s*1\.5rem;?\s*\}/)?.[1];
+  const pb6Cls = css.match(/\.([a-z0-9]+)\s*\{\s*padding-bottom:\s*1\.5rem;?\s*\}/)?.[1];
+  const pr6Cls = css.match(/\.([a-z0-9]+)\s*\{\s*padding-right:\s*1\.5rem;?\s*\}/)?.[1];
   assert.ok(pt0Cls && pt6Cls && pb6Cls && pr6Cls, "expected padding rules in CSS");
   assert.ok(html.includes(pt0Cls), "overridden pt(0) class present");
   assert.ok(html.includes(pr6Cls), "untouched pr(6) class preserved");
@@ -152,9 +152,9 @@ test("collapses static lusx.inline and lusx.part_inline directly to html.class /
 
   const { js, css, output } = await bundleEntry(null, {}, entryCode);
 
-  assert.ok(css.includes("display:flex"), "inline flex rule emitted");
-  assert.ok(css.includes("padding-left:1rem"), "inline px(4) rule emitted");
-  assert.ok(css.includes("align-items:center"), "part_inline items_center rule emitted");
+  assert.match(css, /display:\s*flex/, "inline flex rule emitted");
+  assert.match(css, /padding-left:\s*1rem/, "inline px(4) rule emitted");
+  assert.match(css, /align-items:\s*center/, "part_inline items_center rule emitted");
 
   // Zero lusx runtime (no __c, no merge_styles, no apply_styles) in bundle!
   assertZeroRenderedModules(output, [
@@ -171,21 +171,21 @@ test("collapses static lusx.inline and lusx.part_inline directly to html.class /
 test("emits CSS rules in strictly deterministic cascade priority order (vars < longhands < LVFHA < attr < pseudo-elem < ascending @media)", async () => {
   const { css } = await bundleEntry(CARD_FIXTURE);
 
-  const idxVar = css.indexOf("--ui-surface:oklch(21% 0.006 285.885)");
-  const idxLonghand = css.indexOf("{padding-top:1.5rem}");
-  const idxHover = css.indexOf(":hover{background-color:oklch(27.4% 0.006 286.033)}");
-  const idxFocus = css.indexOf(":focus{border-color:oklch(70.7% 0.165 254.624)}");
-  const idxFocusVis = css.indexOf(":focus-visible{border-color:oklch(62.3% 0.214 259.815)}");
-  const idxActive = css.indexOf(":active{background-color:oklch(44.2% 0.017 285.786)}");
-  const idxDisabled = css.indexOf(":disabled{opacity:0.4}");
+  const idxVar = css.indexOf("--ui-surface: oklch(21% .006 285.885)");
+  const idxLonghand = css.indexOf("padding-top: 1.5rem;");
+  const idxHover = css.indexOf(":hover {\n  background-color: oklch(27.4% .006 286.033);");
+  const idxFocus = css.indexOf(":focus {\n  border-color: oklch(70.7% .165 254.624);");
+  const idxFocusVis = css.indexOf(":focus-visible {\n  border-color: oklch(62.3% .214 259.815);");
+  const idxActive = css.indexOf(":active {\n  background-color: oklch(44.2% .017 285.786);");
+  const idxDisabled = css.indexOf(":disabled {\n  opacity: .4;");
   const idxData = css.indexOf('[data-state="open"]');
   const idxAria = css.indexOf('[aria-expanded="true"]');
-  const idxBefore = css.indexOf('::before{content:"*"}');
+  const idxBefore = css.indexOf(':before {\n  content: "*";');
   const idxDark = css.indexOf("@media (prefers-color-scheme: dark)");
-  const idxSm = css.indexOf("@media (min-width: 40rem)");
-  const idxMdBase = css.indexOf("@media (min-width: 48rem){.x");
-  const idxMdHover = css.indexOf(":hover{background-color:oklch(37% 0.013 285.805)}}");
-  const idxLg = css.indexOf("@media (min-width: 64rem)");
+  const idxSm = css.indexOf("@media (width >= 40rem)");
+  const idxMdBase = css.indexOf("@media (width >= 48rem)");
+  const idxMdHover = css.indexOf(":hover {\n    background-color: oklch(37% .013 285.805);");
+  const idxLg = css.indexOf("@media (width >= 64rem)");
 
   const ordered = [
     ["var", idxVar],
@@ -244,11 +244,11 @@ test("compiles dynamic atoms to var(--x-*) rules, handles pseudo dynamic vars, a
   assertZeroRenderedModules(output, STEP3_FORBIDDEN_CORE);
 
   // Dynamic var CSS rules emitted
-  const widthVarMatch = css.match(/\.([a-z0-9]+)\{width:var\((--x-[a-z0-9]+)\)\}/);
-  const plVarMatch = css.match(/\.([a-z0-9]+)\{padding-left:var\((--x-[a-z0-9]+)\)\}/);
-  const prVarMatch = css.match(/\.([a-z0-9]+)\{padding-right:var\((--x-[a-z0-9]+)\)\}/);
-  const bgVarMatch = css.match(/\.([a-z0-9]+)\{background-color:var\((--x-[a-z0-9]+)\)\}/);
-  const hoverBgVarMatch = css.match(/\.([a-z0-9]+):hover\{background-color:var\((--x-[a-z0-9]+)\)\}/);
+  const widthVarMatch = css.match(/\.([a-z0-9]+)\s*\{\s*width:\s*var\((--x-[a-z0-9]+)\);?\s*\}/);
+  const plVarMatch = css.match(/\.([a-z0-9]+)\s*\{\s*padding-left:\s*var\((--x-[a-z0-9]+)\);?\s*\}/);
+  const prVarMatch = css.match(/\.([a-z0-9]+)\s*\{\s*padding-right:\s*var\((--x-[a-z0-9]+)\);?\s*\}/);
+  const bgVarMatch = css.match(/\.([a-z0-9]+)\s*\{\s*background-color:\s*var\((--x-[a-z0-9]+)\);?\s*\}/);
+  const hoverBgVarMatch = css.match(/\.([a-z0-9]+):hover\s*\{\s*background-color:\s*var\((--x-[a-z0-9]+)\);?\s*\}/);
 
   assert.ok(widthVarMatch, "dynamic width var rule emitted");
   assert.ok(plVarMatch && prVarMatch, "dynamic px shorthand expanded to pl & pr var rules");
@@ -296,16 +296,16 @@ test("compiles dynamic atoms to var(--x-*) rules, handles pseudo dynamic vars, a
 
 test("respects darkMode plugin option: media, class, and custom selector", async () => {
   const { css: mediaCss } = await bundleEntry(CARD_FIXTURE, { darkMode: "media" });
-  assert.match(mediaCss, /@media \(prefers-color-scheme: dark\)\{\.x[a-z0-9]+\{background-color:oklch\(14\.1% 0\.005 285\.823\)\}\}/);
+  assert.match(mediaCss, /@media \(prefers-color-scheme: dark\)\s*\{\s*\.x[a-z0-9]+\s*\{\s*background-color:\s*oklch\(14\.1% 0?\.005 285\.823\);?\s*\}\s*\}/);
 
   const { css: classCss } = await bundleEntry(CARD_FIXTURE, { darkMode: "class" });
-  assert.match(classCss, /\.dark \.x[a-z0-9]+\{background-color:oklch\(14\.1% 0\.005 285\.823\)\}/);
+  assert.match(classCss, /\.dark \.x[a-z0-9]+\s*\{\s*background-color:\s*oklch\(14\.1% 0?\.005 285\.823\);?\s*\}/);
   assert.doesNotMatch(classCss, /prefers-color-scheme/);
 
   const { css: selCss } = await bundleEntry(CARD_FIXTURE, {
     darkMode: { selector: '[data-theme="dark"]' },
   });
-  assert.match(selCss, /\[data-theme="dark"\] \.x[a-z0-9]+\{background-color:oklch\(14\.1% 0\.005 285\.823\)\}/);
+  assert.match(selCss, /\[data-theme="dark"\] \.x[a-z0-9]+\s*\{\s*background-color:\s*oklch\(14\.1% 0?\.005 285\.823\);?\s*\}/);
 });
 
 test("supports named imports, nested direct lusx.inline, and dynamic theme var setters", async () => {
@@ -348,11 +348,11 @@ test("supports named imports, nested direct lusx.inline, and dynamic theme var s
   const { js, css, output } = await bundleEntry(null, {}, entryCode);
 
   assertZeroRenderedModules(output, STEP3_FORBIDDEN_CORE);
-  assert.ok(css.includes("display:flex"), "named-import flex emitted");
-  assert.ok(css.includes("padding-left:0.5rem"), "nested inline px(2) emitted");
-  assert.match(css, /:hover\{background-color:var\(--x-[a-z0-9]+\)\}/, "named-import dynamic hover bg emitted");
-  const baseSurfaceMatch = css.match(/\.([a-z0-9]+)\{--ui-surface:var\((--x-[a-z0-9]+)\)\}/);
-  const hoverSurfaceMatch = css.match(/\.([a-z0-9]+):hover\{--ui-surface:var\((--x-[a-z0-9]+)\)\}/);
+  assert.match(css, /display:\s*flex/, "named-import flex emitted");
+  assert.match(css, /padding-left:\s*0?\.5rem/, "nested inline px(2) emitted");
+  assert.match(css, /:hover\s*\{\s*background-color:\s*var\(--x-[a-z0-9]+\);?\s*\}/, "named-import dynamic hover bg emitted");
+  const baseSurfaceMatch = css.match(/\.([a-z0-9]+)\s*\{\s*--ui-surface:\s*var\((--x-[a-z0-9]+)\);?\s*\}/);
+  const hoverSurfaceMatch = css.match(/\.([a-z0-9]+):hover\s*\{\s*--ui-surface:\s*var\((--x-[a-z0-9]+)\);?\s*\}/);
   assert.ok(baseSurfaceMatch && hoverSurfaceMatch, "base and :hover set_color emit private --x-* CSS rules");
   assert.notEqual(baseSurfaceMatch[2], hoverSurfaceMatch[2], "base and :hover --ui-surface use distinct private --x-* vars");
   assert.doesNotMatch(js, /plan_module|fold_decls/, "pure Gleam planner/fold tree-shaken even with named imports");
@@ -404,7 +404,7 @@ test("split-chunk bundle verifies zero renderedLength across all chunks with liv
     ...STEP3_FORBIDDEN_CORE,
     "lusx/c.mjs",
   ]);
-  assert.ok(css.includes("padding-top:0.5rem"), "split chunk CSS rule emitted");
+  assert.match(css, /padding-top:\s*0?\.5rem/, "split chunk CSS rule emitted");
 });
 
 test("parseSync preserves parenthesized expressions and UTF-16 offsets after non-ASCII BMP/astral prefix", async () => {
@@ -433,10 +433,10 @@ export function runInline() {
   assert.equal(warnings[0].loc?.line, 12, "warning.loc.line must match line 12");
   assert.equal(warnings[0].loc?.column, 49, "warning.loc.column must match column 49");
 
-  assert.ok(css.includes("padding-top:1rem"), "parenthesized p(4) folded");
-  assert.ok(css.includes("background-color:oklch(54.6% 0.245 262.881)"), "parenthesized bg((blue_600)) folded");
-  assert.ok(css.includes("display:flex"), "parenthesized inline flex folded");
-  assert.ok(css.includes("padding-left:0.5rem"), "parenthesized inline px(2) folded");
+  assert.match(css, /padding-top:\s*1rem/, "parenthesized p(4) folded");
+  assert.match(css, /background-color:\s*oklch\(54\.6% 0?\.245 262\.881\)/, "parenthesized bg((blue_600)) folded");
+  assert.match(css, /display:\s*flex/, "parenthesized inline flex folded");
+  assert.match(css, /padding-left:\s*0?\.5rem/, "parenthesized inline px(2) folded");
 
   // Without the unextractable `broken` site, parenthesized non-ASCII module tree-shakes internal Gleam core to 0
   const cleanCode = entryCode.replace("export function broken(unknownListExpr) { return style(unknownListExpr); }\n", "");
@@ -464,10 +464,10 @@ test("folds toList(elements, tail) spread lists and rejects unknown tail or new 
   `;
   const valid = await bundleEntry(null, {}, validCode);
   assert.equal(valid.warnings.length, 0);
-  assert.ok(valid.css.includes("margin-top:0.5rem"));
-  assert.ok(valid.css.includes("padding-top:1.5rem"));
-  assert.ok(valid.css.includes("background-color:oklch(54.6% 0.245 262.881)"));
-  assert.ok(valid.css.includes("color:#fff"));
+  assert.match(valid.css, /margin-top:\s*0?\.5rem/);
+  assert.match(valid.css, /padding-top:\s*1\.5rem/);
+  assert.match(valid.css, /background-color:\s*oklch\(54\.6% 0?\.245 262\.881\)/);
+  assert.match(valid.css, /color:\s*#fff/);
   assertZeroRenderedModules(valid.output, [...STEP3_FORBIDDEN_CORE, "lusx/c.mjs"]);
 
   // Unknown tail -> warning, unrewritten, 0 leaked CSS
@@ -581,8 +581,8 @@ test("respects lexical scope shadowing (param, block let/const TDZ, hoisted var,
   `;
   const collided = await bundleEntry(null, {}, collisionCode);
   assert.equal(collided.warnings.length, 0);
-  assert.ok(collided.css.includes("width:100%"));
-  assert.ok(!collided.css.includes("width:var("));
+  assert.match(collided.css, /width:\s*100%/);
+  assert.doesNotMatch(collided.css, /width:\s*var\(/);
 
   const mod = await import(`data:text/javascript;base64,${Buffer.from(collided.js).toString("base64")}`);
   let called = 0;
@@ -651,7 +651,7 @@ test("rejects fake suffix paths (foo/lusx.mjs, foo/gleam.mjs, foo/lui/html.mjs)"
   `);
   const realRes = await bundleEntry(realInlineEntry);
   assert.equal(realRes.warnings.length, 0);
-  assert.ok(realRes.css.includes("padding-top:1rem"));
+  assert.match(realRes.css, /padding-top:\s*1rem/);
   const mod = await import(`data:text/javascript;base64,${Buffer.from(realRes.js).toString("base64")}`);
   assert.match(mod.run(), /<div class="x[a-z0-9 ]+">ok<\/div>/);
 });
@@ -676,10 +676,10 @@ export function badSite(dynW) {
   assert.match(warnings[0].message, /border_w/);
 
   // Valid sibling committed
-  assert.ok(css.includes("margin-top:0.5rem"));
+  assert.match(css, /margin-top:\s*0?\.5rem/);
   // Zero rules leaked from partially valid failing site
-  assert.ok(!css.includes("padding-top:1.5rem"), "p(6) from failed site must not leak");
-  assert.ok(!css.includes("54.6% 0.245 262.881"), "bg(blue_600) from failed site must not leak");
+  assert.doesNotMatch(css, /padding-top:\s*1\.5rem/, "p(6) from failed site must not leak");
+  assert.doesNotMatch(css, /54\.6% 0?\.245 262\.881/, "bg(blue_600) from failed site must not leak");
   assert.match(js, /border_w\(/, "failed call site left unrewritten");
 });
 
@@ -741,7 +741,7 @@ test("preserves strict left-to-right single evaluation order, short-circuits on 
 
   const res = await bundleEntry(null, {}, orderCodeFixed);
   assert.equal(res.warnings.length, 0);
-  const radiusRuleMatch = res.css.match(/\.([a-z0-9]+)\{--ui-radius:var\((--x-[a-z0-9]+)\)\}/);
+  const radiusRuleMatch = res.css.match(/\.([a-z0-9]+)\s*\{\s*--ui-radius:\s*var\((--x-[a-z0-9]+)\);?\s*\}/);
   assert.ok(radiusRuleMatch, "set_len_px emits cascade-safe private --x-* CSS rule for --ui-radius");
   const [, radiusCls, radiusPrivateVar] = radiusRuleMatch;
   const mod = await import(`data:text/javascript;base64,${Buffer.from(res.js).toString("base64")}`);
@@ -789,7 +789,7 @@ test("preserves strict left-to-right single evaluation order, short-circuits on 
     }
   `);
   assert.equal(deadDynOnly.warnings.length, 0);
-  assert.ok(deadDynOnly.css.includes("width:100%"));
+  assert.match(deadDynOnly.css, /width:\s*100%/);
   assert.ok(!deadDynOnly.css.includes("var(--x-"), "0 dynamic --x-* CSS rules emitted for overwritten dynamic op");
 
   // IIFE hazard guards: await / yield / arguments / super when IIFE is needed, vs safe non-IIFE await
@@ -818,7 +818,7 @@ test("preserves strict left-to-right single evaluation order, short-circuits on 
   `;
   const awaitSafe = await bundleEntry(null, {}, awaitSafeCode);
   assert.equal(awaitSafe.warnings.length, 0);
-  assert.match(awaitSafe.css, /width:var\(--x-[a-z0-9]+\)/);
+  assert.match(awaitSafe.css, /width:\s*var\(--x-[a-z0-9]+\)/);
 });
 
 test("maintains canonical float parity between uncompiled Gleam, static compile, and compiled dynamic --x-* runtime values", async () => {
@@ -863,7 +863,7 @@ test("maintains canonical float parity between uncompiled Gleam, static compile,
     }
   `;
 
-  const { js, css, warnings } = await bundleEntry(null, {}, entryCode);
+  const { js, css, warnings } = await bundleEntry(null, { lightningcss: false }, entryCode);
   assert.equal(warnings.length, 0);
   const mod = await import(`data:text/javascript;base64,${Buffer.from(js).toString("base64")}`);
   const lv = varMod.len_var("--parity-len");
@@ -927,7 +927,7 @@ test("regression: canonical float parity between static compile and dynamic --x-
       };
     }
   `;
-  const { js, css, warnings } = await bundleEntry(null, {}, entryCode);
+  const { js, css, warnings } = await bundleEntry(null, { lightningcss: false }, entryCode);
   assert.equal(warnings.length, 0);
   const mod = await import(`data:text/javascript;base64,${Buffer.from(js).toString("base64")}`);
   const staticPctVal = css.match(/\{width:([^}]+%)\}/)?.[1];
@@ -1007,14 +1007,14 @@ test("resolves const vs let/var, export * barrels, explicit precedence, ambiguit
   const graphRes = await bundleEntry(graphEntry);
   const lusxWarnings = graphRes.warnings.filter((w) => w.plugin === "lusx");
   assert.equal(lusxWarnings.length, 3, "letPad, varPad, and ambiguous dup warn while barrel/explicit/diamond/cycle/const fold");
-  assert.ok(graphRes.css.includes("border-top-width:4px"), "aliasedPad folded");
-  assert.ok(graphRes.css.includes("background-color:oklch(69.6% 0.17 162.48)"), "0-arg getter brand() folded");
-  assert.ok(graphRes.css.includes("margin-top:2rem"), "diamond shared=8 folded");
-  assert.ok(graphRes.css.includes("background-color:oklch(76.9% 0.188 70.08)"), "explicit export accent overrides export *");
-  assert.ok(!graphRes.css.includes("54.6% 0.245 262.881") && !graphRes.css.includes("63.7% 0.237 25.331"), "shadowed export * accent colors absent");
-  assert.ok(graphRes.css.includes("border-top-width:2px"), "cycle cycVal & constPad folded");
-  assert.ok(graphRes.css.includes("margin-top:1rem"), "cycle cycOther=4 folded");
-  assert.ok(!graphRes.css.includes("border-top-width:6px"), "varPad=6 / ambiguous dup=6 not statically folded");
+  assert.match(graphRes.css, /border-top-width:\s*4px/, "aliasedPad folded");
+  assert.match(graphRes.css, /background-color:\s*oklch\(69\.6% 0?\.17 162\.48\)/, "0-arg getter brand() folded");
+  assert.match(graphRes.css, /margin-top:\s*2rem/, "diamond shared=8 folded");
+  assert.match(graphRes.css, /background-color:\s*oklch\(76\.9% 0?\.188 70\.08\)/, "explicit export accent overrides export *");
+  assert.ok(!/54\.6% 0?\.245 262\.881/.test(graphRes.css) && !/63\.7% 0?\.237 25\.331/.test(graphRes.css), "shadowed export * accent colors absent");
+  assert.match(graphRes.css, /border-top-width:\s*2px/, "cycle cycVal & constPad folded");
+  assert.match(graphRes.css, /margin-top:\s*1rem/, "cycle cycOther=4 folded");
+  assert.doesNotMatch(graphRes.css, /border-top-width:\s*6px/, "varPad=6 / ambiguous dup=6 not statically folded");
 
   // 2. Two-consumer watch rebuild (addWatchFile + stale CSS removal when token changes or site removed)
   const watchTokens = join(dir, "watch_tokens.mjs");
@@ -1083,12 +1083,12 @@ test("resolves const vs let/var, export * barrels, explicit precedence, ambiguit
 
   // Build 1: initial build
   const b1 = await bundleEntry(watchEntry, {}, null, { plugin: spyPlugin });
-  assert.ok(b1.css.includes("background-color:oklch(54.6% 0.245 262.881)"));
-  assert.ok(b1.css.includes("margin-top:2.5rem"));
-  assert.ok(b1.css.includes("padding-top:0.5rem"));
+  assert.match(b1.css, /background-color:\s*oklch\(54\.6% 0?\.245 262\.881\)/);
+  assert.match(b1.css, /margin-top:\s*2\.5rem/);
+  assert.match(b1.css, /padding-top:\s*0?\.5rem/);
   // Dead tree-shaken module emits 0 CSS
-  assert.ok(!b1.css.includes("63.7% 0.237 25.331"), "dead_mod red_500 must not emit CSS");
-  assert.ok(!b1.css.includes("margin-top:3rem"), "dead_mod m(12) must not emit CSS");
+  assert.doesNotMatch(b1.css, /63\.7% 0?\.237 25\.331/, "dead_mod red_500 must not emit CSS");
+  assert.doesNotMatch(b1.css, /margin-top:\s*3rem/, "dead_mod m(12) must not emit CSS");
   const deadEntry = Object.entries(b1.output.find((o) => o.type === "chunk").modules)
     .find(([id]) => id.replace(/\\/g, "/") === deadMod.replace(/\\/g, "/"));
   assert.ok(!deadEntry || deadEntry[1].renderedLength === 0, "dead_mod.mjs must have renderedLength === 0");
@@ -1105,16 +1105,16 @@ test("resolves const vs let/var, export * barrels, explicit precedence, ambiguit
   rawPlugin.watchChange(watchTokens);
   watchedByConsumer.clear();
   const b2 = await bundleEntry(watchEntry, {}, null, { plugin: spyPlugin });
-  assert.ok(b2.css.includes("background-color:oklch(69.6% 0.17 162.48)"));
-  assert.ok(!b2.css.includes("54.6% 0.245 262.881"), "stale token CSS rule removed after token change");
+  assert.match(b2.css, /background-color:\s*oklch\(69\.6% 0?\.17 162\.48\)/);
+  assert.doesNotMatch(b2.css, /54\.6% 0?\.245 262\.881/, "stale token CSS rule removed after token change");
 
   // Build 3: remove call site from consumerA -> consumerA stale CSS (margin-top:2.5rem) removed while consumerB stays
   await writeFile(consumerA, `export const aStyle = () => ({ s: {} });`);
   rawPlugin.watchChange(consumerA);
   const b3 = await bundleEntry(watchEntry, {}, null, { plugin: spyPlugin });
-  assert.ok(!b3.css.includes("margin-top:2.5rem"), "stale consumerA CSS removed when site removed");
-  assert.ok(b3.css.includes("background-color:oklch(69.6% 0.17 162.48)"));
-  assert.ok(b3.css.includes("padding-top:0.5rem"));
+  assert.doesNotMatch(b3.css, /margin-top:\s*2\.5rem/, "stale consumerA CSS removed when site removed");
+  assert.match(b3.css, /background-color:\s*oklch\(69\.6% 0?\.17 162\.48\)/);
+  assert.match(b3.css, /padding-top:\s*0?\.5rem/);
   assert.equal(lastCss, b3.css);
 });
 
@@ -1166,10 +1166,10 @@ test("lusx_gen --check passes cleanly on repo specs and rejects malformed specs 
 
 test("emits deterministic Tailwind v4 CSS SHA-256 and pinned v4 invariants (oklch, rem breakpoints, calc line-height, rounded_sm)", async () => {
   // V1 UTF-16 hash/spec unit tests remain pinned in `lusx_core_test.gleam`;
-  // fixture outputs here reflect migrated Tailwind v4 (tailwindcss@4.3.5) defaults.
+  // raw fixture outputs (`lightningcss: false`) remain pinned to exact Tailwind v4 bytes.
   const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
-  const cardMedia = await bundleEntry(CARD_FIXTURE, { darkMode: "media" });
+  const cardMedia = await bundleEntry(CARD_FIXTURE, { darkMode: "media", lightningcss: false });
   assert.equal(Buffer.byteLength(cardMedia.css), 3033);
   assert.equal(
     sha256(cardMedia.css),
@@ -1182,14 +1182,14 @@ test("emits deterministic Tailwind v4 CSS SHA-256 and pinned v4 invariants (oklc
   assert.ok(cardMedia.css.includes(".xyzaqhzy{background-color:var(--x-6u5wxe)}"));
   assert.ok(cardMedia.css.includes(".xzshnten:hover{background-color:var(--x-opx81e)}"));
 
-  const cardClass = await bundleEntry(CARD_FIXTURE, { darkMode: "class" });
+  const cardClass = await bundleEntry(CARD_FIXTURE, { darkMode: "class", lightningcss: false });
   assert.equal(Buffer.byteLength(cardClass.css), 3002);
   assert.equal(
     sha256(cardClass.css),
     "fd83b761ef6dd2c762ff335a57f3188507bcccdeddd50f8cd2ab7b62fe082dac",
   );
 
-  const namedMedia = await bundleEntry(NAMED_FIXTURE, { darkMode: "media" });
+  const namedMedia = await bundleEntry(NAMED_FIXTURE, { darkMode: "media", lightningcss: false });
   assert.equal(Buffer.byteLength(namedMedia.css), 371);
   assert.equal(
     sha256(namedMedia.css),
@@ -1198,15 +1198,22 @@ test("emits deterministic Tailwind v4 CSS SHA-256 and pinned v4 invariants (oklc
   assert.ok(namedMedia.css.includes(".xnmsk7yg{--ui-surface:var(--x-xldknm)}"));
 
   // Pinned Tailwind v4 token checks for text_sm (unitless calc line-height) and rounded_sm (0.25rem)
-  const v4TokensRes = await bundleEntry(null, {}, `
+  const v4TokensSrc = `
     import { style } from ${JSON.stringify(resolve(BUILD_DIR, "lusx.mjs"))};
     import { text_sm, rounded_sm } from ${JSON.stringify(resolve(BUILD_DIR, "lusx/s.mjs"))};
     import { toList } from ${JSON.stringify(resolve(BUILD_DIR, "gleam.mjs"))};
     export const st = style(toList([text_sm, rounded_sm]));
-  `);
-  assert.equal(v4TokensRes.warnings.length, 0);
-  assert.ok(v4TokensRes.css.includes(".xiv4sf0o{line-height:calc(1.25 / 0.875)}"));
-  assert.ok(v4TokensRes.css.includes("{border-top-left-radius:0.25rem}"));
+  `;
+  const v4TokensRaw = await bundleEntry(null, { lightningcss: false }, v4TokensSrc);
+  assert.equal(v4TokensRaw.warnings.length, 0);
+  assert.ok(v4TokensRaw.css.includes(".xiv4sf0o{line-height:calc(1.25 / 0.875)}"));
+  assert.ok(v4TokensRaw.css.includes("{border-top-left-radius:0.25rem}"));
+
+  // Under default Lightning CSS, calc(1.25 / 0.875) folds cleanly to 1.42857 and 0.25rem trims to .25rem.
+  const v4TokensProcessed = await bundleEntry(null, {}, v4TokensSrc, { output: { minify: true } });
+  assert.equal(v4TokensProcessed.warnings.length, 0);
+  assert.ok(v4TokensProcessed.css.includes(".xiv4sf0o{line-height:1.42857}"));
+  assert.ok(v4TokensProcessed.css.includes("{border-top-left-radius:.25rem}"));
 });
 
 test("legacy JS engine files are deleted in Step 3", () => {
@@ -1277,9 +1284,9 @@ test("Step 3 split-bundle E2E compiles c.alpha and w_frac via __fmt_color_alpha 
   const combinedCode = chunks.map((c) => c.code).join("\n");
   assert.match(combinedCode, /__fmt_color_alpha/, "dynamic c.alpha lowers to __fmt_color_alpha");
   assert.match(combinedCode, /__fmt_frac/, "partial-static w_frac lowers to __fmt_frac");
-  assert.ok(css.includes("background-color:var(--x-"));
-  assert.ok(css.includes("border-color:var(--x-"));
-  assert.ok(css.includes("width:var(--x-"));
+  assert.match(css, /background-color:\s*var\(--x-/);
+  assert.match(css, /border-color:\s*var\(--x-/);
+  assert.match(css, /width:\s*var\(--x-/);
 
   // Positive control: live chunk modules have renderedLength > 0
   for (const liveFile of [entry, chunkA, chunkB]) {
@@ -1322,16 +1329,22 @@ test("examples/lusx builds with 0 warnings, emits Tailwind v4 CSS, and keeps lus
 
   const exampleEntry = resolve(exampleRoot, "entry.mjs");
   const exampleLusxBuild = resolve(exampleRoot, "build/dev/javascript/lusx");
-  const { js, css, warnings, output } = await bundleEntry(exampleEntry, {
-    fileName: "lusx.css",
-    darkMode: { selector: '[data-theme="dark"]' },
-  });
+  const { js, css, warnings, output } = await bundleEntry(
+    exampleEntry,
+    {
+      fileName: "lusx.css",
+      darkMode: { selector: '[data-theme="dark"]' },
+    },
+    null,
+    { output: { minify: true } },
+  );
 
   assert.equal(warnings.length, 0, `unexpected warnings in examples/lusx: ${warnings.map((w) => w.message).join("; ")}`);
   assert.ok(css.length > 0, "examples/lusx must emit non-empty lusx.css");
+  assert.equal(css.includes("\n"), false, "examples/lusx minified build emits single-line Lightning CSS");
   assert.match(css, /oklch\(/, "examples/lusx CSS contains Tailwind v4 oklch(...) colors");
-  assert.ok(css.includes("@media (min-width: 48rem)"), "examples/lusx CSS contains Tailwind v4 rem breakpoint");
-  assert.ok(css.includes("calc(1.25 / 0.875)"), "examples/lusx CSS contains Tailwind v4 calc(...) line-height");
+  assert.ok(css.includes("@media (width>=48rem)"), "examples/lusx CSS contains merged Tailwind v4 rem breakpoint");
+  assert.ok(css.includes("line-height:1.42857"), "examples/lusx CSS contains folded Tailwind v4 line-height");
 
   // Note: `lusx_example.gleam:accent_to_color` dynamically selects between 4 `c.*` Color
   // constants at runtime, so `lusx/c.mjs` retains only those 4 Color constants while
@@ -1380,8 +1393,8 @@ test("regression: dynamic c.hex and c.oklch lower via __fmt_color / __fmt_oklch 
   const combinedCode = chunks.map((c) => c.code).join("\n");
   assert.match(combinedCode, /__fmt_color/, "dynamic c.hex lowers via __fmt_color");
   assert.match(combinedCode, /__fmt_oklch/, "dynamic c.oklch lowers via __fmt_oklch");
-  assert.ok(css.includes("background-color:var(--x-"));
-  assert.ok(css.includes("color:var(--x-"));
+  assert.match(css, /background-color:\s*var\(--x-/);
+  assert.match(css, /color:\s*var\(--x-/);
 
   // Positive control: chunkDyn is live
   assert.ok(
@@ -1446,8 +1459,8 @@ test("regression: reassigned top-level function getter is NOT folded statically 
   // Both border_w(pad()) and border_w(localPad()) MUST warn (not statically folded as 1!)
   const lusxWarnings = warnings.filter((w) => w.plugin === "lusx");
   assert.equal(lusxWarnings.length, 2, "reassigned pad() / localPad() must not statically fold border_w");
-  assert.ok(!css.includes("padding-top:0.25rem"), "p(1) from initial function body must NOT be folded");
-  assert.match(css, /padding-top:var\(--x-[a-z0-9]+\)/, "p(pad()) compiles as dynamic var");
+  assert.doesNotMatch(css, /padding-top:\s*0?\.25rem/, "p(1) from initial function body must NOT be folded");
+  assert.match(css, /padding-top:\s*var\(--x-[a-z0-9]+\)/, "p(pad()) compiles as dynamic var");
 
   const mod = await import(`data:text/javascript;base64,${Buffer.from(js).toString("base64")}`);
   const res = mod.runDynamic();
@@ -1472,8 +1485,8 @@ test("regression: top-level TDZ getter call before const init is NOT folded and 
   `;
   const tdzRes = await bundleEntry(null, {}, tdzCode);
   assert.equal(tdzRes.warnings.length, 0);
-  assert.ok(!tdzRes.css.includes("padding-top:1rem"), "TDZ getter before const n must NOT statically fold p(4)");
-  assert.match(tdzRes.css, /padding-top:var\(--x-[a-z0-9]+\)/, "TDZ getter lowers as dynamic var preserving runtime eval");
+  assert.doesNotMatch(tdzRes.css, /padding-top:\s*1rem/, "TDZ getter before const n must NOT statically fold p(4)");
+  assert.match(tdzRes.css, /padding-top:\s*var\(--x-[a-z0-9]+\)/, "TDZ getter lowers as dynamic var preserving runtime eval");
   await assert.rejects(
     import(`data:text/javascript;base64,${Buffer.from(tdzRes.js).toString("base64")}`),
     /ReferenceError|Cannot access 'n' before initialization/,
@@ -1491,7 +1504,7 @@ test("regression: top-level TDZ getter call before const init is NOT folded and 
   `;
   const initRes = await bundleEntry(null, {}, initCode);
   assert.equal(initRes.warnings.length, 0);
-  assert.ok(initRes.css.includes("padding-top:1rem"), "post-init getter folds statically to p(4)");
+  assert.match(initRes.css, /padding-top:\s*1rem/, "post-init getter folds statically to p(4)");
   assert.ok(!initRes.css.includes("var(--x-"), "post-init getter emits zero dynamic vars");
   const mod = await import(`data:text/javascript;base64,${Buffer.from(initRes.js).toString("base64")}`);
   assert.equal(mod.after.s.pt, "xpn4vrmr");
@@ -1536,7 +1549,7 @@ test("regression: watch-mode catalog.mjs reload invalidates plannerCache and emi
 
   // Build 1: original blue_600 from copied catalog.mjs
   const b1 = await bundleEntry(consumerPath, {}, null, { plugin: spyPlugin });
-  assert.ok(b1.css.includes("background-color:oklch(54.6% 0.245 262.881)"));
+  assert.match(b1.css, /background-color:\s*oklch\(54\.6% 0?\.245 262\.881\)/);
   assert.ok(watched.has(catalogPath), "consumer must watch lusx/internal/catalog.mjs");
 
   // Mutate copied catalog.mjs and trigger watchChange -> must invalidate plannerCache and reload updated catalog
@@ -1546,8 +1559,8 @@ test("regression: watch-mode catalog.mjs reload invalidates plannerCache and emi
   rawPlugin.watchChange(catalogPath);
 
   const b2 = await bundleEntry(consumerPath, {}, null, { plugin: spyPlugin });
-  assert.ok(b2.css.includes("background-color:#123456"), "reloaded catalog.mjs emits updated CSS rule");
-  assert.ok(!b2.css.includes("54.6% 0.245 262.881"), "stale plannerCache CSS rule must not remain");
+  assert.match(b2.css, /background-color:\s*#123456/, "reloaded catalog.mjs emits updated CSS rule");
+  assert.doesNotMatch(b2.css, /54\.6% 0?\.245 262\.881/, "stale plannerCache CSS rule must not remain");
 });
 
 test("regression: recognizes Gleam list helpers under physical node_modules", async (t) => {
@@ -1572,6 +1585,70 @@ test("regression: recognizes Gleam list helpers under physical node_modules", as
 
   const res = await bundleEntry(consumerPath);
   assert.deepEqual(res.warnings, []);
-  assert.match(res.css, /display:flex/);
-  assert.match(res.css, /padding-top:1rem/);
+  assert.match(res.css, /display:\s*flex/);
+  assert.match(res.css, /padding-top:\s*1rem/);
+});
+
+test("Lightning CSS processes emitted CSS by default, follows output.minify, and supports targets/lowering/prefixing/errorRecovery", async () => {
+  const sampleCode = `
+    import { style } from ${JSON.stringify(resolve(BUILD_DIR, "lusx.mjs"))};
+    import { flex, select_none, text_sm, bg, md, p } from ${JSON.stringify(resolve(BUILD_DIR, "lusx/s.mjs"))};
+    import { blue_600 } from ${JSON.stringify(resolve(BUILD_DIR, "lusx/c.mjs"))};
+    import { toList } from ${JSON.stringify(resolve(BUILD_DIR, "gleam.mjs"))};
+    export const st = style(toList([flex, select_none, text_sm, bg(blue_600), md(toList([p(4)]))]));
+  `;
+
+  // 1. Default (output.minify omitted -> formatted Lightning CSS, no default targets)
+  const formatted = await bundleEntry(null, {}, sampleCode);
+  assert.equal(formatted.warnings.length, 0);
+  assert.ok(formatted.css.includes("\n"), "formatted CSS expected when output.minify is omitted");
+  assert.ok(formatted.css.includes("line-height: 1.42857;"), formatted.css);
+  assert.ok(!formatted.css.includes("-webkit-user-select"), formatted.css);
+  assert.equal(formatted.css.match(/@media\s*\(width\s*>=\s*48rem\)/g)?.length, 1, formatted.css);
+
+  // 2. output.minify: true -> minified automatically, smaller than raw fold output
+  const raw = await bundleEntry(null, { lightningcss: false }, sampleCode);
+  const minified = await bundleEntry(null, {}, sampleCode, { output: { minify: true } });
+  assert.equal(minified.css.includes("\n"), false, minified.css);
+  assert.ok(Buffer.byteLength(minified.css) < Buffer.byteLength(raw.css), "minified Lightning CSS should shrink output");
+  assert.equal(minified.capturedCss, minified.css);
+
+  // 3. Explicit lightningcss.minify overrides output.minify
+  const forcedMin = await bundleEntry(null, { lightningcss: { minify: true } }, sampleCode, { output: { minify: false } });
+  assert.equal(forcedMin.css, minified.css);
+  const forcedPretty = await bundleEntry(null, { lightningcss: { minify: false } }, sampleCode, { output: { minify: true } });
+  assert.equal(forcedPretty.css, formatted.css);
+
+  // 4. Targets: browser strings, named presets, and native Lightning CSS Targets objects
+  const safariStr = await bundleEntry(null, { lightningcss: { minify: true, targets: ["chrome111", "safari16.4", "node22"] } }, sampleCode);
+  const safariObj = await bundleEntry(null, {
+    lightningcss: { minify: true, targets: { chrome: 111 << 16, safari: (16 << 16) | (4 << 8) } },
+  }, sampleCode);
+  assert.equal(safariStr.css, safariObj.css);
+  assert.ok(safariStr.css.includes("-webkit-user-select:none;user-select:none"), safariStr.css);
+  assert.ok(safariStr.css.includes("oklch(54.6% .245 262.881)"), safariStr.css);
+
+  const legacy = await bundleEntry(null, { lightningcss: { minify: true, targets: "es2020" } }, sampleCode);
+  assert.ok(!legacy.css.includes("oklch("), legacy.css);
+  assert.ok(legacy.css.includes("@media (min-width:48rem)"), legacy.css);
+  assert.ok(legacy.css.includes("-webkit-user-select:none;user-select:none"), legacy.css);
+
+  // 5. Invalid CSS surfaces Lightning CSS error by default, or warns + recovers under errorRecovery: true
+  const invalidMediaCode = `
+    import { style } from ${JSON.stringify(resolve(BUILD_DIR, "lusx.mjs"))};
+    import { flex, media } from ${JSON.stringify(resolve(BUILD_DIR, "lusx/s.mjs"))};
+    import { toList } from ${JSON.stringify(resolve(BUILD_DIR, "gleam.mjs"))};
+    export const st = style(toList([flex, media("(broken {", toList([flex]))]));
+  `;
+  await assert.rejects(
+    bundleEntry(null, {}, invalidMediaCode),
+    /\[lusx\] Lightning CSS failed to transform lusx\.css/,
+  );
+  const recovered = await bundleEntry(null, { lightningcss: { errorRecovery: true } }, invalidMediaCode);
+  assert.ok(recovered.warnings.some((w) => /Lightning CSS:/.test(w.message)), "expected Lightning CSS warning under errorRecovery");
+  assert.match(recovered.css, /display:\s*flex/);
+
+  // 6. Eager validation of bad options / targets
+  assert.throws(() => lusxPlugin({ lightningcss: { targets: "invalidbrowser1" } }), /Unsupported Lightning CSS target/);
+  assert.throws(() => lusxPlugin({ lightningcss: "nope" }), /must be a boolean or an options object/);
 });

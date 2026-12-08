@@ -83,6 +83,8 @@ export default defineConfig({
     lusxPlugin({
       fileName: "lusx.css",
       darkMode: { selector: '[data-theme="dark"]' }, // or "media" | "class"
+      // Lightning CSS runs on emitted CSS by default (follows `output.minify`):
+      // lightningcss: { targets: ["chrome111", "safari16.4"] }, // or `false` to opt out
     }),
   ],
   output: {
@@ -104,7 +106,7 @@ See the full runnable browser app in [`examples/lusx/`](../../examples/lusx/).
 | **Public Gleam API** | `src/lusx.gleam`, `src/lusx/{s,c,var}.gleam` | `Style`, `Decl`, `ColorVar`/`LenVar`, composition (`merge`, `when`, `opt`), `lui` Node/Part mounting (`apply`, `inline`, `part`, `part_inline`), generated utilities & Tailwind v4 colors |
 | **Pure Gleam Core & Planner** | `src/lusx/internal/{ir,fmt,hash,meta,fold,catalog,planner,uncompiled}.gleam` | Typed `Slot`/`Condition`/`Decl` ADTs, canonical value formatting, dual 32-bit FNV-1a UTF-16 hashing, deterministic cascade sorting & CSS rendering, extraction planner (`ExprNode` IR → `ModulePlan` + `Diagnostic`), and uncompiled `gleam test` fallback |
 | **Thin Browser Runtime** | `src/lusx_runtime_ffi.mjs` | Minimal compiled style merge, dynamic variable cleanup, and individually tree-shakable `__fmt_*` formatters (zero imports from `s`, `c`, `catalog`, or `planner`) |
-| **Shared Engine & Gleam Rolldown Adapter** | `plugin/{engine,gleam,rolldown}.mjs` | Dialect-agnostic extraction engine (`engine.mjs`) + Gleam dialect (`gleam.mjs`) + Rolldown adapter (`rolldown.mjs`) using built-in `rolldown/utils` `parseSync` and `RolldownMagicString` |
+| **Shared Engine & Gleam Rolldown Adapter** | `plugin/{engine,gleam,lightningcss,rolldown}.mjs` | Dialect-agnostic extraction engine (`engine.mjs`) + Gleam dialect (`gleam.mjs`) + Lightning CSS artifact processor (`lightningcss.mjs`) + Rolldown adapter (`rolldown.mjs`) using built-in `rolldown/utils` `parseSync` and `RolldownMagicString` |
 | **Offline Gleam Codegen & Sync Tools** | `dev/lusx_gen.gleam`, `dev/lusx_sync_tw4.gleam`, `spec/` | Single-source JSON catalog (`spec/lusx-catalog.json`) + pinned `tailwindcss@4.3.5` `@theme` snapshot (`spec/upstream/tailwind-v4-theme.css`) generating `c.gleam`, `s.gleam`, `internal/catalog.gleam`, and `internal/meta.gleam` |
 
 ---
@@ -114,7 +116,7 @@ See the full runnable browser app in [`examples/lusx/`](../../examples/lusx/).
 Run from repository root or inside `packages/lusx/`:
 
 ```sh
-# Build & test (40 Gleam tests + 26 Rolldown E2E plugin tests, incl. examples/lusx)
+# Build & test (40 Gleam tests + 27 Rolldown E2E plugin tests, incl. examples/lusx)
 pnpm --filter lusx run build
 pnpm --filter lusx run test
 pnpm --filter lusx run format:check

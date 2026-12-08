@@ -16,6 +16,12 @@ const PACKAGE_ROOT = resolve(import.meta.dirname, "..");
 const GLEAM_ROOT = resolve(PACKAGE_ROOT, "../lusx/build/dev/javascript/lusx");
 const BLUE = "oklch(62.3% 0.214 259.815)";
 const RED = "oklch(63.7% 0.237 25.331)";
+const normalizeCssValue = (value) => value.replace(/\b0(\.\d+)/g, "$1").trim();
+const normalizeDecl = (decl) => {
+  const idx = decl.indexOf(":");
+  if (idx === -1) return decl.trim();
+  return `${decl.slice(0, idx).trim()}:${normalizeCssValue(decl.slice(idx + 1).replace(/;\s*$/, ""))}`;
+};
 const DSL = `import { style, props, attrs, inlineProps, inlineAttrs } from "lusx-ts";
 import * as s from "lusx-ts/s";`;
 
@@ -29,7 +35,7 @@ async function fixture(t, files) {
   return root;
 }
 
-async function bundle(input, { onUnsupported, sourcemap = false, plugins = [], external, pluginFactory = lusxPlugin } = {}) {
+async function bundle(input, { onUnsupported, sourcemap = false, plugins = [], external, pluginFactory = lusxPlugin, minify, lightningcss } = {}) {
   const warnings = [];
   const transformedById = new Map();
   const build = await rolldown({
@@ -37,7 +43,7 @@ async function bundle(input, { onUnsupported, sourcemap = false, plugins = [], e
     external,
     transform: { jsx: "react" },
     onwarn(warning) { warnings.push(warning); },
-    plugins: [...plugins, pluginFactory({ onUnsupported }), {
+    plugins: [...plugins, pluginFactory({ onUnsupported, ...(lightningcss !== undefined ? { lightningcss } : {}) }), {
       name: "observe-lusx-transform",
       transform(code, id) {
         transformedById.set(id, code);
@@ -45,7 +51,12 @@ async function bundle(input, { onUnsupported, sourcemap = false, plugins = [], e
     }],
   });
   try {
-    const { output } = await build.generate({ dir: dirname(input), format: "esm", sourcemap });
+    const { output } = await build.generate({
+      dir: dirname(input),
+      format: "esm",
+      sourcemap,
+      ...(minify !== undefined ? { minify } : {}),
+    });
     const chunks = output.filter((item) => item.type === "chunk");
     const entry = chunks.find((chunk) => chunk.isEntry);
     const css = output.find((item) => item.type === "asset" && item.fileName === "lusx.css");
@@ -63,8 +74,14 @@ function execute(entry) {
 }
 
 function ruleClass(css, declaration) {
-  for (const [, name, body] of css.matchAll(/\.(x[a-z0-9]+)\{([^{}]+)\}/g)) {
-    if (body === declaration) return name;
+  const target = normalizeDecl(declaration);
+  for (const [, selectors, body] of css.matchAll(/([^{}@]+)\{([^{}]+)\}/g)) {
+    const decls = body.split(";").map((d) => d.trim()).filter(Boolean).map(normalizeDecl);
+    if (!decls.includes(target)) continue;
+    for (const sel of selectors.split(",")) {
+      const m = sel.trim().match(/^\.(x[a-z0-9]+)$/);
+      if (m) return m[1];
+    }
   }
   assert.fail(`missing CSS rule for ${declaration}:\n${css}`);
 }
@@ -132,8 +149,8 @@ export const dynamicAttrs = (size) => inlineAttrs([s.hPx(size)]);` });
   const error = new Error("overwritten operand failed");
   assert.throws(() => mod.overwritten(() => { calls++; throw error; }), (thrown) => thrown === error);
   assert.equal(calls, 2);
-  assert.doesNotMatch(css, /width:var\(/);
-  const variable = css.match(/height:var\((--x-[a-z0-9]+)\)/)?.[1];
+  assert.doesNotMatch(css, /width:\s*var\(/);
+  const variable = css.match(/height:\s*var\((--x-[a-z0-9]+)\)/)?.[1];
   assert.ok(variable);
   const cls = ruleClass(css, `height:var(${variable})`);
   assert.deepEqual(mod.dynamicProps(17), { className: cls, style: { [variable]: "17px" } });
@@ -154,8 +171,8 @@ export const directAttrs = (a, b, c) => inlineAttrs([s.wPx(a()), s.hPx(b()), s.w
     assert.deepEqual(order, ["a", "b", "c"], fn.name);
     return result;
   }
-  const width = css.match(/width:var\((--x-[a-z0-9]+)\)/)?.[1];
-  const height = css.match(/height:var\((--x-[a-z0-9]+)\)/)?.[1];
+  const width = css.match(/width:\s*var\((--x-[a-z0-9]+)\)/)?.[1];
+  const height = css.match(/height:\s*var\((--x-[a-z0-9]+)\)/)?.[1];
   assert.ok(width && height);
   const classes = [ruleClass(css, `width:var(${width})`), ruleClass(css, `height:var(${height})`)].join(" ");
   const props = run(mod.viaProps);
@@ -218,7 +235,7 @@ export class View {
 const get = () => 24;` });
   const { entry, css } = await bundle(join(root, "entry.ts"));
   const { run, View } = await execute(entry);
-  const variable = css.match(/width:var\((--x-[a-z0-9]+)\)/)?.[1];
+  const variable = css.match(/width:\s*var\((--x-[a-z0-9]+)\)/)?.[1];
   assert.ok(variable);
   const expected = { className: ruleClass(css, `width:var(${variable})`), style: { [variable]: "24px" } };
   assert.deepEqual(run(), expected);
@@ -297,7 +314,7 @@ export const lazy = () => import("./lazy.mjs");`,
   const { stat, choose, combined, lazy } = await import(pathToFileURL(join(root, entry.fileName)));
   assert.deepEqual(stat, { className: [ruleClass(css, "display:flex"), ruleClass(css, "color:var(--accent)")].join(" ") });
   assert.deepEqual(combined, { class: ruleClass(css, "display:grid") });
-  const variable = css.match(/background-color:var\((--x-[a-z0-9]+)\)/)?.[1];
+  const variable = css.match(/background-color:\s*var\((--x-[a-z0-9]+)\)/)?.[1];
   assert.ok(variable);
   assert.deepEqual(choose(true), { className: ruleClass(css, `background-color:var(${variable})`), style: { [variable]: BLUE } });
   assert.deepEqual(choose(false).style, { [variable]: RED });
@@ -325,7 +342,7 @@ export const result = inlineProps([s.p(pad)]);`,
   try {
     const { entry, css } = await bundle(join(root, "entry.ts"));
     assert.equal((await execute(entry)).runtime, "runtime value");
-    assert.match(css, /padding-top:1rem/);
+    assert.match(css, /padding-top:\s*1rem/);
     assert.ok(reads.has(join(root, "tokens.ts")), "positive control: compiler read the referenced token");
     assert.ok(!reads.has(join(root, "unrelated.ts")), "compiler crawled an unrelated runtime module");
   } finally {
@@ -355,8 +372,8 @@ export const render = (n) => lx.to_class_string(toList([lx.style(toList([s.flex,
   ]);
   assert.deepEqual(ts.warnings, []);
   assert.deepEqual(gleam.warnings, []);
-  assert.match(ts.css, /:hover\{background-color:/);
-  assert.match(ts.css, /width:var\(--x-/);
+  assert.match(ts.css, /:hover\s*\{\s*background-color:/);
+  assert.match(ts.css, /width:\s*var\(--x-/);
   assert.equal(ts.css, gleam.css);
   assert.equal((await execute(ts.entry)).render(12).className, (await execute(gleam.entry)).render(12));
 });
@@ -416,8 +433,8 @@ function render() {
 }`,
     });
     const { entry, css } = await bundle(join(root, "entry.ts"));
-    assert.doesNotMatch(css, /padding-top:1rem/);
-    assert.match(css, /padding-top:var\(--x-/);
+    assert.doesNotMatch(css, /padding-top:\s*1rem/);
+    assert.match(css, /padding-top:\s*var\(--x-/);
     await assert.rejects(execute(entry), ReferenceError);
   });
 
@@ -431,7 +448,7 @@ function render() {
 }`,
     });
     const { entry, css } = await bundle(join(root, "entry.ts"));
-    assert.doesNotMatch(css, /padding-top:1rem/);
+    assert.doesNotMatch(css, /padding-top:\s*1rem/);
     await assert.rejects(execute(entry), ReferenceError);
   });
 
@@ -446,9 +463,9 @@ export const PAD = 4;
 export const getPad = () => 6;`,
     });
     const { entry, css } = await bundle(join(root, "b.ts"));
-    assert.doesNotMatch(css, /padding-top:1rem/);
-    assert.doesNotMatch(css, /margin-top:1\.5rem/);
-    assert.match(css, /padding-top:var\(--x-/);
+    assert.doesNotMatch(css, /padding-top:\s*1rem/);
+    assert.doesNotMatch(css, /margin-top:\s*1\.5rem/);
+    assert.match(css, /padding-top:\s*var\(--x-/);
     await assert.rejects(execute(entry), ReferenceError);
   });
 
@@ -464,7 +481,7 @@ export function render() {
 export const early = render();`,
     });
     const { entry, css } = await bundle(join(root, "a.ts"));
-    assert.doesNotMatch(css, /padding-top:1rem/);
+    assert.doesNotMatch(css, /padding-top:\s*1rem/);
     await assert.rejects(execute(entry), ReferenceError);
   });
 });
@@ -496,7 +513,7 @@ export const results = { card: UI.card, localPad: UI.localPad, mergedPad: UI.mer
   assert.deepEqual(results.card, { className: ruleClass(css, "display:flex") });
   assert.deepEqual(results.box, { className: ruleClass(css, "display:grid") });
   // Must NOT fold outer PAD = 8 (2rem) into either the namespace block or its merged continuation.
-  assert.doesNotMatch(css, /padding-top:2rem/);
+  assert.doesNotMatch(css, /padding-top:\s*2rem/);
   const localVarValues = Object.values(results.localPad.style);
   assert.equal(localVarValues.length, 4);
   for (const val of localVarValues) assert.equal(val, "1rem");
@@ -525,8 +542,8 @@ export const result = inlineProps([s.p(PAD)]);`,
   };
   const { entry, css } = await bundle(join(root, "entry.ts"), { plugins: [queryLoader] });
   // Disk tokens.ts has PAD = 8 (2rem); must NOT fold 2rem.
-  assert.doesNotMatch(css, /padding-top:2rem/);
-  assert.match(css, /padding-top:var\(--x-/);
+  assert.doesNotMatch(css, /padding-top:\s*2rem/);
+  assert.match(css, /padding-top:\s*var\(--x-/);
   const { result } = await execute(entry);
   const varValues = Object.values(result.style);
   assert.equal(varValues.length, 4);
@@ -550,6 +567,66 @@ export const dyn = inlineProps([s.p(PAD)]);
 `);
 
   const tsRes = await bundle(tsEntry);
-  assert.doesNotMatch(tsRes.css, /padding-top:1rem/);
-  assert.match(tsRes.css, /padding-top:var\(--x-/);
+  assert.doesNotMatch(tsRes.css, /padding-top:\s*1rem/);
+  assert.match(tsRes.css, /padding-top:\s*var\(--x-/);
+});
+
+test("Rolldown plugin processes CSS with Lightning CSS, follows output.minify, supports targets, and allows opting out", async (t) => {
+  const root = await fixture(t, {
+    "entry.ts": `${DSL}
+import * as c from "lusx-ts/c";
+export const box = inlineProps([
+  s.flex,
+  s.selectNone,
+  s.textSm,
+  s.bg(c.blue500),
+  s.md([s.p(4)]),
+]);`,
+  });
+  const entry = join(root, "entry.ts");
+
+  // Default Rolldown build (`output.minify` omitted / "dce-only") -> formatted Lightning CSS, no default targets.
+  const formatted = await bundle(entry);
+  assert.ok(formatted.css.includes("\n"), "Expected formatted CSS when output.minify is omitted");
+  assert.ok(formatted.css.includes("line-height: 1.42857;"), formatted.css);
+  assert.ok(formatted.css.includes("user-select: none;"), formatted.css);
+  assert.ok(!formatted.css.includes("-webkit-user-select"), formatted.css);
+  assert.equal(formatted.css.match(/@media\s*\(width\s*>=\s*48rem\)/g)?.length, 1, formatted.css);
+
+  // Rolldown `output.minify: true` -> minified Lightning CSS automatically.
+  const minified = await bundle(entry, { minify: true });
+  assert.equal(minified.css.includes("\n"), false, minified.css);
+  assert.ok(minified.css.includes("line-height:1.42857"), minified.css);
+  assert.equal(minified.css.match(/@media\s*\(width>=48rem\)/g)?.length, 1, minified.css);
+
+  // Explicit `lightningcss.minify` overrides `output.minify`.
+  const forcedMinify = await bundle(entry, { minify: false, lightningcss: { minify: true } });
+  assert.equal(forcedMinify.css, minified.css);
+  const forcedPretty = await bundle(entry, { minify: true, lightningcss: { minify: false } });
+  assert.equal(forcedPretty.css, formatted.css);
+
+  // Browser string targets and native Lightning CSS Targets objects produce identical output.
+  const safariStr = await bundle(entry, { minify: true, lightningcss: { targets: ["chrome111", "safari16.4"] } });
+  const safariObj = await bundle(entry, {
+    minify: true,
+    lightningcss: { targets: { chrome: 111 << 16, safari: (16 << 16) | (4 << 8) } },
+  });
+  assert.equal(safariStr.css, safariObj.css);
+  assert.ok(safariStr.css.includes("-webkit-user-select:none;user-select:none"), safariStr.css);
+  assert.ok(safariStr.css.includes("oklch(62.3% .214 259.815)"), safariStr.css);
+
+  // Older targets lower oklch and media query range syntax.
+  const legacy = await bundle(entry, { minify: true, lightningcss: { targets: ["chrome100", "safari15"] } });
+  assert.ok(!legacy.css.includes("oklch("), legacy.css);
+  assert.ok(legacy.css.includes("@media (min-width:48rem)"), legacy.css);
+
+  // Opt-out via `lightningcss: false` returns raw compiler output.
+  const raw = await bundle(entry, { minify: true, lightningcss: false });
+  assert.ok(raw.css.includes("line-height:calc(1.25 / 0.875)"), raw.css);
+  assert.ok(raw.css.includes("@media (min-width: 48rem)"), raw.css);
+  assert.ok(raw.css.includes("oklch(62.3% 0.214 259.815)"), raw.css);
+
+  // Invalid targets fail eagerly when constructing the plugin.
+  assert.throws(() => lusxPlugin({ lightningcss: { targets: "notabrowser1" } }), /Unsupported Lightning CSS target/);
+  assert.throws(() => lusxPlugin({ lightningcss: 123 }), /must be a boolean or an options object/);
 });

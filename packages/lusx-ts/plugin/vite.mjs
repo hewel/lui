@@ -2,6 +2,7 @@ import { posix } from "node:path";
 import MagicString from "magic-string";
 import { parseSync } from "vite";
 import { createLusxEngine, renderBundleCss, renderCss, stripQuery } from "../../lusx/plugin/engine.mjs";
+import { processCss, validateLightningCssOption } from "../../lusx/plugin/lightningcss.mjs";
 import { PACKAGE_NAME, createTsDialect } from "./ts.mjs";
 
 function fileKey(id) {
@@ -125,11 +126,21 @@ function cssHref(base, htmlFile, cssFile) {
 }
 
 export function lusx(options = {}) {
-  const { virtualModuleId = "virtual:lusx.css", fileName = "lusx.css", emitCss = true, onCss } = options;
+  const {
+    virtualModuleId = "virtual:lusx.css",
+    fileName = "lusx.css",
+    emitCss = true,
+    onCss,
+    lightningcss,
+  } = options;
+  validateLightningCssOption(lightningcss);
   const resolvedVirtualId = "\0" + virtualModuleId;
   const states = new Map();
   let config;
   let devServer;
+  let hasRootCssTarget = false;
+  let hasUserLightningTargets = false;
+  let userEnvCssTargets = new Set();
 
   function stateFor(environment) {
     const name = environment?.name ?? "client";
@@ -170,6 +181,16 @@ export function lusx(options = {}) {
   const pre = {
     name: "lusx:pre",
     enforce: "pre",
+    config(userConfig) {
+      hasRootCssTarget = userConfig.build?.cssTarget !== undefined;
+      hasUserLightningTargets = userConfig.css?.lightningcss?.targets !== undefined;
+      userEnvCssTargets = new Set();
+      if (userConfig.environments) {
+        for (const [envName, env] of Object.entries(userConfig.environments)) {
+          if (env?.build?.cssTarget !== undefined) userEnvCssTargets.add(envName);
+        }
+      }
+    },
     configEnvironment(name, { consumer = name === "client" ? "client" : "server", resolve }) {
       // Extract against the real package in dev and in server builds, where Vite
       // would otherwise resolve the import to an optimizer facade or external ID.
@@ -282,7 +303,27 @@ export function lusx(options = {}) {
     generateBundle: {
       order: "post",
       handler(_outputOptions, bundle) {
-        const css = renderBundleCss(stateFor(this.environment).moduleRules, bundle);
+        const envName = this.environment?.name ?? "client";
+        const envConfig = this.environment?.config ?? config;
+        const buildConfig = envConfig.build ?? config.build;
+        const viteLightning = envConfig.css?.lightningcss ?? config.css?.lightningcss;
+        const cssTransformer = envConfig.css?.transformer ?? config.css?.transformer;
+        const hasExplicitCssTarget = hasRootCssTarget || userEnvCssTargets.has(envName);
+        const defaultTargets = hasExplicitCssTarget
+          ? buildConfig?.cssTarget
+          : (hasUserLightningTargets || (cssTransformer !== "lightningcss" && viteLightning?.targets !== undefined))
+            ? viteLightning.targets
+            : buildConfig?.cssTarget;
+
+        const rawCss = renderBundleCss(stateFor(this.environment).moduleRules, bundle);
+        const css = processCss(rawCss, {
+          fileName,
+          lightningcss,
+          defaultMinify: Boolean(buildConfig?.cssMinify),
+          defaultTargets,
+          viteOptions: viteLightning,
+          warn: (warning) => this.warn(warning),
+        });
         onCss?.(css);
         if (!emitCss || !css || this.environment?.config?.consumer === "server" || config.build.ssr) return;
         const ref = this.emitFile({ type: "asset", name: fileName, source: css });

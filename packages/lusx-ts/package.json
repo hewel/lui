@@ -53,6 +53,7 @@
     "test": "pnpm run test:runtime && pnpm run test:rolldown && pnpm run test:vite && pnpm run test:types && pnpm run test:tarball"
   },
   "dependencies": {
+    "lightningcss": "^1.33.0",
     "magic-string": "^1.4.5"
   },
   "peerDependencies": {

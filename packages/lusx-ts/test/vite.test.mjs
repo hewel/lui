@@ -11,6 +11,12 @@ const PACKAGE_ROOT = resolve(import.meta.dirname, "..");
 const CSS_ID = "virtual:lusx.css";
 const BLUE = "oklch(62.3% 0.214 259.815)";
 const RED = "oklch(63.7% 0.237 25.331)";
+const normalizeCssValue = (value) => value.replace(/\b0(\.\d+)/g, "$1").trim();
+const normalizeDecl = (decl) => {
+  const idx = decl.indexOf(":");
+  if (idx === -1) return decl.trim();
+  return `${decl.slice(0, idx).trim()}:${normalizeCssValue(decl.slice(idx + 1).replace(/;\s*$/, ""))}`;
+};
 const tokens = (color) => `import { colorVar } from "lusx-ts";\nimport * as c from "lusx-ts/c";\nexport const BRAND = c.${color};\nexport const ACCENT = colorVar("--accent");`;
 const APP = `import { inlineProps, props, style, type Color } from "lusx-ts";
 import * as s from "lusx-ts/s";
@@ -54,8 +60,16 @@ function getAsset(output, pattern) {
 }
 
 function ruleClass(css, declaration) {
-  for (const [, name, body] of css.matchAll(/\.(x[a-z0-9]+)\{([^{}]+)\}/g)) {
-    if (body === declaration) return name;
+  const viteCss = css.match(/const __vite__css = ("(?:[^"\\]|\\.)*")/)?.[1];
+  const source = viteCss ? JSON.parse(viteCss) : css;
+  const target = normalizeDecl(declaration);
+  for (const [, selectors, body] of source.matchAll(/([^{}@]+)\{([^{}]+)\}/g)) {
+    const decls = body.split(";").map((d) => d.trim()).filter(Boolean).map(normalizeDecl);
+    if (!decls.includes(target)) continue;
+    for (const sel of selectors.split(",")) {
+      const m = sel.trim().match(/^\.(x[a-z0-9]+)$/);
+      if (m) return m[1];
+    }
   }
   assert.fail(`missing CSS rule for ${declaration}:\n${css}`);
 }
@@ -67,7 +81,13 @@ function stylesheetHref(html) {
 }
 
 function assertCascade(css, color) {
-  const expectedOrder = [`--lazy-accent:${color}`, "{padding-top:var(--x-", `:hover{background-color:${color}}`, "@media (min-width: 48rem)"];
+  const normColor = normalizeCssValue(color);
+  const expectedOrder = [
+    `--lazy-accent: ${normColor}`,
+    "padding-top: var(--x-",
+    `:hover {\n  background-color: ${normColor}`,
+    "@media (width >= 48rem)",
+  ];
   let previous = -1;
   for (const rule of expectedOrder) {
     const current = css.indexOf(rule);
@@ -104,8 +124,8 @@ export { serverOnly } from "./ServerOnly.ts";`,
     assert.match(css.file, /^assets\/lusx-[\w-]+\.css$/);
     assert.equal(stylesheetHref(getAsset(output, /^index\.html$/).text), `/app/${css.file}`);
     assertCascade(css.text, color);
-    assert.match(css.text, /background-color:var\(--x-[a-z0-9]+\)/);
-    assert.doesNotMatch(css.text, /z-index:9[12]\b/);
+    assert.match(css.text, /background-color:\s*var\(--x-[a-z0-9]+\)/);
+    assert.doesNotMatch(css.text, /z-index:\s*9[12]\b/);
     const entry = output.find((chunk) => chunk.type === "chunk" && chunk.isEntry);
     const lazy = output.find((chunk) => chunk.type === "chunk" && chunk.isDynamicEntry);
     assert.ok(entry.dynamicImports.includes(lazy.fileName));
@@ -114,7 +134,7 @@ export { serverOnly } from "./ServerOnly.ts";`,
   }
 
   const first = await client(BLUE);
-  assert.ok(!first.text.includes(RED));
+  assert.ok(!first.text.includes(normalizeCssValue(RED)));
   const ssr = await buildOutput(config, { ssr: true, rollupOptions: { input: join(config.root, "ssr.ts") } });
   assert.ok(!ssr.some((item) => item.type === "asset" && /\.(css|html)$/.test(item.fileName)));
   const serverEntry = ssr.find((item) => item.type === "chunk" && item.isEntry);
@@ -125,7 +145,7 @@ export { serverOnly } from "./ServerOnly.ts";`,
   const dyn = server.dynamic(6, { css: RED });
   const vars = {};
   for (const prop of ["padding-top", "padding-right", "padding-bottom", "padding-left", "background-color"]) {
-    const name = first.text.match(new RegExp(`${prop}:var\\((--x-[a-z0-9]+)\\)`))?.[1];
+    const name = first.text.match(new RegExp(`${prop}:\\s*var\\((--x-[a-z0-9]+)\\)`))?.[1];
     assert.ok(name, `missing dynamic rule for ${prop}`);
     vars[name] = prop === "background-color" ? RED : "1.5rem";
     assert.ok(dyn.className.split(" ").includes(ruleClass(first.text, `${prop}:var(${name})`)));
@@ -135,7 +155,7 @@ export { serverOnly } from "./ServerOnly.ts";`,
   await writeFile(join(config.root, "tokens.ts"), tokens("red500"));
   const second = await client(RED);
   assert.notEqual(first.file, second.file);
-  assert.ok(!second.text.includes(BLUE));
+  assert.ok(!second.text.includes(normalizeCssValue(BLUE)));
 });
 
 test("Vite library mode emits a standalone CSS asset when bundled", async (t) => {
@@ -165,7 +185,7 @@ test("Vite library mode extracts when lusx-ts is externalized and honors custom 
   });
   const css = getAsset(output, /\.css$/);
   assert.match(css.file, /^styles\/lusx-[\w-]+\.css$/, `Expected hashed library CSS asset, got ${css.file}`);
-  assert.ok(css.text.includes(`background-color:${BLUE}`), `Expected extracted CSS in externalized library build:\n${css.text}`);
+  assert.ok(css.text.includes(`background-color: ${normalizeCssValue(BLUE)}`), `Expected extracted CSS in externalized library build:\n${css.text}`);
   const entry = output.find((item) => item.type === "chunk" && item.isEntry);
   assert.ok(entry);
   assert.doesNotMatch(entry.code, /from\s*["']lusx-ts(?:\/s)?["']/, `Externalized library should not import root "lusx-ts" or "lusx-ts/s":\n${entry.code}`);
@@ -376,6 +396,110 @@ test("Vite dev refreshes early virtual CSS, invalidates remote token owners, and
     await unlink(join(config.root, "App.ts"));
     await change("unlink", "App.ts", [CSS_ID]);
     assert.equal(await transformed(CSS_ID), empty);
+  } finally {
+    await server.close();
+  }
+});
+
+test("Vite build processes CSS with Lightning CSS, inherits Vite build/css config, supports overrides, and leaves dev untouched", async (t) => {
+  const fixtureConfig = await fixture(t, {
+    "index.html": '<!doctype html><html><head><title>Lightning</title></head><body><script type="module" src="/main.ts"></script></body></html>',
+    "main.ts": `import "virtual:lusx.css";
+import { inlineProps } from "lusx-ts";
+import * as c from "lusx-ts/c";
+import * as s from "lusx-ts/s";
+export const box = inlineProps([
+  s.flex,
+  s.selectNone,
+  s.textSm,
+  s.bg(c.blue500),
+  s.md([s.p(4)]),
+]);
+document.body.className = box.className!;`,
+  });
+
+  async function runViteBuild(extraConfig = {}, pluginOptions = undefined) {
+    const result = await build({
+      ...fixtureConfig,
+      ...extraConfig,
+      plugins: [lusx(pluginOptions)],
+      build: { write: false, ...extraConfig.build },
+    });
+    const outputs = [result].flat().flatMap(({ output }) => output);
+    return getAsset(outputs, /\.css$/);
+  }
+
+  // 1. Default Vite production build: minified, calc folded, @media merged, Vite 8 baseline targets (-webkit-user-select + oklch preserved).
+  const prodDefault = await runViteBuild();
+  assert.equal(prodDefault.text.includes("\n"), false, `Expected minified CSS:\n${prodDefault.text}`);
+  assert.ok(prodDefault.text.includes("-webkit-user-select:none;user-select:none"), prodDefault.text);
+  assert.ok(prodDefault.text.includes("line-height:1.42857"), prodDefault.text);
+  assert.ok(prodDefault.text.includes("oklch(62.3% .214 259.815)"), prodDefault.text);
+  assert.equal(prodDefault.text.match(/@media\s*\(width>=48rem\)/g)?.length, 1, `Expected merged @media block:\n${prodDefault.text}`);
+
+  // 2. Inherits Vite build.cssMinify: false (formatted non-minified CSS).
+  const unminified = await runViteBuild({ build: { cssMinify: false } });
+  assert.ok(unminified.text.includes("\n"), "Expected formatted CSS when build.cssMinify is false");
+  assert.ok(unminified.text.includes("-webkit-user-select: none;"), unminified.text);
+  assert.ok(unminified.text.includes("line-height: 1.42857;"), unminified.text);
+
+  // 3. Inherits Vite build.cssTarget (older browsers lower oklch and @media range syntax, changing content hash).
+  const legacyTarget = await runViteBuild({ build: { cssTarget: ["chrome100", "safari15"] } });
+  assert.notEqual(legacyTarget.file, prodDefault.file, "Expected distinct content-hashed filename for lowered CSS");
+  assert.ok(!legacyTarget.text.includes("oklch("), `Expected oklch lowered for chrome100/safari15:\n${legacyTarget.text}`);
+  assert.ok(legacyTarget.text.includes("@media (min-width:48rem)"), legacyTarget.text);
+  assert.ok(legacyTarget.text.includes("-webkit-user-select:none;user-select:none"), legacyTarget.text);
+
+  // 4. Inherits build.cssTarget: false (no vendor prefixing or lowering).
+  const noCssTarget = await runViteBuild({ build: { cssTarget: false } });
+  assert.ok(!noCssTarget.text.includes("-webkit-user-select"), noCssTarget.text);
+  assert.ok(noCssTarget.text.includes("user-select:none"), noCssTarget.text);
+
+  // 5. Inherits css.lightningcss.targets when build.cssTarget is not explicitly set,
+  //    while build.cssTarget takes precedence when both are explicitly set, and cssModules is never inherited.
+  const viaViteLightning = await runViteBuild({
+    css: {
+      lightningcss: {
+        targets: { chrome: 100 << 16, safari: 15 << 16 },
+        cssModules: true,
+      },
+    },
+  });
+  assert.ok(!viaViteLightning.text.includes("oklch("), `Expected css.lightningcss.targets to lower oklch:\n${viaViteLightning.text}`);
+  assert.match(viaViteLightning.text, /\.xyqma3hy\{display:flex\}/, "cssModules must never rename lusx atomic hashes");
+
+  const cssTargetWins = await runViteBuild({
+    css: { lightningcss: { targets: { chrome: 100 << 16, safari: 15 << 16 } } },
+    build: { cssTarget: ["chrome111", "safari16.4"] },
+  });
+  assert.ok(cssTargetWins.text.includes("oklch(62.3% .214 259.815)"), cssTargetWins.text);
+
+  // 6. Plugin options override Vite config (targets: false, minify: false) and lightningcss: false opts out cleanly.
+  const pluginOverride = await runViteBuild({}, { lightningcss: { minify: false, targets: false } });
+  assert.ok(pluginOverride.text.includes("\n"));
+  assert.ok(!pluginOverride.text.includes("-webkit-user-select"), pluginOverride.text);
+
+  const optedOut = await runViteBuild({}, { lightningcss: false });
+  assert.ok(optedOut.text.includes("line-height:calc(1.25 / 0.875)"), optedOut.text);
+  assert.ok(optedOut.text.includes("@media (min-width: 48rem)"), optedOut.text);
+  assert.ok(optedOut.text.includes("oklch(62.3% 0.214 259.815)"), optedOut.text);
+  assert.ok(!optedOut.text.includes("-webkit-user-select"), optedOut.text);
+
+  // 7. Vite dev (`serve`) leaves `virtual:lusx.css` untouched by plugin Lightning CSS (native Vite CSS pipeline only).
+  const server = await createServer({
+    ...fixtureConfig,
+    plugins: [lusx({ lightningcss: { minify: true, targets: ["chrome100", "safari15"] } })],
+    server: { middlewareMode: true, ws: false, watch: null, preTransformRequests: false },
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  try {
+    const client = server.environments.client;
+    await client.transformRequest("/main.ts");
+    const devCss = await client.transformRequest(CSS_ID);
+    assert.ok(devCss?.code, "Expected virtual:lusx.css in dev");
+    assert.ok(devCss.code.includes("oklch(62.3% 0.214 259.815)"), "Dev CSS must not be lowered by plugin Lightning CSS");
+    assert.ok(devCss.code.includes("calc(1.25 / 0.875)"), "Dev CSS must not be folded by plugin Lightning CSS");
+    assert.ok(!devCss.code.includes("-webkit-user-select"), "Dev CSS must not be prefixed by plugin Lightning CSS");
   } finally {
     await server.close();
   }

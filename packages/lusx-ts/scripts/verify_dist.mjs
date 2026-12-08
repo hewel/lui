@@ -155,6 +155,7 @@ const ZERO_GLEAM_FORBIDDEN = [
   /^rolldown(?:\/|$)/i,
   /^vite(?:\/|$)/i,
   /^magic-string$/i,
+  /^lightningcss(?:\/|$)/i,
   /^node:/i,
 ];
 
@@ -163,7 +164,7 @@ const ZERO_GLEAM_CODE_MARKERS = [
   /\bfunction fold_to_slot_entries\b/,
   /\bfunction plan_module\b/,
   /from\s+["']node:/,
-  /from\s+["'](?:rolldown|vite|magic-string)(?:\/|["'])/,
+  /from\s+["'](?:rolldown|vite|magic-string|lightningcss)(?:\/|["'])/,
 ];
 
 for (const rel of ["./dist/runtime.js", "./dist/c.js", "./dist/var.js"]) {
@@ -198,13 +199,14 @@ const BROWSER_INDEX_FORBIDDEN = [
   /^rolldown(?:\/|$)/i,
   /^vite(?:\/|$)/i,
   /^magic-string$/i,
+  /^lightningcss(?:\/|$)/i,
   /^node:/i,
 ];
 
 const BROWSER_INDEX_CODE_MARKERS = [
   /\bfunction plan_module\b/,
   /from\s+["']node:/,
-  /from\s+["'](?:rolldown|vite|magic-string)(?:\/|["'])/,
+  /from\s+["'](?:rolldown|vite|magic-string|lightningcss)(?:\/|["'])/,
 ];
 
 for (const rel of ["./dist/index.js", "./dist/s.js"]) {
@@ -234,13 +236,13 @@ for (const rel of ["./dist/index.js", "./dist/s.js"]) {
 }
 
 // Verify plugin and compiler closures stay isolated and self-contained.
-const ROLLDOWN_ALLOWED_EXTERNALS = [/^rolldown(?:\/utils)?$/, /^node:/];
-const VITE_ALLOWED_EXTERNALS = [/^vite$/, /^magic-string$/, /^node:/];
+const ROLLDOWN_ALLOWED_EXTERNALS = [/^rolldown(?:\/utils)?$/, /^lightningcss$/, /^node:/];
+const VITE_ALLOWED_EXTERNALS = [/^vite$/, /^magic-string$/, /^lightningcss$/, /^node:/];
 
 for (const [rel, allowedExternals, forbidden] of [
   ["./dist/rolldown.js", ROLLDOWN_ALLOWED_EXTERNALS, [/^vite(?:\/|$)/, /^magic-string$/]],
   ["./dist/vite.js", VITE_ALLOWED_EXTERNALS, [/^rolldown(?:\/|$)/]],
-  ["./dist/_compiler.js", [], [/^node:/, /^rolldown(?:\/|$)/, /^vite(?:\/|$)/, /^magic-string$/]],
+  ["./dist/_compiler.js", [], [/^node:/, /^rolldown(?:\/|$)/, /^vite(?:\/|$)/, /^magic-string$/, /^lightningcss(?:\/|$)/]],
 ]) {
   const closure = getClosure(rel);
   for (const spec of closure.specifiers) {
@@ -513,16 +515,28 @@ export function render(pad: number) {
       return null;
     };
 
-    // Rolldown E2E via dist/rolldown.js
+    // Rolldown E2E via dist/rolldown.js (default formatted + minified output)
     let rdCss = "";
     const rdBundle = await rolldown({
       input: path.join(tmpDir, "entry.ts"),
       plugins: [rolldownEntry.lusxPlugin({ onCss: (css) => { rdCss = css; } })],
     });
     const rdOut = await rdBundle.generate({ format: "esm" });
+    const rdFormattedCss = rdCss;
+    await rdBundle.generate({ format: "esm", minify: true });
+    const rdMinCss = rdCss;
     await rdBundle.close();
 
-    assert(rdCss.includes("display:flex") && rdCss.includes("var(--accent)"), "dist/rolldown.js failed to emit expected JS-mode CSS");
+    assert(
+      /display:\s*flex/.test(rdFormattedCss) && rdFormattedCss.includes("var(--accent)"),
+      "dist/rolldown.js failed to emit expected formatted Lightning CSS output",
+    );
+    assert(
+      rdMinCss.includes("display:flex") &&
+        rdMinCss.includes("var(--accent)") &&
+        !rdMinCss.includes("\n"),
+      "dist/rolldown.js failed to emit expected minified Lightning CSS output",
+    );
     assert(
       rdOut.output.some((o) => o.type === "asset" && o.fileName === "lusx.css"),
       "dist/rolldown.js did not emit lusx.css asset",
@@ -564,8 +578,8 @@ export function render(pad: number) {
       (r) => r.output,
     );
     assert(
-      viteCss === rdCss && viteCss.length > 0,
-      "dist/vite.js CSS output did not match dist/rolldown.js CSS output",
+      viteCss === rdMinCss && viteCss.length > 0,
+      "dist/vite.js minified CSS output did not match dist/rolldown.js minified CSS output",
     );
     const htmlAsset = viteOutputs.find((o) => o.fileName === "index.html");
     assert(
@@ -593,7 +607,7 @@ export function render(pad: number) {
       const relOut = await relBundle.generate({ format: "esm" });
       await relBundle.close();
       assert(
-        relCss.includes("display:flex") && !hasForbiddenRendered(relOut.output),
+        /display:\s*flex/.test(relCss) && !hasForbiddenRendered(relOut.output),
         "dist/rolldown.js failed relative-import runtime fallback without node_modules/lusx-ts",
       );
     } finally {

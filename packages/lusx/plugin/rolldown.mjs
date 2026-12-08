@@ -2,11 +2,13 @@ import { RolldownMagicString } from "rolldown";
 import { parseSync } from "rolldown/utils";
 import { createLusxEngine, renderBundleCss } from "./engine.mjs";
 import { createGleamDialect } from "./gleam.mjs";
+import { isRolldownMinifyEnabled, processCss, validateLightningCssOption } from "./lightningcss.mjs";
 
 export function lusxPlugin(options = {}) {
   const fileName = options.fileName ?? "lusx.css";
   const emitCss = options.emitCss ?? true;
-  const { onCss } = options;
+  const { onCss, lightningcss } = options;
+  validateLightningCssOption(lightningcss);
   const engine = createLusxEngine({
     parseSync,
     createMagicString: (code) => new RolldownMagicString(code),
@@ -32,8 +34,14 @@ export function lusxPlugin(options = {}) {
       return extracted?.result ?? null;
     },
 
-    generateBundle(_options, bundle) {
-      const css = renderBundleCss(moduleRules, bundle);
+    generateBundle(outputOptions, bundle) {
+      const rawCss = renderBundleCss(moduleRules, bundle);
+      const css = processCss(rawCss, {
+        fileName,
+        lightningcss,
+        defaultMinify: isRolldownMinifyEnabled(outputOptions),
+        warn: (warning) => this.warn(warning),
+      });
       onCss?.(css);
       if (emitCss && css.length > 0) this.emitFile({ type: "asset", fileName, source: css });
     },

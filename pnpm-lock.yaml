@@ -14,12 +14,18 @@ importers:
 
   packages/lusx:
     dependencies:
+      lightningcss:
+        specifier: ^1.33.0
+        version: 1.33.0
       rolldown:
         specifier: ^1.4.0
         version: 1.4.0
 
   packages/lusx-ts:
     dependencies:
+      lightningcss:
+        specifier: ^1.33.0
+        version: 1.33.0
       magic-string:
         specifier: ^1.4.5
         version: 1.4.5

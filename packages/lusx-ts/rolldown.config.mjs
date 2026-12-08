@@ -93,6 +93,7 @@ export default defineConfig([
       "rolldown/utils",
       "vite",
       "magic-string",
+      "lightningcss",
       /^node:/,
       /(?:^|\/)_compiler\.js$/,
     ],
