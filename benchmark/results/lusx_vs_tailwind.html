@@ -1,0 +1,1397 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>lusx / lusx-ts vs Tailwind CSS v4.3.5 — Benchmark Report</title>
+  <style>
+    :root {
+      --bg: #FAF9F5;
+      --surface: #FFFFFF;
+      --subtle: #F3F1EA;
+      --border: #E2DED5;
+      --ink: #14161A;
+      --ink-2: #4A515E;
+      --ink-muted: #6E7684;
+      --accent: #D44827;
+      --cobalt: #2457D6;
+      --emerald: #0E7B5F;
+      --slate: #5D6B7E;
+      --win-bg: #E7F5EF;
+      --win-ink: #0A5D46;
+      --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    * { box-sizing: border-box; }
+    ::selection { background: #F5CFC5; color: var(--ink); }
+    html { scroll-behavior: smooth; background: var(--bg); color: var(--ink); }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      font-size: 15px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap {
+      max-width: 1260px;
+      margin: 0 auto;
+      padding: 40px 28px 80px;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 24px;
+      margin-bottom: 32px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 20px;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(1.75rem, 3vw, 2.35rem);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+    }
+    .lead {
+      margin: 8px 0 0;
+      color: var(--ink-2);
+      max-width: 68ch;
+      font-size: 15px;
+    }
+    .meta-line {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 16px;
+      margin-top: 12px;
+    }
+    .nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .nav a {
+      text-decoration: none;
+      color: var(--ink-2);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface);
+      transition: border-color 140ms ease, color 140ms ease;
+    }
+    .nav a:hover, .nav a:focus-visible {
+      border-color: var(--ink);
+      color: var(--ink);
+      outline: none;
+    }
+    .nav a.sibling {
+      border-style: dashed;
+    }
+    section {
+      margin-top: 44px;
+    }
+    .sec-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    h2 {
+      margin: 0;
+      font-size: 1.3rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .sec-desc {
+      margin: 4px 0 0;
+      color: var(--ink-2);
+      font-size: 13.5px;
+      max-width: 72ch;
+    }
+    .chart-frame {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .chart-frame svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .seg {
+      display: inline-flex;
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 2px;
+    }
+    .seg button {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--ink-2);
+      font-family: var(--font-sans);
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 5px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 140ms ease, color 140ms ease;
+    }
+    .seg button[aria-pressed="true"] {
+      background: var(--ink);
+      color: #FFFFFF;
+    }
+    .seg button:focus-visible {
+      outline: 2px solid var(--cobalt);
+      outline-offset: 1px;
+    }
+    .table-wrap {
+      margin-top: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      text-align: right;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    th:first-child, td:first-child {
+      text-align: left;
+      font-family: var(--font-sans);
+    }
+    td { font-family: var(--font-mono); font-size: 12.5px; }
+    td:first-child { font-weight: 500; }
+    th {
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      background: var(--subtle);
+    }
+    tr:last-child td { border-bottom: 0; }
+    .dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      margin-right: 8px;
+      vertical-align: middle;
+    }
+    .win {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--win-bg);
+      color: var(--win-ink);
+      font-weight: 600;
+      font-size: 11.5px;
+    }
+    .methods {
+      margin-top: 48px;
+      padding-top: 24px;
+      border-top: 1px solid var(--border);
+      color: var(--ink-2);
+      font-size: 13.5px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 20px;
+    }
+    .methods h3 {
+      margin: 0 0 6px;
+      font-size: 14px;
+      color: var(--ink);
+    }
+    .methods p { margin: 0; }
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.9em;
+      background: var(--subtle);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    @media (max-width: 720px) {
+      .wrap { padding: 24px 14px 56px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>lusx / lusx-ts vs Tailwind CSS v4.3.5</h1>
+        <p class="lead">
+          Compile-time atomic CSS benchmark comparing the TypeScript <code>lusx</code> compiler against Tailwind CSS v4.3.5, <code>tailwind-merge</code>, and <code>clsx</code> across artifact size, cold build, Vite 8 HMR, Node composition, and Playwright Chromium rendering.
+        </p>
+        <div class="meta-line">
+          <span>Commit <strong>7db6bd4</strong></span>
+          <span>AMD Ryzen 9 7950X 16-Core Processor (32 threads)</span>
+          <span>Node v26.13.0 · Gleam 1.19.2</span>
+          <span>Vite 8.4.1 · Rolldown 1.4.0 · Lightning CSS 1.33.0</span>
+        </div>
+      </div>
+      <nav class="nav" aria-label="Benchmark sections">
+        <a href="#overview">Overview</a>
+        <a href="#size">Artifact Size</a>
+        <a href="#build">Build &amp; HMR</a>
+        <a href="#runtime">Runtime</a>
+        <a href="#browser">Browser</a>
+        <a href="./lui_vs_effect_react.html" class="sibling">lui vs Effect / React →</a>
+      </nav>
+    </header>
+
+    <section id="overview">
+      <div class="chart-frame"><?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="740" viewBox="0 0 1240 740" role="img" aria-label="lusx / lusx-ts vs Tailwind CSS v4.3.5 — Benchmark Overview">
+  <defs>
+    <style>
+      .sans { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+      .mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+      .title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 22px; font-weight: 700; fill: #15171A; letter-spacing: -0.02em; }
+      .subtitle { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; font-weight: 400; fill: #4B525E; }
+      .panel-title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 15px; font-weight: 600; fill: #15171A; letter-spacing: -0.01em; }
+      .panel-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 400; fill: #6F7785; }
+      .axis-label { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; fill: #6F7785; }
+      .row-label { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12px; font-weight: 500; fill: #15171A; }
+      .row-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 10.5px; fill: #6F7785; }
+      .val { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 600; fill: #15171A; }
+      .val-muted { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 500; fill: #4B525E; }
+      .legend { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 500; fill: #4B525E; }
+      .footer { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; fill: #6F7785; }
+    </style>
+    <pattern id="hatch-preflight" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#8E9CAE"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.35"/>
+    </pattern>
+    <pattern id="hatch-preflight-soft" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#E6EBF1"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.6"/>
+    </pattern>
+    
+  </defs>
+
+  <rect width="1240" height="740" rx="12" fill="#FAF9F5"/>
+  <rect x="0.5" y="0.5" width="1239" height="739" rx="11.5" fill="none" stroke="#E3DFD6"/>
+
+  <!-- Header -->
+  <text x="36" y="46" class="title">lusx / lusx-ts vs Tailwind CSS v4.3.5 — Benchmark Overview</text>
+  <text x="36" y="68" class="subtitle">Post-TypeScript compiler migration snapshot · Deterministic atomic CSS vs Tailwind v4 + tailwind-merge across bundle size, HMR, runtime, and Chromium</text>
+  <line x1="36" y1="84" x2="1204" y2="84" stroke="#E3DFD6" stroke-width="1"/>
+
+  <g>
+    <rect x="36" y="102" width="574" height="290" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="58" y="130" class="panel-title">Production Total Size (Overridable, Brotli)</text>
+    <text x="58" y="148" class="panel-sub">CSS + JS shipped for deterministic overrides + dynamic width (lower is better)</text>
+  </g>
+  <rect x="58" y="165" width="11" height="11" rx="2.5" fill="#D44827"/>
+  <text x="74" y="174" class="legend">lusx-ts (Rolldown)</text>
+  <rect x="209" y="165" width="11" height="11" rx="2.5" fill="#2457D6"/>
+  <text x="225" y="174" class="legend">lusx-ts (Vite)</text>
+  <rect x="334" y="165" width="11" height="11" rx="2.5" fill="#0E7B5F"/>
+  <text x="350" y="174" class="legend">lusx-gleam</text>
+  <rect x="433" y="165" width="11" height="11" rx="2.5" fill="#5D6B7E"/>
+  <text x="449" y="174" class="legend">TW4 (no preflight)</text>
+  <line x1="94" y1="348" x2="584" y2="348" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="86" y="351.5" text-anchor="end" class="axis-label">0 kB</text>
+  <line x1="94" y1="309.5" x2="584" y2="309.5" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="86" y="313" text-anchor="end" class="axis-label">5 kB</text>
+  <line x1="94" y1="271" x2="584" y2="271" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="86" y="274.5" text-anchor="end" class="axis-label">10 kB</text>
+  <line x1="94" y1="232.5" x2="584" y2="232.5" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="86" y="236" text-anchor="end" class="axis-label">15 kB</text>
+  <line x1="94" y1="194" x2="584" y2="194" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="86" y="197.5" text-anchor="end" class="axis-label">20 kB</text>
+  <rect x="120.16666666666667" y="314.10947265625" width="24" height="33.89052734375" rx="3" fill="#D44827"/>
+  <text x="132.16666666666669" y="309.10947265625" text-anchor="middle" class="val" font-size="10">4.4</text>
+  <rect x="149.16666666666669" y="312.32734375" width="24" height="35.672656249999996" rx="3" fill="#2457D6"/>
+  <rect x="178.16666666666669" y="308.22919921875" width="24" height="39.770800781249996" rx="3" fill="#0E7B5F"/>
+  <rect x="207.16666666666669" y="263.6609375" width="24" height="84.3390625" rx="3" fill="#5D6B7E"/>
+  <text x="219.16666666666669" y="258.6609375" text-anchor="middle" class="val" font-size="10">11.0</text>
+  <text x="175.66666666666669" y="366" text-anchor="middle" class="row-label">10 comps</text>
+  <g transform="translate(147.66666666666669, 372)">
+    <rect width="53" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-59.8%</text>
+  </g>
+  <rect x="283.50000000000006" y="292.76904296875" width="24" height="55.23095703125" rx="3" fill="#D44827"/>
+  <text x="295.50000000000006" y="287.76904296875" text-anchor="middle" class="val" font-size="10">7.2</text>
+  <rect x="312.50000000000006" y="291.122265625" width="24" height="56.877734374999996" rx="3" fill="#2457D6"/>
+  <rect x="341.50000000000006" y="286.6255859375" width="24" height="61.3744140625" rx="3" fill="#0E7B5F"/>
+  <rect x="370.50000000000006" y="246.68935546875002" width="24" height="101.31064453124999" rx="3" fill="#5D6B7E"/>
+  <text x="382.50000000000006" y="241.68935546875002" text-anchor="middle" class="val" font-size="10">13.2</text>
+  <text x="339.00000000000006" y="366" text-anchor="middle" class="row-label">100 comps</text>
+  <g transform="translate(311.00000000000006, 372)">
+    <rect width="53" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-45.5%</text>
+  </g>
+  <rect x="446.83333333333337" y="241.99716796874998" width="24" height="106.00283203125001" rx="3" fill="#D44827"/>
+  <text x="458.83333333333337" y="236.99716796874998" text-anchor="middle" class="val" font-size="10">13.8</text>
+  <rect x="475.83333333333337" y="240.5458984375" width="24" height="107.4541015625" rx="3" fill="#2457D6"/>
+  <rect x="504.83333333333337" y="229.93583984375" width="24" height="118.06416015625" rx="3" fill="#0E7B5F"/>
+  <rect x="533.8333333333334" y="204.0611328125" width="24" height="143.9388671875" rx="3" fill="#5D6B7E"/>
+  <text x="545.8333333333334" y="199.0611328125" text-anchor="middle" class="val" font-size="10">18.7</text>
+  <text x="502.33333333333337" y="366" text-anchor="middle" class="row-label">500 comps</text>
+  <g transform="translate(474.33333333333337, 372)">
+    <rect width="53" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-26.4%</text>
+  </g>
+  <g>
+    <rect x="630" y="102" width="574" height="290" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="652" y="130" class="panel-title">Vite 8 Dev HMR — Single Component Edit</text>
+    <text x="652" y="148" class="panel-sub">Full hot-update transform latency across project scales (lower is better)</text>
+  </g>
+  <rect x="652" y="165" width="11" height="11" rx="2.5" fill="#2457D6"/>
+  <text x="668" y="174" class="legend">lusx-ts (Vite 8)</text>
+  <rect x="790" y="165" width="11" height="11" rx="2.5" fill="#5D6B7E"/>
+  <text x="806" y="174" class="legend">Tailwind CSS v4 (Vite 8)</text>
+  <line x1="724" y1="194" x2="724" y2="348" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="724" y="364" text-anchor="middle" class="axis-label">0 ms</text>
+  <line x1="796" y1="194" x2="796" y2="348" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="796" y="364" text-anchor="middle" class="axis-label">2 ms</text>
+  <line x1="868" y1="194" x2="868" y2="348" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="868" y="364" text-anchor="middle" class="axis-label">4 ms</text>
+  <line x1="940" y1="194" x2="940" y2="348" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="940" y="364" text-anchor="middle" class="axis-label">6 ms</text>
+  <line x1="1012" y1="194" x2="1012" y2="348" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1012" y="364" text-anchor="middle" class="axis-label">8 ms</text>
+  <line x1="1084" y1="194" x2="1084" y2="348" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1084" y="364" text-anchor="middle" class="axis-label">10 ms</text>
+  <text x="712" y="219" text-anchor="end" class="row-label">10 comps</text>
+  <rect x="724" y="200" width="90.36" height="15" rx="3" fill="#2457D6"/>
+  <text x="821.36" y="211.5" class="val">2.51 ms</text>
+  <g transform="translate(1096, 206)">
+    <rect width="86" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="43" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">1.7x faster</text>
+  </g>
+  <rect x="724" y="219" width="149.4" height="15" rx="3" fill="#5D6B7E"/>
+  <text x="880.4" y="230.5" class="val-muted">4.15 ms</text>
+  <text x="712" y="269" text-anchor="end" class="row-label">100 comps</text>
+  <rect x="724" y="250" width="87.12" height="15" rx="3" fill="#2457D6"/>
+  <text x="818.12" y="261.5" class="val">2.42 ms</text>
+  <g transform="translate(1096, 256)">
+    <rect width="86" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="43" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">1.7x faster</text>
+  </g>
+  <rect x="724" y="269" width="150.48" height="15" rx="3" fill="#5D6B7E"/>
+  <text x="881.48" y="280.5" class="val-muted">4.18 ms</text>
+  <text x="712" y="319" text-anchor="end" class="row-label">500 comps</text>
+  <rect x="724" y="300" width="110.88" height="15" rx="3" fill="#2457D6"/>
+  <text x="841.88" y="311.5" class="val">3.08 ms</text>
+  <g transform="translate(1096, 306)">
+    <rect width="86" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="43" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">2.6x faster</text>
+  </g>
+  <rect x="724" y="319" width="288.71999999999997" height="15" rx="3" fill="#5D6B7E"/>
+  <text x="1019.72" y="330.5" class="val-muted">8.02 ms</text>
+  <g>
+    <rect x="36" y="412" width="574" height="276" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="58" y="440" class="panel-title">Runtime Deterministic Override (Cold Cache)</text>
+    <text x="58" y="458" class="panel-sub">1,000 rotating variants exceeding tailwind-merge's 500-entry LRU (lower is better)</text>
+  </g>
+  <line x1="198" y1="480" x2="198" y2="652" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="198" y="668" text-anchor="middle" class="axis-label">0</text>
+  <line x1="278.5" y1="480" x2="278.5" y2="652" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="278.5" y="668" text-anchor="middle" class="axis-label">3 µs</text>
+  <line x1="359" y1="480" x2="359" y2="652" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="359" y="668" text-anchor="middle" class="axis-label">6 µs</text>
+  <line x1="439.5" y1="480" x2="439.5" y2="652" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="439.5" y="668" text-anchor="middle" class="axis-label">9 µs</text>
+  <line x1="520" y1="480" x2="520" y2="652" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="520" y="668" text-anchor="middle" class="axis-label">12 µs</text>
+  <text x="186" y="498" text-anchor="end" class="row-label">lusx-ts override</text>
+  <text x="186" y="512" text-anchor="end" class="row-sub">O(slots) slot map merge</text>
+  <rect x="198" y="490" width="57.79792666666667" height="19" rx="3.5" fill="#D44827"/>
+  <text x="263.7979266666667" y="503.5" class="val">2.15 µs</text>
+  <g transform="translate(321.7979266666667, 490)">
+    <rect width="86" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="43" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">5.2x faster</text>
+  </g>
+  <text x="186" y="540" text-anchor="end" class="row-label">tailwind-merge</text>
+  <text x="186" y="554" text-anchor="end" class="row-sub">Cold LRU regex/group parse</text>
+  <rect x="198" y="532" width="302.0727616666667" height="19" rx="3.5" fill="#5D6B7E"/>
+  <text x="508.0727616666667" y="545.5" class="val">11.26 µs</text>
+  <text x="186" y="582" text-anchor="end" class="row-label">lusx-ts + dynamic wPx</text>
+  <text x="186" y="596" text-anchor="end" class="row-sub">Override + var(--x-*) width</text>
+  <rect x="198" y="574" width="67.31463666666667" height="19" rx="3.5" fill="#2457D6"/>
+  <text x="273.3146366666667" y="587.5" class="val">2.51 µs</text>
+  <g transform="translate(331.3146366666667, 574)">
+    <rect width="86" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="43" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">4.4x faster</text>
+  </g>
+  <text x="186" y="624" text-anchor="end" class="row-label">twMerge + inline style</text>
+  <text x="186" y="638" text-anchor="end" class="row-sub">Cold LRU + style object</text>
+  <rect x="198" y="616" width="294.5489633333333" height="19" rx="3.5" fill="#8E9CAE"/>
+  <text x="500.5489633333333" y="629.5" class="val">10.98 µs</text>
+  <g>
+    <rect x="630" y="412" width="574" height="276" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="652" y="440" class="panel-title">Playwright Chromium — 1,000 Cards (2,000 Styled Nodes)</text>
+    <text x="652" y="458" class="panel-sub">Real layout + style recalc latency with verified bit-for-bit computed-style parity</text>
+  </g>
+  <rect x="652" y="473" width="11" height="11" rx="2.5" fill="#0E7B5F"/>
+  <text x="668" y="482" class="legend">lusx-gleam</text>
+  <rect x="751" y="473" width="11" height="11" rx="2.5" fill="#2457D6"/>
+  <text x="767" y="482" class="legend">lusx-ts (Vite)</text>
+  <rect x="876" y="473" width="11" height="11" rx="2.5" fill="#5D6B7E"/>
+  <text x="892" y="482" class="legend">TW4 + twMerge</text>
+  <line x1="776" y1="494" x2="776" y2="650" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="776" y="666" text-anchor="middle" class="axis-label">0 ms</text>
+  <line x1="883.3333333333334" y1="494" x2="883.3333333333334" y2="650" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="883.3333333333334" y="666" text-anchor="middle" class="axis-label">15 ms</text>
+  <line x1="990.6666666666666" y1="494" x2="990.6666666666666" y2="650" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="990.6666666666666" y="666" text-anchor="middle" class="axis-label">30 ms</text>
+  <line x1="1098" y1="494" x2="1098" y2="650" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1098" y="666" text-anchor="middle" class="axis-label">45 ms</text>
+  <text x="764" y="523" text-anchor="end" class="row-label">Override + Resize 1k</text>
+  <rect x="776" y="498" width="181.7511111111111" height="10.5" rx="2.5" fill="#0E7B5F"/>
+  <text x="963.7511111111111" y="507" class="val" font-size="10">25.4 ms</text>
+  <rect x="776" y="511" width="191.7688888888889" height="10.5" rx="2.5" fill="#2457D6"/>
+  <text x="973.7688888888889" y="520" class="val" font-size="10">26.8 ms</text>
+  <rect x="776" y="524" width="257.6" height="10.5" rx="2.5" fill="#5D6B7E"/>
+  <text x="1039.6" y="533" class="val-muted" font-size="10">36.0 ms</text>
+  <g transform="translate(1129, 497)">
+    <rect width="53" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-29.4%</text>
+  </g>
+  <text x="764" y="575" text-anchor="end" class="row-label">Dark Mode Toggle</text>
+  <rect x="776" y="550" width="125.93777777777778" height="10.5" rx="2.5" fill="#0E7B5F"/>
+  <text x="907.9377777777778" y="559" class="val" font-size="10">17.6 ms</text>
+  <rect x="776" y="563" width="205.36444444444444" height="10.5" rx="2.5" fill="#2457D6"/>
+  <text x="987.3644444444444" y="572" class="val" font-size="10">28.7 ms</text>
+  <rect x="776" y="576" width="211.0888888888889" height="10.5" rx="2.5" fill="#5D6B7E"/>
+  <text x="993.088888888889" y="585" class="val-muted" font-size="10">29.5 ms</text>
+  <g transform="translate(1129, 549)">
+    <rect width="53" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-40.3%</text>
+  </g>
+  <text x="764" y="627" text-anchor="end" class="row-label">Mount 1k Cards</text>
+  <rect x="776" y="602" width="177.45777777777778" height="10.5" rx="2.5" fill="#0E7B5F"/>
+  <text x="959.4577777777778" y="611" class="val" font-size="10">24.8 ms</text>
+  <rect x="776" y="615" width="176.0266666666667" height="10.5" rx="2.5" fill="#2457D6"/>
+  <text x="958.0266666666666" y="624" class="val" font-size="10">24.6 ms</text>
+  <rect x="776" y="628" width="161" height="10.5" rx="2.5" fill="#5D6B7E"/>
+  <text x="943" y="637" class="val-muted" font-size="10">22.5 ms</text>
+
+  <!-- Footer -->
+  <line x1="36" y1="702" x2="1204" y2="702" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="36" y="723" class="footer">Commit 7db6bd4 · AMD Ryzen 9 7950X 16-Core Processor · Node v26.13.0 · Gleam 1.19.2 · tailwindcss@4.3.5 · Vite 8.4.1 · Rolldown 1.4.0 · Lightning CSS 1.33.0</text>
+</svg>
+</div>
+    </section>
+
+    <section id="size">
+      <div class="sec-head">
+        <div>
+          <h2>Production Artifact Size</h2>
+          <p class="sec-desc">Explore exact CSS, JS, and combined bytes across workload mode, scale, and compression format.</p>
+        </div>
+        <div class="controls">
+          <div class="seg" role="group" aria-label="Workload mode">
+            <button data-mode="overridable" aria-pressed="true">Overridable</button>
+            <button data-mode="static" aria-pressed="false">Static</button>
+          </div>
+          <div class="seg" role="group" aria-label="Component scale">
+            <button data-scale="10" aria-pressed="false">10 comps</button>
+            <button data-scale="100" aria-pressed="false">100 comps</button>
+            <button data-scale="500" aria-pressed="true">500 comps</button>
+          </div>
+        </div>
+      </div>
+      <div class="chart-frame"><?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="770" viewBox="0 0 1240 770" role="img" aria-label="Production Artifact Size — CSS &amp; JS Breakdown">
+  <defs>
+    <style>
+      .sans { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+      .mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+      .title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 22px; font-weight: 700; fill: #15171A; letter-spacing: -0.02em; }
+      .subtitle { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; font-weight: 400; fill: #4B525E; }
+      .panel-title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 15px; font-weight: 600; fill: #15171A; letter-spacing: -0.01em; }
+      .panel-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 400; fill: #6F7785; }
+      .axis-label { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; fill: #6F7785; }
+      .row-label { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12px; font-weight: 500; fill: #15171A; }
+      .row-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 10.5px; fill: #6F7785; }
+      .val { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 600; fill: #15171A; }
+      .val-muted { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 500; fill: #4B525E; }
+      .legend { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 500; fill: #4B525E; }
+      .footer { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; fill: #6F7785; }
+    </style>
+    <pattern id="hatch-preflight" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#8E9CAE"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.35"/>
+    </pattern>
+    <pattern id="hatch-preflight-soft" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#E6EBF1"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.6"/>
+    </pattern>
+    
+  </defs>
+
+  <rect width="1240" height="770" rx="12" fill="#FAF9F5"/>
+  <rect x="0.5" y="0.5" width="1239" height="769" rx="11.5" fill="none" stroke="#E3DFD6"/>
+
+  <!-- Header -->
+  <text x="36" y="46" class="title">Production Artifact Size — CSS &amp; JS Breakdown</text>
+  <text x="36" y="68" class="subtitle">Lightning CSS minified output at Vite 8 default targets · Comparing static &amp; overridable workloads across 10 / 100 / 500 components</text>
+  <line x1="36" y1="84" x2="1204" y2="84" stroke="#E3DFD6" stroke-width="1"/>
+
+  <g>
+    <rect x="36" y="104" width="670" height="610" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="58" y="132" class="panel-title">Overridable Mode — Shipped CSS + JS Breakdown (Brotli)</text>
+    <text x="58" y="150" class="panel-sub">Deterministic style overrides + dynamic width; solid = CSS, light = JS (lower is better)</text>
+  </g>
+  <rect x="58" y="167" width="11" height="11" rx="2.5" fill="#D44827"/>
+  <text x="74" y="176" class="legend">lusx-ts (Rolldown)</text>
+  <rect x="209" y="167" width="11" height="11" rx="2.5" fill="#2457D6"/>
+  <text x="225" y="176" class="legend">lusx-ts (Vite)</text>
+  <rect x="334" y="167" width="11" height="11" rx="2.5" fill="#0E7B5F"/>
+  <text x="350" y="176" class="legend">lusx-gleam</text>
+  <rect x="433" y="167" width="11" height="11" rx="2.5" fill="#5D6B7E"/>
+  <text x="449" y="176" class="legend">TW4 (no preflight)</text>
+  <rect x="584" y="167" width="11" height="11" rx="2.5" fill="url(#hatch-preflight)"/>
+  <text x="600" y="176" class="legend">TW4 (+ preflight)</text>
+  <line x1="184" y1="198" x2="184" y2="676" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="184" y="692" text-anchor="middle" class="axis-label">0 kB</text>
+  <line x1="275.8181818181818" y1="198" x2="275.8181818181818" y2="676" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="275.8181818181818" y="692" text-anchor="middle" class="axis-label">5 kB</text>
+  <line x1="367.6363636363636" y1="198" x2="367.6363636363636" y2="676" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="367.6363636363636" y="692" text-anchor="middle" class="axis-label">10 kB</text>
+  <line x1="459.45454545454544" y1="198" x2="459.45454545454544" y2="676" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="459.45454545454544" y="692" text-anchor="middle" class="axis-label">15 kB</text>
+  <line x1="551.2727272727273" y1="198" x2="551.2727272727273" y2="676" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="551.2727272727273" y="692" text-anchor="middle" class="axis-label">20 kB</text>
+  <text x="58" y="210" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#4B525E">10 Components</text>
+  <text x="174" y="234" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Rolldown)</text>
+  <rect x="184" y="222" width="37.69566761363637" height="16" rx="2.5" fill="#D44827"/>
+  <rect x="221.69566761363637" y="222" width="43.12943892045455" height="16" rx="2.5" fill="#F3C3B6"/>
+  <text x="271.82510653409093" y="234" class="val">4.40 kB</text>
+  <g transform="translate(630, 220.5)">
+    <rect width="53" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-59.8%</text>
+  </g>
+  <text x="174" y="259" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Vite)</text>
+  <rect x="184" y="247" width="37.69566761363637" height="16" rx="2.5" fill="#2457D6"/>
+  <rect x="221.69566761363637" y="247" width="47.37961647727273" height="16" rx="2.5" fill="#C4D6FA"/>
+  <text x="276.0752840909091" y="259" class="val">4.63 kB</text>
+  <text x="174" y="284" text-anchor="end" class="row-label" font-size="11.5">lusx-gleam</text>
+  <rect x="184" y="272" width="37.69566761363637" height="16" rx="2.5" fill="#0E7B5F"/>
+  <rect x="221.69566761363637" y="272" width="57.153231534090914" height="16" rx="2.5" fill="#B8E4D6"/>
+  <text x="285.8488991477273" y="284" class="val">5.17 kB</text>
+  <text x="174" y="309" text-anchor="end" class="row-label" font-size="11.5">TW4 (no preflight)</text>
+  <rect x="184" y="297" width="38.69992897727273" height="16" rx="2.5" fill="#5D6B7E"/>
+  <rect x="222.69992897727272" y="297" width="162.4392755681818" height="16" rx="2.5" fill="#D6DEE8"/>
+  <text x="392.1392045454545" y="309" class="val-muted">10.95 kB</text>
+  <text x="174" y="334" text-anchor="end" class="row-label" font-size="11.5">TW4 (+ preflight)</text>
+  <rect x="184" y="322" width="57.22496448863636" height="16" rx="2.5" fill="url(#hatch-preflight)"/>
+  <rect x="241.22496448863637" y="322" width="162.4392755681818" height="16" rx="2.5" fill="url(#hatch-preflight-soft)"/>
+  <text x="410.6642400568182" y="334" class="val-muted">11.96 kB</text>
+  <text x="58" y="368" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#4B525E">100 Components</text>
+  <line x1="58" y1="352" x2="684" y2="352" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="174" y="392" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Rolldown)</text>
+  <rect x="184" y="380" width="42.35830965909091" height="16" rx="2.5" fill="#D44827"/>
+  <rect x="226.3583096590909" y="380" width="89.361328125" height="16" rx="2.5" fill="#F3C3B6"/>
+  <text x="322.7196377840909" y="392" class="val">7.17 kB</text>
+  <g transform="translate(630, 378.5)">
+    <rect width="53" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-45.5%</text>
+  </g>
+  <text x="174" y="417" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Vite)</text>
+  <rect x="184" y="405" width="42.35830965909091" height="16" rx="2.5" fill="#2457D6"/>
+  <rect x="226.3583096590909" y="405" width="93.28870738636364" height="16" rx="2.5" fill="#C4D6FA"/>
+  <text x="326.64701704545456" y="417" class="val">7.39 kB</text>
+  <text x="174" y="442" text-anchor="end" class="row-label" font-size="11.5">lusx-gleam</text>
+  <rect x="184" y="430" width="42.35830965909091" height="16" rx="2.5" fill="#0E7B5F"/>
+  <rect x="226.3583096590909" y="430" width="104.0127840909091" height="16" rx="2.5" fill="#B8E4D6"/>
+  <text x="337.37109375" y="442" class="val">7.97 kB</text>
+  <text x="174" y="467" text-anchor="end" class="row-label" font-size="11.5">TW4 (no preflight)</text>
+  <rect x="184" y="455" width="41.99964488636363" height="16" rx="2.5" fill="#5D6B7E"/>
+  <rect x="225.99964488636363" y="455" width="199.61487926136363" height="16" rx="2.5" fill="#D6DEE8"/>
+  <text x="432.61452414772725" y="467" class="val-muted">13.16 kB</text>
+  <text x="174" y="492" text-anchor="end" class="row-label" font-size="11.5">TW4 (+ preflight)</text>
+  <rect x="184" y="480" width="61.206143465909086" height="16" rx="2.5" fill="url(#hatch-preflight)"/>
+  <rect x="245.2061434659091" y="480" width="199.61487926136363" height="16" rx="2.5" fill="url(#hatch-preflight-soft)"/>
+  <text x="451.82102272727275" y="492" class="val-muted">14.20 kB</text>
+  <text x="58" y="526" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#4B525E">500 Components</text>
+  <line x1="58" y1="510" x2="684" y2="510" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="174" y="550" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Rolldown)</text>
+  <rect x="184" y="538" width="42.35830965909091" height="16" rx="2.5" fill="#D44827"/>
+  <rect x="226.3583096590909" y="538" width="210.44655539772725" height="16" rx="2.5" fill="#F3C3B6"/>
+  <text x="443.80486505681813" y="550" class="val">13.77 kB</text>
+  <g transform="translate(630, 536.5)">
+    <rect width="53" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-26.4%</text>
+  </g>
+  <text x="174" y="575" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Vite)</text>
+  <rect x="184" y="563" width="42.35830965909091" height="16" rx="2.5" fill="#2457D6"/>
+  <rect x="226.3583096590909" y="563" width="213.90767045454544" height="16" rx="2.5" fill="#C4D6FA"/>
+  <text x="447.2659801136364" y="575" class="val">13.96 kB</text>
+  <text x="174" y="600" text-anchor="end" class="row-label" font-size="11.5">lusx-gleam</text>
+  <rect x="184" y="588" width="42.35830965909091" height="16" rx="2.5" fill="#0E7B5F"/>
+  <rect x="226.3583096590909" y="588" width="239.21147017045456" height="16" rx="2.5" fill="#B8E4D6"/>
+  <text x="472.5697798295455" y="600" class="val">15.33 kB</text>
+  <text x="174" y="625" text-anchor="end" class="row-label" font-size="11.5">TW4 (no preflight)</text>
+  <rect x="184" y="613" width="41.99964488636363" height="16" rx="2.5" fill="#5D6B7E"/>
+  <rect x="225.99964488636363" y="613" width="301.27840909090907" height="16" rx="2.5" fill="#D6DEE8"/>
+  <text x="534.2780539772727" y="625" class="val-muted">18.69 kB</text>
+  <text x="174" y="650" text-anchor="end" class="row-label" font-size="11.5">TW4 (+ preflight)</text>
+  <rect x="184" y="638" width="61.206143465909086" height="16" rx="2.5" fill="url(#hatch-preflight)"/>
+  <rect x="245.2061434659091" y="638" width="301.27840909090907" height="16" rx="2.5" fill="url(#hatch-preflight-soft)"/>
+  <text x="553.4845525568181" y="650" class="val-muted">19.74 kB</text>
+  <g>
+    <rect x="728" y="104" width="476" height="276" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="750" y="132" class="panel-title">CSS Output Size at 500 Components</text>
+    <text x="750" y="150" class="panel-sub">Atomic CSS only vs Tailwind v4 (all lusx targets emit identical CSS)</text>
+  </g>
+  <line x1="866" y1="176" x2="866" y2="340" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="866" y="356" text-anchor="middle" class="axis-label">0 kB</text>
+  <line x1="946" y1="176" x2="946" y2="340" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="946" y="356" text-anchor="middle" class="axis-label">6 kB</text>
+  <line x1="1026" y1="176" x2="1026" y2="340" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1026" y="356" text-anchor="middle" class="axis-label">12 kB</text>
+  <line x1="1106" y1="176" x2="1106" y2="340" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1106" y="356" text-anchor="middle" class="axis-label">18 kB</text>
+  <text x="856" y="204" text-anchor="end" class="row-label">lusx (all targets)</text>
+  <text x="856" y="218" text-anchor="end" class="row-sub">Raw / Gzip</text>
+  <rect x="866" y="192" width="108.2421875" height="13" rx="2.5" fill="#D44827"/>
+  <text x="980.2421875" y="202.5" class="val" font-size="10.5">8.12 kB</text>
+  <rect x="866" y="208" width="35.364583333333336" height="10" rx="2" fill="#D44827" fill-opacity="0.45"/>
+  <text x="907.3645833333334" y="217" class="val-muted" font-size="10">2.65 kB gz</text>
+  <g transform="translate(1120, 195)">
+    <rect width="66" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="33" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-35% raw</text>
+  </g>
+  <text x="856" y="256" text-anchor="end" class="row-label">TW4 (no preflight)</text>
+  <text x="856" y="270" text-anchor="end" class="row-sub">Raw / Gzip</text>
+  <rect x="866" y="244" width="166.35416666666669" height="13" rx="2.5" fill="#5D6B7E"/>
+  <text x="1038.3541666666667" y="254.5" class="val" font-size="10.5">12.48 kB</text>
+  <rect x="866" y="260" width="36.31510416666667" height="10" rx="2" fill="#5D6B7E" fill-opacity="0.45"/>
+  <text x="908.3151041666666" y="269" class="val-muted" font-size="10">2.72 kB gz</text>
+  <text x="856" y="308" text-anchor="end" class="row-label">TW4 (+ preflight)</text>
+  <text x="856" y="322" text-anchor="end" class="row-sub">Raw / Gzip</text>
+  <rect x="866" y="296" width="219.375" height="13" rx="2.5" fill="url(#hatch-preflight)"/>
+  <text x="1091.375" y="306.5" class="val" font-size="10.5">16.45 kB</text>
+  <rect x="866" y="312" width="52.200520833333336" height="10" rx="2" fill="url(#hatch-preflight)" fill-opacity="0.45"/>
+  <text x="924.2005208333334" y="321" class="val-muted" font-size="10">3.92 kB gz</text>
+  <g>
+    <rect x="728" y="400" width="476" height="314" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="750" y="428" class="panel-title">Static Mode — Zero Runtime Merge (500 Comps)</text>
+    <text x="750" y="446" class="panel-sub">Brotli vs Gzip total shipped bytes when styles need no override merge</text>
+  </g>
+  <line x1="866" y1="472" x2="866" y2="666" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="866" y="682" text-anchor="middle" class="axis-label">0 kB</text>
+  <line x1="941.3333333333334" y1="472" x2="941.3333333333334" y2="666" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="941.3333333333334" y="682" text-anchor="middle" class="axis-label">8 kB</text>
+  <line x1="1016.6666666666666" y1="472" x2="1016.6666666666666" y2="666" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1016.6666666666666" y="682" text-anchor="middle" class="axis-label">16 kB</text>
+  <line x1="1092" y1="472" x2="1092" y2="666" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1092" y="682" text-anchor="middle" class="axis-label">24 kB</text>
+  <text x="856" y="492" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Rolldown)</text>
+  <rect x="866" y="480" width="69.81575520833333" height="12" rx="2.5" fill="#D44827"/>
+  <text x="941.8157552083334" y="490" class="val" font-size="10">7.41 br</text>
+  <rect x="866" y="495" width="150.83219401041666" height="8" rx="2" fill="#D44827" fill-opacity="0.35"/>
+  <text x="1022.8321940104166" y="502.5" class="val-muted" font-size="9.5">16.02 gz</text>
+  <g transform="translate(1135, 477)">
+    <rect width="47" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="23.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-9.5%</text>
+  </g>
+  <text x="856" y="529" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Vite)</text>
+  <rect x="866" y="517" width="70.88248697916667" height="12" rx="2.5" fill="#2457D6"/>
+  <text x="942.8824869791666" y="527" class="val" font-size="10">7.53 br</text>
+  <rect x="866" y="532" width="154.44620768229166" height="8" rx="2" fill="#2457D6" fill-opacity="0.35"/>
+  <text x="1026.4462076822915" y="539.5" class="val-muted" font-size="9.5">16.40 gz</text>
+  <text x="856" y="566" text-anchor="end" class="row-label" font-size="11.5">lusx-gleam</text>
+  <rect x="866" y="554" width="81.83487955729167" height="12" rx="2.5" fill="#0E7B5F"/>
+  <text x="953.8348795572916" y="564" class="val" font-size="10">8.69 br</text>
+  <rect x="866" y="569" width="160.00056966145834" height="8" rx="2" fill="#0E7B5F" fill-opacity="0.35"/>
+  <text x="1032.0005696614583" y="576.5" class="val-muted" font-size="9.5">16.99 gz</text>
+  <text x="856" y="603" text-anchor="end" class="row-label" font-size="11.5">TW4 (no preflight)</text>
+  <rect x="866" y="591" width="77.12654622395833" height="12" rx="2.5" fill="#5D6B7E"/>
+  <text x="949.1265462239584" y="601" class="val" font-size="10">8.19 br</text>
+  <rect x="866" y="606" width="114.38859049479166" height="8" rx="2" fill="#5D6B7E" fill-opacity="0.35"/>
+  <text x="986.3885904947916" y="613.5" class="val-muted" font-size="9.5">12.15 gz</text>
+  <text x="856" y="640" text-anchor="end" class="row-label" font-size="11.5">TW4 (+ preflight)</text>
+  <rect x="866" y="628" width="86.92024739583333" height="12" rx="2.5" fill="url(#hatch-preflight)"/>
+  <text x="958.9202473958334" y="638" class="val" font-size="10">9.23 br</text>
+  <rect x="866" y="643" width="125.61686197916666" height="8" rx="2" fill="url(#hatch-preflight)" fill-opacity="0.35"/>
+  <text x="997.6168619791666" y="650.5" class="val-muted" font-size="9.5">13.34 gz</text>
+  <text x="750" y="702" class="row-sub">Brotli beats TW4 even in static mode (-9.5%); Gzip is higher due to hashed class entropy.</text>
+
+  <!-- Footer -->
+  <line x1="36" y1="732" x2="1204" y2="732" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="36" y="753" class="footer">Commit 7db6bd4 · AMD Ryzen 9 7950X 16-Core Processor · Node v26.13.0 · Gleam 1.19.2 · tailwindcss@4.3.5 · Vite 8.4.1 · Rolldown 1.4.0 · Lightning CSS 1.33.0</text>
+</svg>
+</div>
+      <div class="table-wrap">
+        <table id="size-table">
+          <thead>
+            <tr>
+              <th>Contender</th>
+              <th>CSS Raw</th>
+              <th>CSS Gzip</th>
+              <th>CSS Br</th>
+              <th>JS Raw</th>
+              <th>JS Gzip</th>
+              <th>Total Gzip</th>
+              <th>Total Br</th>
+              <th>vs TW4 (Brotli)</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="build">
+      <div class="sec-head">
+        <div>
+          <h2>Cold Build Scaling &amp; Vite 8 Dev HMR</h2>
+          <p class="sec-desc">Median across 5 cold builds and 5 live Vite 8 dev hot-updates per scale.</p>
+        </div>
+      </div>
+      <div class="chart-frame"><?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="740" viewBox="0 0 1240 740" role="img" aria-label="Cold Production Build Scaling &amp; Vite 8 Dev HMR">
+  <defs>
+    <style>
+      .sans { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+      .mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+      .title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 22px; font-weight: 700; fill: #15171A; letter-spacing: -0.02em; }
+      .subtitle { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; font-weight: 400; fill: #4B525E; }
+      .panel-title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 15px; font-weight: 600; fill: #15171A; letter-spacing: -0.01em; }
+      .panel-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 400; fill: #6F7785; }
+      .axis-label { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; fill: #6F7785; }
+      .row-label { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12px; font-weight: 500; fill: #15171A; }
+      .row-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 10.5px; fill: #6F7785; }
+      .val { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 600; fill: #15171A; }
+      .val-muted { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 500; fill: #4B525E; }
+      .legend { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 500; fill: #4B525E; }
+      .footer { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; fill: #6F7785; }
+    </style>
+    <pattern id="hatch-preflight" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#8E9CAE"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.35"/>
+    </pattern>
+    <pattern id="hatch-preflight-soft" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#E6EBF1"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.6"/>
+    </pattern>
+    
+  </defs>
+
+  <rect width="1240" height="740" rx="12" fill="#FAF9F5"/>
+  <rect x="0.5" y="0.5" width="1239" height="739" rx="11.5" fill="none" stroke="#E3DFD6"/>
+
+  <!-- Header -->
+  <text x="36" y="46" class="title">Cold Production Build Scaling &amp; Vite 8 Dev HMR</text>
+  <text x="36" y="68" class="subtitle">Pure TypeScript compiler (post-migration) cut 500-component builds by 3.6–4.0x and shared-token HMR by 5.2x</text>
+  <line x1="36" y1="84" x2="1204" y2="84" stroke="#E3DFD6" stroke-width="1"/>
+
+  <g>
+    <rect x="36" y="104" width="630" height="582" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="58" y="132" class="panel-title">Cold Production Build Time (Overridable Mode)</text>
+    <text x="58" y="150" class="panel-sub">Median of 5 clean builds; lusx-gleam splits Gleam compile (dark) + Rolldown extract (light)</text>
+  </g>
+  <rect x="58" y="167" width="11" height="11" rx="2.5" fill="#5D6B7E"/>
+  <text x="74" y="176" class="legend">TW4 (no preflight)</text>
+  <rect x="209" y="167" width="11" height="11" rx="2.5" fill="#D44827"/>
+  <text x="225" y="176" class="legend">lusx-ts (Rolldown)</text>
+  <rect x="360" y="167" width="11" height="11" rx="2.5" fill="#2457D6"/>
+  <text x="376" y="176" class="legend">lusx-ts (Vite)</text>
+  <rect x="485" y="167" width="11" height="11" rx="2.5" fill="#0E7B5F"/>
+  <text x="501" y="176" class="legend">lusx-gleam (gleam + rd)</text>
+  <line x1="184" y1="198" x2="184" y2="640" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="184" y="656" text-anchor="middle" class="axis-label">0 ms</text>
+  <line x1="261.2" y1="198" x2="261.2" y2="640" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="261.2" y="656" text-anchor="middle" class="axis-label">150 ms</text>
+  <line x1="338.4" y1="198" x2="338.4" y2="640" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="338.4" y="656" text-anchor="middle" class="axis-label">300 ms</text>
+  <line x1="415.6" y1="198" x2="415.6" y2="640" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="415.6" y="656" text-anchor="middle" class="axis-label">450 ms</text>
+  <line x1="492.8" y1="198" x2="492.8" y2="640" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="492.8" y="656" text-anchor="middle" class="axis-label">600 ms</text>
+  <line x1="570" y1="198" x2="570" y2="640" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="570" y="656" text-anchor="middle" class="axis-label">750 ms</text>
+  <text x="58" y="212" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#4B525E">10 Components</text>
+  <text x="174" y="236.5" text-anchor="end" class="row-label" font-size="11.5">TW4 (no preflight)</text>
+  <rect x="184" y="224" width="8.60008" height="17" rx="2.5" fill="#5D6B7E"/>
+  <text x="199.60008" y="236.5" class="val-muted">16.71 ms</text>
+  <text x="174" y="262.5" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Rolldown)</text>
+  <rect x="184" y="250" width="4.889333333333333" height="17" rx="2.5" fill="#D44827"/>
+  <text x="195.88933333333333" y="262.5" class="val">9.50 ms</text>
+  <g transform="translate(278, 249)">
+    <rect width="86" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="43" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">1.8x faster</text>
+  </g>
+  <text x="174" y="288.5" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Vite)</text>
+  <rect x="184" y="276" width="8.903733333333335" height="17" rx="2.5" fill="#2457D6"/>
+  <text x="199.90373333333332" y="288.5" class="val">17.30 ms</text>
+  <text x="174" y="314.5" text-anchor="end" class="row-label" font-size="11.5">lusx-gleam</text>
+  <rect x="184" y="302" width="19.686" height="17" rx="2.5" fill="#0E7B5F"/>
+  <rect x="203.686" y="302" width="47.43682666666667" height="17" rx="2.5" fill="#B8E4D6"/>
+  <text x="258.1228266666667" y="314.5" class="val">130.6 ms</text>
+  <text x="58" y="356" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#4B525E">100 Components</text>
+  <line x1="58" y1="340" x2="644" y2="340" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="174" y="380.5" text-anchor="end" class="row-label" font-size="11.5">TW4 (no preflight)</text>
+  <rect x="184" y="368" width="10.957253333333332" height="17" rx="2.5" fill="#5D6B7E"/>
+  <text x="201.95725333333334" y="380.5" class="val-muted">21.29 ms</text>
+  <text x="174" y="406.5" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Rolldown)</text>
+  <rect x="184" y="394" width="30.849119999999996" height="17" rx="2.5" fill="#D44827"/>
+  <text x="221.84912" y="406.5" class="val">59.94 ms</text>
+  <text x="174" y="432.5" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Vite)</text>
+  <rect x="184" y="420" width="37.41112" height="17" rx="2.5" fill="#2457D6"/>
+  <text x="228.41111999999998" y="432.5" class="val">72.69 ms</text>
+  <text x="174" y="458.5" text-anchor="end" class="row-label" font-size="11.5">lusx-gleam</text>
+  <rect x="184" y="446" width="44.132666666666665" height="17" rx="2.5" fill="#0E7B5F"/>
+  <rect x="228.13266666666667" y="446" width="79.52114666666667" height="17" rx="2.5" fill="#B8E4D6"/>
+  <text x="314.65381333333335" y="458.5" class="val">239.5 ms</text>
+  <text x="58" y="500" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#4B525E">500 Components</text>
+  <line x1="58" y1="484" x2="644" y2="484" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="174" y="524.5" text-anchor="end" class="row-label" font-size="11.5">TW4 (no preflight)</text>
+  <rect x="184" y="512" width="22.207866666666668" height="17" rx="2.5" fill="#5D6B7E"/>
+  <text x="213.20786666666666" y="524.5" class="val-muted">43.15 ms</text>
+  <text x="174" y="550.5" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Rolldown)</text>
+  <rect x="184" y="538" width="148.02842666666666" height="17" rx="2.5" fill="#D44827"/>
+  <text x="339.02842666666663" y="550.5" class="val">287.6 ms</text>
+  <text x="174" y="576.5" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Vite)</text>
+  <rect x="184" y="564" width="162.67584" height="17" rx="2.5" fill="#2457D6"/>
+  <text x="353.67584" y="576.5" class="val">316.1 ms</text>
+  <text x="174" y="602.5" text-anchor="end" class="row-label" font-size="11.5">lusx-gleam</text>
+  <rect x="184" y="590" width="153.65373333333335" height="17" rx="2.5" fill="#0E7B5F"/>
+  <rect x="337.6537333333333" y="590" width="208.48631999999998" height="17" rx="2.5" fill="#B8E4D6"/>
+  <text x="553.1400533333333" y="602.5" class="val">702.3 ms</text>
+  <g>
+    <rect x="688" y="104" width="516" height="266" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="710" y="132" class="panel-title">Vite 8 Dev HMR — Edit 1 Component Style</text>
+    <text x="710" y="150" class="panel-sub">Full transform + virtual:lusx.css refresh (lower is better)</text>
+  </g>
+  <rect x="710" y="165" width="11" height="11" rx="2.5" fill="#2457D6"/>
+  <text x="726" y="174" class="legend">lusx-ts (Vite 8)</text>
+  <rect x="848" y="165" width="11" height="11" rx="2.5" fill="#5D6B7E"/>
+  <text x="864" y="174" class="legend">Tailwind v4 (Vite 8)</text>
+  <line x1="780" y1="190" x2="780" y2="334" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="780" y="350" text-anchor="middle" class="axis-label">0 ms</text>
+  <line x1="841.2" y1="190" x2="841.2" y2="334" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="841.2" y="350" text-anchor="middle" class="axis-label">2 ms</text>
+  <line x1="902.4" y1="190" x2="902.4" y2="334" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="902.4" y="350" text-anchor="middle" class="axis-label">4 ms</text>
+  <line x1="963.6" y1="190" x2="963.6" y2="334" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="963.6" y="350" text-anchor="middle" class="axis-label">6 ms</text>
+  <line x1="1024.8" y1="190" x2="1024.8" y2="334" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1024.8" y="350" text-anchor="middle" class="axis-label">8 ms</text>
+  <line x1="1086" y1="190" x2="1086" y2="334" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1086" y="350" text-anchor="middle" class="axis-label">10 ms</text>
+  <text x="770" y="218" text-anchor="end" class="row-label">10 comps</text>
+  <rect x="780" y="198" width="76.806" height="14" rx="2.5" fill="#2457D6"/>
+  <text x="862.806" y="209" class="val">2.51 ms</text>
+  <rect x="780" y="215" width="126.99000000000001" height="14" rx="2.5" fill="#5D6B7E"/>
+  <text x="912.99" y="226" class="val-muted">4.15 ms</text>
+  <g transform="translate(1096, 205)">
+    <rect width="86" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="43" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">1.7x faster</text>
+  </g>
+  <text x="770" y="264" text-anchor="end" class="row-label">100 comps</text>
+  <rect x="780" y="244" width="74.05199999999999" height="14" rx="2.5" fill="#2457D6"/>
+  <text x="860.052" y="255" class="val">2.42 ms</text>
+  <rect x="780" y="261" width="127.908" height="14" rx="2.5" fill="#5D6B7E"/>
+  <text x="913.908" y="272" class="val-muted">4.18 ms</text>
+  <g transform="translate(1096, 251)">
+    <rect width="86" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="43" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">1.7x faster</text>
+  </g>
+  <text x="770" y="310" text-anchor="end" class="row-label">500 comps</text>
+  <rect x="780" y="290" width="94.248" height="14" rx="2.5" fill="#2457D6"/>
+  <text x="880.248" y="301" class="val">3.08 ms</text>
+  <rect x="780" y="307" width="245.41199999999998" height="14" rx="2.5" fill="#5D6B7E"/>
+  <text x="1031.412" y="318" class="val-muted">8.02 ms</text>
+  <g transform="translate(1096, 297)">
+    <rect width="86" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="43" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">2.6x faster</text>
+  </g>
+  <g>
+    <rect x="688" y="390" width="516" height="296" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="710" y="418" class="panel-title">Vite 8 Dev HMR — Shared Folded Token Edit (Log Scale)</text>
+    <text x="710" y="436" class="panel-sub">Compile-time constant fan-out re-extracts all N importers; use colorVar() for O(1) CSS vars</text>
+  </g>
+  <line x1="780" y1="460" x2="780" y2="610" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="780" y="626" text-anchor="middle" class="axis-label">1 ms</text>
+  <line x1="875.625" y1="460" x2="875.625" y2="610" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="875.625" y="626" text-anchor="middle" class="axis-label">10 ms</text>
+  <line x1="971.25" y1="460" x2="971.25" y2="610" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="971.25" y="626" text-anchor="middle" class="axis-label">100 ms</text>
+  <line x1="1066.875" y1="460" x2="1066.875" y2="610" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1066.875" y="626" text-anchor="middle" class="axis-label">1 s</text>
+  <text x="770" y="488" text-anchor="end" class="row-label">fan-out 10</text>
+  <rect x="780" y="468" width="123.1888321953212" height="14" rx="2.5" fill="#D44827"/>
+  <text x="909.1888321953212" y="479" class="val">19.42 ms</text>
+  <rect x="780" y="485" width="51.54915194705927" height="14" rx="2.5" fill="#5D6B7E"/>
+  <text x="837.5491519470593" y="496" class="val-muted">3.46 ms</text>
+  <text x="770" y="534" text-anchor="end" class="row-label">fan-out 100</text>
+  <rect x="780" y="514" width="214.39785886741117" height="14" rx="2.5" fill="#D44827"/>
+  <text x="1000.3978588674112" y="525" class="val">174.6 ms</text>
+  <rect x="780" y="531" width="55.98468225925035" height="14" rx="2.5" fill="#5D6B7E"/>
+  <text x="841.9846822592503" y="542" class="val-muted">3.85 ms</text>
+  <text x="770" y="580" text-anchor="end" class="row-label">fan-out 500</text>
+  <rect x="780" y="560" width="287.1275598731288" height="14" rx="2.5" fill="#D44827"/>
+  <text x="1073.1275598731288" y="571" class="val">1006.1 ms</text>
+  <rect x="780" y="577" width="80.75312993068076" height="14" rx="2.5" fill="#5D6B7E"/>
+  <text x="866.7531299306808" y="588" class="val-muted">6.99 ms</text>
+  <rect x="710" y="644" width="472" height="28" rx="6" fill="#F4F2EC"/>
+  <text x="720" y="662" class="row-sub" fill="#4B525E">Tip: CSS custom properties (colorVar + s.setColor) avoid compile-time fan-out completely.</text>
+
+  <!-- Footer -->
+  <line x1="36" y1="702" x2="1204" y2="702" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="36" y="723" class="footer">Commit 7db6bd4 · AMD Ryzen 9 7950X 16-Core Processor · Node v26.13.0 · Gleam 1.19.2 · tailwindcss@4.3.5 · Vite 8.4.1 · Rolldown 1.4.0 · Lightning CSS 1.33.0</text>
+</svg>
+</div>
+    </section>
+
+    <section id="runtime">
+      <div class="sec-head">
+        <div>
+          <h2>Runtime Style Composition</h2>
+          <p class="sec-desc">Log-scale comparison between deterministic slot maps (<code>lusx-ts</code>), LRU-cached string merging (<code>tailwind-merge</code>), and non-deduplicating concatenation (<code>clsx</code>).</p>
+        </div>
+      </div>
+      <div class="chart-frame"><?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="640" viewBox="0 0 1240 640" role="img" aria-label="Runtime Style Composition Latency (Node v26.13.0)">
+  <defs>
+    <style>
+      .sans { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+      .mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+      .title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 22px; font-weight: 700; fill: #15171A; letter-spacing: -0.02em; }
+      .subtitle { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; font-weight: 400; fill: #4B525E; }
+      .panel-title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 15px; font-weight: 600; fill: #15171A; letter-spacing: -0.01em; }
+      .panel-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 400; fill: #6F7785; }
+      .axis-label { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; fill: #6F7785; }
+      .row-label { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12px; font-weight: 500; fill: #15171A; }
+      .row-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 10.5px; fill: #6F7785; }
+      .val { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 600; fill: #15171A; }
+      .val-muted { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 500; fill: #4B525E; }
+      .legend { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 500; fill: #4B525E; }
+      .footer { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; fill: #6F7785; }
+    </style>
+    <pattern id="hatch-preflight" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#8E9CAE"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.35"/>
+    </pattern>
+    <pattern id="hatch-preflight-soft" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#E6EBF1"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.6"/>
+    </pattern>
+    
+  </defs>
+
+  <rect width="1240" height="640" rx="12" fill="#FAF9F5"/>
+  <rect x="0.5" y="0.5" width="1239" height="639" rx="11.5" fill="none" stroke="#E3DFD6"/>
+
+  <!-- Header -->
+  <text x="36" y="46" class="title">Runtime Style Composition Latency (Node v26.13.0)</text>
+  <text x="36" y="68" class="subtitle">Median ns/op across 7 rounds × 50,000 iterations (log scale, lower is better) · Dashed bars omit deterministic conflict resolution</text>
+  <line x1="36" y1="84" x2="1204" y2="84" stroke="#E3DFD6" stroke-width="1"/>
+
+  <g>
+    <rect x="36" y="104" width="573" height="480" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="58" y="132" class="panel-title">Cold Cache — 1,000 Rotating Variants (Log Scale)</text>
+    <text x="58" y="150" class="panel-sub">Exceeds tailwind-merge's 500-entry LRU · lusx-ts stays constant O(slots)</text>
+  </g>
+  <rect x="58" y="167" width="11" height="11" rx="2.5" fill="#D44827"/>
+  <text x="74" y="176" class="legend">lusx-ts (deterministic)</text>
+  <rect x="241.5" y="167" width="11" height="11" rx="2.5" fill="#5D6B7E"/>
+  <text x="257.5" y="176" class="legend">tailwind-merge (deterministic)</text>
+  <rect x="470.5" y="167" width="11" height="11" rx="2.5" fill="#A59E92" fill-opacity="0.35" stroke="#787166" stroke-width="1.2" stroke-dasharray="2.5 1.5"/>
+  <text x="486.5" y="176" class="legend">clsx (no dedup)</text>
+  <line x1="194" y1="198" x2="194" y2="526" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="194" y="542" text-anchor="middle" class="axis-label">10 ns</text>
+  <line x1="292.4848484848485" y1="198" x2="292.4848484848485" y2="526" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="292.4848484848485" y="542" text-anchor="middle" class="axis-label">100 ns</text>
+  <line x1="390.969696969697" y1="198" x2="390.969696969697" y2="526" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="390.969696969697" y="542" text-anchor="middle" class="axis-label">1 µs</text>
+  <line x1="489.4545454545455" y1="198" x2="489.4545454545455" y2="526" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="489.4545454545455" y="542" text-anchor="middle" class="axis-label">10 µs</text>
+  <text x="58" y="214" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#4B525E">Pure Style Override</text>
+  <text x="184" y="241" text-anchor="end" class="row-label" font-size="11.5">lusx-ts props()</text>
+  <rect x="194" y="229" width="229.78855486306452" height="17" rx="3" fill="#D44827"/>
+  <text x="430.7885548630645" y="241.5" class="val">2.15 µs</text>
+  <g transform="translate(525, 228)">
+    <rect width="86" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="43" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">5.2x faster</text>
+  </g>
+  <text x="184" y="271" text-anchor="end" class="row-label" font-size="11.5">tailwind-merge</text>
+  <rect x="194" y="259" width="300.5203047398546" height="17" rx="3" fill="#5D6B7E"/>
+  <text x="501.5203047398546" y="271.5" class="val-muted">11.26 µs</text>
+  <text x="184" y="301" text-anchor="end" class="row-label" font-size="11.5">clsx (no dedup)</text>
+  <rect x="194" y="289" width="30.262625844193167" height="17" rx="3" fill="#A59E92" fill-opacity="0.3" stroke="#787166" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="231.26262584419317" y="301.5" class="val-muted">20.3 ns</text>
+  <line x1="58" y1="324" x2="587" y2="324" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="58" y="338" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#4B525E">Override + Dynamic widthPx</text>
+  <text x="184" y="365" text-anchor="end" class="row-label" font-size="11.5">lusx-ts + s.wPx(w)</text>
+  <rect x="194" y="353" width="236.30798064203714" height="17" rx="3" fill="#2457D6"/>
+  <text x="437.30798064203714" y="365.5" class="val">2.51 µs</text>
+  <g transform="translate(525, 352)">
+    <rect width="86" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="43" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">4.4x faster</text>
+  </g>
+  <text x="184" y="395" text-anchor="end" class="row-label" font-size="11.5">twMerge + style</text>
+  <rect x="194" y="383" width="299.4414950607681" height="17" rx="3" fill="#5D6B7E"/>
+  <text x="500.4414950607681" y="395.5" class="val-muted">10.98 µs</text>
+  <line x1="58" y1="418" x2="587" y2="418" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="58" y="432" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#4B525E">Slot Tombstone Removal</text>
+  <text x="184" y="459" text-anchor="end" class="row-label" font-size="11.5">lusx-ts unset*</text>
+  <rect x="194" y="447" width="227.01634027278317" height="17" rx="3" fill="#0E7B5F"/>
+  <text x="428.01634027278317" y="459.5" class="val">2.02 µs</text>
+  <g transform="translate(525, 446)">
+    <rect width="79" height="19" rx="9.5" fill="#EEF0F4"/>
+    <text x="39.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#3F4958">495k ops/s</text>
+  </g>
+  <g>
+    <rect x="631" y="104" width="573" height="480" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="653" y="132" class="panel-title">Warm Cache — 20 Repeated Variants (Log Scale)</text>
+    <text x="653" y="150" class="panel-sub">Fits inside tailwind-merge's 500-entry LRU map lookup (honest trade-off)</text>
+  </g>
+  <rect x="653" y="167" width="11" height="11" rx="2.5" fill="#D44827"/>
+  <text x="669" y="176" class="legend">lusx-ts (deterministic)</text>
+  <rect x="836.5" y="167" width="11" height="11" rx="2.5" fill="#5D6B7E"/>
+  <text x="852.5" y="176" class="legend">tailwind-merge (deterministic)</text>
+  <rect x="1065.5" y="167" width="11" height="11" rx="2.5" fill="#A59E92" fill-opacity="0.35" stroke="#787166" stroke-width="1.2" stroke-dasharray="2.5 1.5"/>
+  <text x="1081.5" y="176" class="legend">clsx (no dedup)</text>
+  <line x1="789" y1="198" x2="789" y2="526" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="789" y="542" text-anchor="middle" class="axis-label">10 ns</text>
+  <line x1="887.4848484848485" y1="198" x2="887.4848484848485" y2="526" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="887.4848484848485" y="542" text-anchor="middle" class="axis-label">100 ns</text>
+  <line x1="985.969696969697" y1="198" x2="985.969696969697" y2="526" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="985.969696969697" y="542" text-anchor="middle" class="axis-label">1 µs</text>
+  <line x1="1084.4545454545455" y1="198" x2="1084.4545454545455" y2="526" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1084.4545454545455" y="542" text-anchor="middle" class="axis-label">10 µs</text>
+  <text x="653" y="214" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#4B525E">Pure Style Override</text>
+  <text x="779" y="241" text-anchor="end" class="row-label" font-size="11.5">lusx-ts props()</text>
+  <rect x="789" y="229" width="232.7925565867124" height="17" rx="3" fill="#D44827"/>
+  <text x="1028.7925565867124" y="241.5" class="val">2.31 µs</text>
+  <text x="779" y="271" text-anchor="end" class="row-label" font-size="11.5">tailwind-merge (LRU)</text>
+  <rect x="789" y="259" width="85.31035769648042" height="17" rx="3" fill="#5D6B7E"/>
+  <text x="881.3103576964804" y="271.5" class="val-muted">73.5 ns</text>
+  <g transform="translate(1120, 258)">
+    <rect width="60" height="19" rx="9.5" fill="#EEF0F4"/>
+    <text x="30" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#3F4958">LRU hit</text>
+  </g>
+  <text x="779" y="301" text-anchor="end" class="row-label" font-size="11.5">clsx (no dedup)</text>
+  <rect x="789" y="289" width="11.516783372422879" height="17" rx="3" fill="#A59E92" fill-opacity="0.3" stroke="#787166" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="807.5167833724229" y="301.5" class="val-muted">13.1 ns</text>
+  <line x1="653" y1="324" x2="1182" y2="324" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="653" y="338" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#4B525E">Override + Dynamic widthPx</text>
+  <text x="779" y="365" text-anchor="end" class="row-label" font-size="11.5">lusx-ts + s.wPx(w)</text>
+  <rect x="789" y="353" width="237.04345685063026" height="17" rx="3" fill="#2457D6"/>
+  <text x="1033.0434568506303" y="365.5" class="val">2.55 µs</text>
+  <text x="779" y="395" text-anchor="end" class="row-label" font-size="11.5">twMerge + style</text>
+  <rect x="789" y="383" width="88.31595456739603" height="17" rx="3" fill="#5D6B7E"/>
+  <text x="884.315954567396" y="395.5" class="val-muted">78.8 ns</text>
+  <g transform="translate(1120, 382)">
+    <rect width="60" height="19" rx="9.5" fill="#EEF0F4"/>
+    <text x="30" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#3F4958">LRU hit</text>
+  </g>
+  <text x="779" y="425" text-anchor="end" class="row-label" font-size="11.5">clsx + style (no dedup)</text>
+  <rect x="789" y="413" width="12.962444216201789" height="17" rx="3" fill="#A59E92" fill-opacity="0.3" stroke="#787166" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="808.9624442162018" y="425.5" class="val-muted">13.5 ns</text>
+  <rect x="653" y="532" width="529" height="36" rx="6" fill="#F4F2EC"/>
+  <text x="663" y="547" class="row-sub" fill="#4B525E">tailwind-merge is 150x slower on cache misses (73.5 ns → 11.26 µs);</text>
+  <text x="663" y="562" class="row-sub" fill="#4B525E">lusx-ts has zero cache cliff (~2.15–2.55 µs) and ships 0 kB regex parser.</text>
+
+  <!-- Footer -->
+  <line x1="36" y1="602" x2="1204" y2="602" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="36" y="623" class="footer">Commit 7db6bd4 · AMD Ryzen 9 7950X 16-Core Processor · Node v26.13.0 · Gleam 1.19.2 · tailwindcss@4.3.5 · Vite 8.4.1 · Rolldown 1.4.0 · Lightning CSS 1.33.0</text>
+</svg>
+</div>
+    </section>
+
+    <section id="browser">
+      <div class="sec-head">
+        <div>
+          <h2>Playwright Chromium Rendering</h2>
+          <p class="sec-desc">1,000 cards (2,000 styled DOM nodes) timed over 5 rotating rounds after strict computed-style parity verification.</p>
+        </div>
+      </div>
+      <div class="chart-frame"><?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="660" viewBox="0 0 1240 660" role="img" aria-label="Real Browser Rendering &amp; Memory (Playwright Chromium)">
+  <defs>
+    <style>
+      .sans { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+      .mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+      .title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 22px; font-weight: 700; fill: #15171A; letter-spacing: -0.02em; }
+      .subtitle { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; font-weight: 400; fill: #4B525E; }
+      .panel-title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 15px; font-weight: 600; fill: #15171A; letter-spacing: -0.01em; }
+      .panel-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 400; fill: #6F7785; }
+      .axis-label { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; fill: #6F7785; }
+      .row-label { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12px; font-weight: 500; fill: #15171A; }
+      .row-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 10.5px; fill: #6F7785; }
+      .val { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 600; fill: #15171A; }
+      .val-muted { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 500; fill: #4B525E; }
+      .legend { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 500; fill: #4B525E; }
+      .footer { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; fill: #6F7785; }
+    </style>
+    <pattern id="hatch-preflight" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#8E9CAE"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.35"/>
+    </pattern>
+    <pattern id="hatch-preflight-soft" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#E6EBF1"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.6"/>
+    </pattern>
+    
+  </defs>
+
+  <rect width="1240" height="660" rx="12" fill="#FAF9F5"/>
+  <rect x="0.5" y="0.5" width="1239" height="659" rx="11.5" fill="none" stroke="#E3DFD6"/>
+
+  <!-- Header -->
+  <text x="36" y="46" class="title">Real Browser Rendering &amp; Memory (Playwright Chromium)</text>
+  <text x="36" y="68" class="subtitle">1,000 cards (2,000 styled DOM nodes) with deterministic override, dynamic width, and .dark toggle · All variants render identical pixels</text>
+  <line x1="36" y1="84" x2="1204" y2="84" stroke="#E3DFD6" stroke-width="1"/>
+
+  <g>
+    <rect x="36" y="104" width="780" height="500" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="58" y="132" class="panel-title">Chromium Frame &amp; Style Recalc Latency (1,000 Cards / 2,000 Styled Nodes)</text>
+    <text x="58" y="150" class="panel-sub">Median of 5 rotating rounds with min–max range whiskers (lower is better)</text>
+  </g>
+  <rect x="58" y="167" width="11" height="11" rx="2.5" fill="#0E7B5F"/>
+  <text x="74" y="176" class="legend">lusx-gleam (Rolldown)</text>
+  <rect x="228.5" y="167" width="11" height="11" rx="2.5" fill="#2457D6"/>
+  <text x="244.5" y="176" class="legend">lusx-ts (Vite)</text>
+  <rect x="353.5" y="167" width="11" height="11" rx="2.5" fill="#5D6B7E"/>
+  <text x="369.5" y="176" class="legend">TW4 + twMerge</text>
+  <rect x="472" y="167" width="11" height="11" rx="2.5" fill="#A59E92" fill-opacity="0.35" stroke="#787166" stroke-width="1.2" stroke-dasharray="2.5 1.5"/>
+  <text x="488" y="176" class="legend">TW4 + clsx (no dedup)</text>
+  <line x1="204" y1="198" x2="204" y2="568" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="204" y="584" text-anchor="middle" class="axis-label">0 ms</text>
+  <line x1="306.8" y1="198" x2="306.8" y2="568" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="306.8" y="584" text-anchor="middle" class="axis-label">10 ms</text>
+  <line x1="409.6" y1="198" x2="409.6" y2="568" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="409.6" y="584" text-anchor="middle" class="axis-label">20 ms</text>
+  <line x1="512.4" y1="198" x2="512.4" y2="568" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="512.4" y="584" text-anchor="middle" class="axis-label">30 ms</text>
+  <line x1="615.2" y1="198" x2="615.2" y2="568" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="615.2" y="584" text-anchor="middle" class="axis-label">40 ms</text>
+  <line x1="718" y1="198" x2="718" y2="568" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="718" y="584" text-anchor="middle" class="axis-label">50 ms</text>
+  <text x="192" y="238" text-anchor="end" class="row-label">Mount 1k Cards</text>
+  <text x="192" y="253" text-anchor="end" class="row-sub">Initial DOM + first paint</text>
+  <rect x="204" y="208" width="254.944" height="13" rx="2.5" fill="#0E7B5F"/>
+  <line x1="442.496" y1="214.5" x2="462.028" y2="214.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="462.028" y1="211.5" x2="462.028" y2="217.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="468.028" y="218.5" class="val" font-size="10.5">24.8 ms</text>
+  <rect x="204" y="226" width="252.88800000000003" height="13" rx="2.5" fill="#2457D6"/>
+  <line x1="440.44" y1="232.5" x2="469.224" y2="232.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="469.224" y1="229.5" x2="469.224" y2="235.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="475.224" y="236.5" class="val" font-size="10.5">24.6 ms</text>
+  <rect x="204" y="244" width="231.3" height="13" rx="2.5" fill="#5D6B7E"/>
+  <line x1="426.048" y1="250.5" x2="463.056" y2="250.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="463.056" y1="247.5" x2="463.056" y2="253.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="469.056" y="254.5" class="val-muted" font-size="10.5">22.5 ms</text>
+  <rect x="204" y="262" width="234.38400000000001" height="13" rx="2.5" fill="#A59E92" fill-opacity="0.3" stroke="#787166" stroke-width="1" stroke-dasharray="3 2"/>
+  <line x1="428.10400000000004" y1="268.5" x2="470.252" y2="268.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="470.252" y1="265.5" x2="470.252" y2="271.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="476.252" y="272.5" class="val-muted" font-size="10.5">22.8 ms</text>
+  <line x1="58" y1="288" x2="794" y2="288" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="192" y="328" text-anchor="end" class="row-label">Override + Resize 1k</text>
+  <text x="192" y="343" text-anchor="end" class="row-sub">Dense override + dynamic width</text>
+  <g transform="translate(741, 296)">
+    <rect width="53" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-29.4%</text>
+  </g>
+  <rect x="204" y="298" width="261.112" height="13" rx="2.5" fill="#0E7B5F"/>
+  <line x1="454.832" y1="304.5" x2="486.70000000000005" y2="304.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="486.70000000000005" y1="301.5" x2="486.70000000000005" y2="307.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="492.70000000000005" y="308.5" class="val" font-size="10.5">25.4 ms</text>
+  <rect x="204" y="316" width="275.504" height="13" rx="2.5" fill="#2457D6"/>
+  <line x1="464.084" y1="322.5" x2="525.764" y2="322.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="525.764" y1="319.5" x2="525.764" y2="325.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="531.764" y="326.5" class="val" font-size="10.5">26.8 ms</text>
+  <rect x="204" y="334" width="370.08" height="13" rx="2.5" fill="#5D6B7E"/>
+  <line x1="569.9680000000001" y1="340.5" x2="705.664" y2="340.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="705.664" y1="337.5" x2="705.664" y2="343.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="711.664" y="344.5" class="val-muted" font-size="10.5">36.0 ms</text>
+  <rect x="204" y="352" width="361.85600000000005" height="13" rx="2.5" fill="#A59E92" fill-opacity="0.3" stroke="#787166" stroke-width="1" stroke-dasharray="3 2"/>
+  <line x1="545.296" y1="358.5" x2="575.108" y2="358.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="575.108" y1="355.5" x2="575.108" y2="361.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="581.108" y="362.5" class="val-muted" font-size="10.5">35.2 ms</text>
+  <line x1="58" y1="378" x2="794" y2="378" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="192" y="418" text-anchor="end" class="row-label">Dark Mode Toggle</text>
+  <text x="192" y="433" text-anchor="end" class="row-sub">Root .dark class recalc</text>
+  <g transform="translate(741, 386)">
+    <rect width="53" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-40.3%</text>
+  </g>
+  <rect x="204" y="388" width="180.92800000000003" height="13" rx="2.5" fill="#0E7B5F"/>
+  <line x1="380.816" y1="394.5" x2="405.488" y2="394.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="405.488" y1="391.5" x2="405.488" y2="397.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="411.488" y="398.5" class="val" font-size="10.5">17.6 ms</text>
+  <rect x="204" y="406" width="295.036" height="13" rx="2.5" fill="#2457D6"/>
+  <line x1="395.208" y1="412.5" x2="519.596" y2="412.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="519.596" y1="409.5" x2="519.596" y2="415.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="525.596" y="416.5" class="val" font-size="10.5">28.7 ms</text>
+  <rect x="204" y="424" width="303.26" height="13" rx="2.5" fill="#5D6B7E"/>
+  <line x1="454.832" y1="430.5" x2="638.844" y2="430.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="638.844" y1="427.5" x2="638.844" y2="433.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="644.844" y="434.5" class="val-muted" font-size="10.5">29.5 ms</text>
+  <rect x="204" y="442" width="313.54" height="13" rx="2.5" fill="#A59E92" fill-opacity="0.3" stroke="#787166" stroke-width="1" stroke-dasharray="3 2"/>
+  <line x1="503.148" y1="448.5" x2="557.632" y2="448.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="557.632" y1="445.5" x2="557.632" y2="451.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="563.632" y="452.5" class="val-muted" font-size="10.5">30.5 ms</text>
+  <line x1="58" y1="468" x2="794" y2="468" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="192" y="508" text-anchor="end" class="row-label">Clear 1k Cards</text>
+  <text x="192" y="523" text-anchor="end" class="row-sub">Teardown &amp; layout reset</text>
+  <rect x="204" y="478" width="333.072" height="13" rx="2.5" fill="#0E7B5F"/>
+  <line x1="535.0160000000001" y1="484.5" x2="540.156" y2="484.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="540.156" y1="481.5" x2="540.156" y2="487.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="546.156" y="488.5" class="val" font-size="10.5">32.4 ms</text>
+  <rect x="204" y="496" width="333.072" height="13" rx="2.5" fill="#2457D6"/>
+  <line x1="535.0160000000001" y1="502.5" x2="540.156" y2="502.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="540.156" y1="499.5" x2="540.156" y2="505.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="546.156" y="506.5" class="val" font-size="10.5">32.4 ms</text>
+  <rect x="204" y="514" width="229.244" height="13" rx="2.5" fill="#5D6B7E"/>
+  <line x1="417.824" y1="520.5" x2="454.832" y2="520.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="454.832" y1="517.5" x2="454.832" y2="523.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="460.832" y="524.5" class="val-muted" font-size="10.5">22.3 ms</text>
+  <rect x="204" y="532" width="234.38400000000001" height="13" rx="2.5" fill="#A59E92" fill-opacity="0.3" stroke="#787166" stroke-width="1" stroke-dasharray="3 2"/>
+  <line x1="421.93600000000004" y1="538.5" x2="463.056" y2="538.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="463.056" y1="535.5" x2="463.056" y2="541.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="469.056" y="542.5" class="val-muted" font-size="10.5">22.8 ms</text>
+  <g>
+    <rect x="838" y="104" width="366" height="248" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="860" y="132" class="panel-title">JS Heap Used (Post-Mount)</text>
+    <text x="860" y="150" class="panel-sub">Active heap after rendering 1,000 cards (lower is better)</text>
+  </g>
+  <text x="952" y="193" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Vite)</text>
+  <rect x="962" y="181" width="94.6875" height="16" rx="3" fill="#2457D6"/>
+  <text x="1063.6875" y="193" class="val">1.01 MiB</text>
+  <g transform="translate(1144, 179.5)">
+    <rect width="44" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="22" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-31%</text>
+  </g>
+  <text x="952" y="231" text-anchor="end" class="row-label" font-size="11.5">lusx-gleam</text>
+  <rect x="962" y="219" width="96.56249999999999" height="16" rx="3" fill="#0E7B5F"/>
+  <text x="1065.5625" y="231" class="val">1.03 MiB</text>
+  <text x="952" y="269" text-anchor="end" class="row-label" font-size="11.5">TW4 + twMerge</text>
+  <rect x="962" y="257" width="137.8125" height="16" rx="3" fill="#5D6B7E"/>
+  <text x="1106.8125" y="269" class="val-muted">1.47 MiB</text>
+  <text x="952" y="307" text-anchor="end" class="row-label" font-size="11.5">TW4 + clsx</text>
+  <rect x="962" y="295" width="91.87499999999999" height="16" rx="3" fill="#A59E92" fill-opacity="0.3" stroke="#787166" stroke-width="1.1" stroke-dasharray="3 2"/>
+  <text x="1060.875" y="307" class="val-muted">0.98 MiB</text>
+  <g>
+    <rect x="838" y="372" width="366" height="232" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="860" y="400" class="panel-title">Parity Gate &amp; DOM Footprint</text>
+    <text x="860" y="418" class="panel-sub">Verified before timing via getComputedStyle</text>
+  </g>
+  <g transform="translate(1064, 386)">
+    <rect width="118" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="59" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">100% PARITY PASS</text>
+  </g>
+  <text x="860" y="450" class="row-sub" font-size="11">States verified</text>
+  <text x="1182" y="450" text-anchor="end" class="val-muted" font-size="10.5">base · dense override · .dark</text>
+  <line x1="860" y1="464" x2="1182" y2="464" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="860" y="479" class="row-sub" font-size="11">CSS rules (lusx / TW4)</text>
+  <text x="1182" y="479" text-anchor="end" class="val-muted" font-size="10.5">191 atomic / 144 utility</text>
+  <line x1="860" y1="493" x2="1182" y2="493" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="860" y="508" class="row-sub" font-size="11">DOM class bytes</text>
+  <text x="1182" y="508" text-anchor="end" class="val-muted" font-size="10.5">450.9 kB vs 325.3 kB</text>
+  <line x1="860" y1="522" x2="1182" y2="522" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="860" y="537" class="row-sub" font-size="11">Sample bg (base)</text>
+  <text x="1182" y="537" text-anchor="end" class="val-muted" font-size="10.5">oklch(0.279 0.041 260.031)</text>
+  <line x1="860" y1="551" x2="1182" y2="551" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="860" y="566" class="row-sub" font-size="11">Sample bg (.dark)</text>
+  <text x="1182" y="566" text-anchor="end" class="val-muted" font-size="10.5">oklch(0.208 0.042 265.755)</text>
+
+  <!-- Footer -->
+  <line x1="36" y1="622" x2="1204" y2="622" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="36" y="643" class="footer">Commit 7db6bd4 · AMD Ryzen 9 7950X 16-Core Processor · Node v26.13.0 · Gleam 1.19.2 · tailwindcss@4.3.5 · Vite 8.4.1 · Rolldown 1.4.0 · Lightning CSS 1.33.0</text>
+</svg>
+</div>
+    </section>
+
+    <footer class="methods">
+      <div>
+        <h3>Version &amp; Pipeline Parity</h3>
+        <p>Tailwind CSS is pinned to <code>4.3.5</code>, matching the exact theme snapshot used by <code>lusx</code>. Both run Lightning CSS minification with Vite 8 default browser targets.</p>
+      </div>
+      <div>
+        <h3>Preflight Isolation</h3>
+        <p><code>lusx</code> emits utility rules only. Tailwind is measured both without Preflight (apples-to-apples baseline) and with Preflight (default <code>@import "tailwindcss"</code>).</p>
+      </div>
+      <div>
+        <h3>Computed-Style Parity Gate</h3>
+        <p>Chromium asserts identical <code>getComputedStyle</code> across base, dense-overridden, and <code>.dark</code> states before collecting any frame or memory measurement.</p>
+      </div>
+    </footer>
+  </div>
+
+  <script id="bench-data" type="application/json">{"benchmark":"lusx-vs-tailwind","meta":{"timestamp":"2026-12-08T10:41:23.669Z","gitCommit":"7db6bd4","node":"v26.13.0","gleam":"1.19.2","platform":"linux","arch":"x64","cpu":"AMD Ryzen 9 7950X 16-Core Processor","cpuCores":32,"versions":{"tailwindcss":"4.3.5","tailwindVite":"4.3.5","tailwindMerge":"3.7.3","clsx":"2.1.1","vite":"8.4.1","rolldown":"1.4.0","lightningcss":"1.33.0"}},"buildAndSize":{"scales":[10,100,500],"rounds":5,"coldBuilds":{"10":{"static":{"tailwind-v4 (no preflight)":{"buildMs":{"median":21.49,"mean":21.46,"min":17.65,"max":25.65,"samples":[25.65,20.98,21.55,21.49,17.65]},"css":{"raw":10897,"gzip":2530,"brotli":2140},"js":{"raw":5997,"gzip":1234,"brotli":1018},"total":{"raw":16894,"gzip":3764,"brotli":3158,"combinedGzip":3585}},"tailwind-v4 (+ preflight)":{"buildMs":{"median":17.27,"mean":17.39,"min":13.66,"max":19.96,"samples":[19.96,16.14,17.27,13.66,19.91]},"css":{"raw":14969,"gzip":3742,"brotli":3176},"js":{"raw":5997,"gzip":1234,"brotli":1018},"total":{"raw":20966,"gzip":4976,"brotli":4194,"combinedGzip":4790}},"lusx-ts (vite)":{"buildMs":{"median":16.08,"mean":16.14,"min":14.58,"max":17.67,"samples":[17.67,15.08,17.29,16.08,14.58]},"css":{"raw":6936,"gzip":2378,"brotli":2071},"js":{"raw":6748,"gzip":1820,"brotli":1518},"total":{"raw":13684,"gzip":4198,"brotli":3589,"combinedGzip":3691}},"lusx-ts (rolldown)":{"buildMs":{"median":8.77,"mean":9.32,"min":7.84,"max":11.81,"samples":[11.81,8.77,8.02,7.84,10.17]},"css":{"raw":6936,"gzip":2378,"brotli":2071},"js":{"raw":6520,"gzip":1470,"brotli":1234},"total":{"raw":13456,"gzip":3848,"brotli":3305,"combinedGzip":3342}},"lusx-gleam (rolldown)":{"gleamBuildMs":{"median":36.16,"mean":36.68,"min":33.95,"max":39.91,"samples":[37.91,35.48,36.16,33.95,39.91]},"rolldownMs":{"median":90.13,"mean":92.86,"min":85.41,"max":104.73,"samples":[104.73,95.06,90.13,85.41,88.95]},"totalBuildMs":{"median":128.86,"mean":129.54,"min":119.36,"max":142.64,"samples":[142.64,130.54,126.29,119.36,128.86]},"css":{"raw":6936,"gzip":2378,"brotli":2071},"js":{"raw":8708,"gzip":2331,"brotli":2010},"total":{"raw":15644,"gzip":4709,"brotli":4081,"combinedGzip":4200}}},"overridable":{"tailwind-v4 (no preflight)":{"buildMs":{"median":16.71,"mean":17.2,"min":14.84,"max":20.51,"samples":[17.56,16.71,14.84,20.51,16.4]},"css":{"raw":10963,"gzip":2546,"brotli":2158},"js":{"raw":36089,"gzip":10406,"brotli":9058},"total":{"raw":47052,"gzip":12952,"brotli":11216,"combinedGzip":12931}},"tailwind-v4 (+ preflight)":{"buildMs":{"median":16.96,"mean":18.13,"min":16.09,"max":20.96,"samples":[20.96,16.09,16.16,16.96,20.46]},"css":{"raw":15035,"gzip":3759,"brotli":3191},"js":{"raw":36089,"gzip":10406,"brotli":9058},"total":{"raw":51124,"gzip":14165,"brotli":12249,"combinedGzip":14101}},"lusx-ts (vite)":{"buildMs":{"median":17.3,"mean":17.34,"min":15.23,"max":19.74,"samples":[18.56,19.74,15.88,15.23,17.3]},"css":{"raw":6992,"gzip":2409,"brotli":2102},"js":{"raw":13792,"gzip":3199,"brotli":2642},"total":{"raw":20784,"gzip":5608,"brotli":4744,"combinedGzip":5145}},"lusx-ts (rolldown)":{"buildMs":{"median":9.5,"mean":9.91,"min":8.9,"max":11.41,"samples":[10.53,11.41,9.5,9.21,8.9]},"css":{"raw":6992,"gzip":2409,"brotli":2102},"js":{"raw":13794,"gzip":2940,"brotli":2405},"total":{"raw":20786,"gzip":5349,"brotli":4507,"combinedGzip":4878}},"lusx-gleam (rolldown)":{"gleamBuildMs":{"median":38.25,"mean":38.34,"min":35.93,"max":40.16,"samples":[35.93,40.16,37.85,39.49,38.25]},"rolldownMs":{"median":92.17,"mean":92.73,"min":87.99,"max":98.86,"samples":[98.86,87.99,92.76,92.17,91.88]},"totalBuildMs":{"median":130.61,"mean":131.07,"min":128.15,"max":134.79,"samples":[134.79,128.15,130.61,131.66,130.13]},"css":{"raw":6992,"gzip":2409,"brotli":2102},"js":{"raw":16839,"gzip":3781,"brotli":3187},"total":{"raw":23831,"gzip":6190,"brotli":5289,"combinedGzip":5737}}}},"100":{"static":{"tailwind-v4 (no preflight)":{"buildMs":{"median":18.46,"mean":18.96,"min":17.35,"max":22.33,"samples":[18.47,17.35,18.18,22.33,18.46]},"css":{"raw":12710,"gzip":2771,"brotli":2326},"js":{"raw":52642,"gzip":3313,"brotli":2538},"total":{"raw":65352,"gzip":6084,"brotli":4864,"combinedGzip":6006}},"tailwind-v4 (+ preflight)":{"buildMs":{"median":19.21,"mean":20.91,"min":18,"max":26.04,"samples":[26.04,19.21,18.62,18,22.67]},"css":{"raw":16782,"gzip":3992,"brotli":3391},"js":{"raw":52642,"gzip":3313,"brotli":2538},"total":{"raw":69424,"gzip":7305,"brotli":5929,"combinedGzip":7237}},"lusx-ts (vite)":{"buildMs":{"median":58.73,"mean":59.01,"min":57.75,"max":60.49,"samples":[58.73,57.95,60.12,57.75,60.49]},"css":{"raw":8257,"gzip":2685,"brotli":2330},"js":{"raw":60610,"gzip":4372,"brotli":2817},"total":{"raw":68867,"gzip":7057,"brotli":5147,"combinedGzip":6601}},"lusx-ts (rolldown)":{"buildMs":{"median":51.82,"mean":55.24,"min":48.78,"max":69.62,"samples":[48.78,51.82,69.62,54.17,51.8]},"css":{"raw":8257,"gzip":2685,"brotli":2330},"js":{"raw":64163,"gzip":3999,"brotli":2631},"total":{"raw":72420,"gzip":6684,"brotli":4961,"combinedGzip":6256}},"lusx-gleam (rolldown)":{"gleamBuildMs":{"median":76.16,"mean":76.4,"min":75.03,"max":78.99,"samples":[78.99,76.16,75.43,76.37,75.03]},"rolldownMs":{"median":144.07,"mean":146.11,"min":133.61,"max":165.84,"samples":[165.84,152.28,144.07,133.61,134.76]},"totalBuildMs":{"median":219.5,"mean":222.51,"min":209.79,"max":244.83,"samples":[244.83,228.44,219.5,209.98,209.79]},"css":{"raw":8257,"gzip":2685,"brotli":2330},"js":{"raw":63213,"gzip":5068,"brotli":3395},"total":{"raw":71470,"gzip":7753,"brotli":5725,"combinedGzip":7260}}},"overridable":{"tailwind-v4 (no preflight)":{"buildMs":{"median":21.29,"mean":22.02,"min":20.33,"max":24.35,"samples":[21.29,20.33,23.49,24.35,20.66]},"css":{"raw":12776,"gzip":2789,"brotli":2342},"js":{"raw":90014,"gzip":14278,"brotli":11131},"total":{"raw":102790,"gzip":17067,"brotli":13473,"combinedGzip":17094}},"tailwind-v4 (+ preflight)":{"buildMs":{"median":21.76,"mean":22.76,"min":20.31,"max":25.94,"samples":[24.96,20.31,20.82,25.94,21.76]},"css":{"raw":16848,"gzip":4009,"brotli":3413},"js":{"raw":90014,"gzip":14278,"brotli":11131},"total":{"raw":106862,"gzip":18287,"brotli":14544,"combinedGzip":18271}},"lusx-ts (vite)":{"buildMs":{"median":72.69,"mean":71.67,"min":68.44,"max":75.29,"samples":[68.44,72.86,72.69,75.29,69.06]},"css":{"raw":8313,"gzip":2716,"brotli":2362},"js":{"raw":117410,"gzip":8057,"brotli":5202},"total":{"raw":125723,"gzip":10773,"brotli":7564,"combinedGzip":10403}},"lusx-ts (rolldown)":{"buildMs":{"median":59.94,"mean":64.47,"min":59.41,"max":82.15,"samples":[82.15,59.69,59.94,59.41,61.15]},"css":{"raw":8313,"gzip":2716,"brotli":2362},"js":{"raw":122812,"gzip":7885,"brotli":4983},"total":{"raw":131125,"gzip":10601,"brotli":7345,"combinedGzip":10222}},"lusx-gleam (rolldown)":{"gleamBuildMs":{"median":85.75,"mean":85.25,"min":83.39,"max":86.26,"samples":[86.26,85.84,85.01,83.39,85.75]},"rolldownMs":{"median":154.51,"mean":154.11,"min":148.28,"max":160.61,"samples":[158.55,160.61,154.51,148.28,148.63]},"totalBuildMs":{"median":239.52,"mean":239.37,"min":231.67,"max":246.45,"samples":[244.81,246.45,239.52,231.67,234.38]},"css":{"raw":8313,"gzip":2716,"brotli":2362},"js":{"raw":127900,"gzip":8924,"brotli":5800},"total":{"raw":136213,"gzip":11640,"brotli":8162,"combinedGzip":11245}}}},"500":{"static":{"tailwind-v4 (no preflight)":{"buildMs":{"median":33.63,"mean":33.76,"min":31.75,"max":36.01,"samples":[36.01,33.63,31.75,35.34,32.08]},"css":{"raw":12710,"gzip":2771,"brotli":2326},"js":{"raw":260380,"gzip":9668,"brotli":6061},"total":{"raw":273090,"gzip":12439,"brotli":8387,"combinedGzip":12661}},"tailwind-v4 (+ preflight)":{"buildMs":{"median":33.54,"mean":36.36,"min":31.76,"max":47.62,"samples":[35.92,31.76,32.94,47.62,33.54]},"css":{"raw":16782,"gzip":3992,"brotli":3391},"js":{"raw":260380,"gzip":9668,"brotli":6061},"total":{"raw":277162,"gzip":13660,"brotli":9452,"combinedGzip":13954}},"lusx-ts (vite)":{"buildMs":{"median":258.56,"mean":259.57,"min":248.37,"max":271.2,"samples":[258.56,266.73,252.96,271.2,248.37]},"css":{"raw":8257,"gzip":2685,"brotli":2330},"js":{"raw":300410,"gzip":14110,"brotli":5378},"total":{"raw":308667,"gzip":16795,"brotli":7708,"combinedGzip":16541}},"lusx-ts (rolldown)":{"buildMs":{"median":241.34,"mean":244.35,"min":234.53,"max":262.04,"samples":[262.04,242.56,234.53,241.34,241.27]},"css":{"raw":8257,"gzip":2685,"brotli":2330},"js":{"raw":320763,"gzip":13717,"brotli":5262},"total":{"raw":329020,"gzip":16402,"brotli":7592,"combinedGzip":16227}},"lusx-gleam (rolldown)":{"gleamBuildMs":{"median":246.8,"mean":247.02,"min":244.2,"max":250.83,"samples":[244.2,250.83,248.14,246.8,245.13]},"rolldownMs":{"median":362.75,"mean":367.77,"min":354.43,"max":389.59,"samples":[374.17,357.88,354.43,389.59,362.75]},"totalBuildMs":{"median":608.71,"mean":614.78,"min":602.57,"max":636.39,"samples":[618.37,608.71,602.57,636.39,607.88]},"css":{"raw":8257,"gzip":2685,"brotli":2330},"js":{"raw":305813,"gzip":14714,"brotli":6569},"total":{"raw":314070,"gzip":17399,"brotli":8899,"combinedGzip":17081}}},"overridable":{"tailwind-v4 (no preflight)":{"buildMs":{"median":43.15,"mean":42.39,"min":37.48,"max":46.29,"samples":[39.56,43.15,37.48,45.49,46.29]},"css":{"raw":12776,"gzip":2789,"brotli":2342},"js":{"raw":329752,"gzip":29752,"brotli":16800},"total":{"raw":342528,"gzip":32541,"brotli":19142,"combinedGzip":32599}},"tailwind-v4 (+ preflight)":{"buildMs":{"median":39.14,"mean":39.57,"min":36.84,"max":42.44,"samples":[40.81,39.14,38.61,42.44,36.84]},"css":{"raw":16848,"gzip":4009,"brotli":3413},"js":{"raw":329752,"gzip":29752,"brotli":16800},"total":{"raw":346600,"gzip":33761,"brotli":20213,"combinedGzip":33737}},"lusx-ts (vite)":{"buildMs":{"median":316.08,"mean":331.1,"min":314.66,"max":356.66,"samples":[352.69,315.43,316.08,314.66,356.66]},"css":{"raw":8313,"gzip":2716,"brotli":2362},"js":{"raw":578010,"gzip":28139,"brotli":11928},"total":{"raw":586323,"gzip":30855,"brotli":14290,"combinedGzip":30726}},"lusx-ts (rolldown)":{"buildMs":{"median":287.62,"mean":293.2,"min":283.97,"max":318.08,"samples":[283.97,287.62,285.34,290.98,318.08]},"css":{"raw":8313,"gzip":2716,"brotli":2362},"js":{"raw":607412,"gzip":28385,"brotli":11735},"total":{"raw":615725,"gzip":31101,"brotli":14097,"combinedGzip":30982}},"lusx-gleam (rolldown)":{"gleamBuildMs":{"median":298.55,"mean":296.19,"min":287.13,"max":301.05,"samples":[300.58,293.65,287.13,298.55,301.05]},"rolldownMs":{"median":405.09,"mean":411.49,"min":395.21,"max":442.16,"samples":[401.68,395.21,413.32,405.09,442.16]},"totalBuildMs":{"median":702.26,"mean":707.69,"min":688.86,"max":743.21,"samples":[702.26,688.86,700.45,703.64,743.21]},"css":{"raw":8313,"gzip":2716,"brotli":2362},"js":{"raw":621700,"gzip":29647,"brotli":13339},"total":{"raw":630013,"gzip":32363,"brotli":15701,"combinedGzip":32300}}}}},"hmr":{"10":{"tailwind-v4 (vite)":{"componentEdit":{"notifyMs":{"median":0.17,"mean":0.18,"min":0.15,"max":0.22,"samples":[0.22,0.2,0.16,0.15,0.17]},"totalMs":{"median":4.15,"mean":4.36,"min":3.75,"max":5.19,"samples":[5.19,4.15,3.75,4.75,3.95]}},"sharedTokenEdit":{"notifyMs":{"median":0.15,"mean":0.16,"min":0.13,"max":0.19,"samples":[0.14,0.19,0.15,0.18,0.13]},"totalMs":{"median":3.46,"mean":3.15,"min":2.58,"max":3.5,"samples":[2.58,3.48,3.46,2.75,3.5]}}},"lusx-ts (vite)":{"componentEdit":{"notifyMs":{"median":0.11,"mean":0.12,"min":0.11,"max":0.13,"samples":[0.13,0.11,0.11,0.11,0.12]},"totalMs":{"median":2.51,"mean":2.53,"min":2.32,"max":2.71,"samples":[2.51,2.45,2.32,2.66,2.71]}},"sharedTokenEdit":{"notifyMs":{"median":0.2,"mean":0.2,"min":0.17,"max":0.26,"samples":[0.17,0.17,0.26,0.2,0.22]},"totalMs":{"median":19.42,"mean":19.21,"min":17.62,"max":20.35,"samples":[20.35,19.73,19.42,18.91,17.62]}}}},"100":{"tailwind-v4 (vite)":{"componentEdit":{"notifyMs":{"median":0.16,"mean":0.16,"min":0.13,"max":0.18,"samples":[0.18,0.18,0.15,0.13,0.16]},"totalMs":{"median":4.18,"mean":4.2,"min":3.21,"max":5.92,"samples":[5.92,4.39,4.18,3.21,3.29]}},"sharedTokenEdit":{"notifyMs":{"median":0.23,"mean":0.22,"min":0.18,"max":0.26,"samples":[0.26,0.2,0.23,0.18,0.23]},"totalMs":{"median":3.85,"mean":3.57,"min":2.85,"max":4.11,"samples":[4.05,2.85,2.99,3.85,4.11]}}},"lusx-ts (vite)":{"componentEdit":{"notifyMs":{"median":0.1,"mean":0.1,"min":0.09,"max":0.12,"samples":[0.12,0.1,0.11,0.1,0.09]},"totalMs":{"median":2.42,"mean":2.42,"min":2.3,"max":2.5,"samples":[2.4,2.5,2.47,2.3,2.42]}},"sharedTokenEdit":{"notifyMs":{"median":0.43,"mean":0.42,"min":0.38,"max":0.46,"samples":[0.42,0.43,0.38,0.46,0.43]},"totalMs":{"median":174.61,"mean":179.88,"min":173.16,"max":200.3,"samples":[177.7,174.61,173.16,200.3,173.62]}}}},"500":{"tailwind-v4 (vite)":{"componentEdit":{"notifyMs":{"median":0.14,"mean":0.15,"min":0.12,"max":0.17,"samples":[0.16,0.13,0.12,0.17,0.14]},"totalMs":{"median":8.02,"mean":7.9,"min":7.03,"max":8.68,"samples":[8.68,7.03,7.63,8.15,8.02]}},"sharedTokenEdit":{"notifyMs":{"median":0.55,"mean":0.56,"min":0.52,"max":0.66,"samples":[0.66,0.56,0.52,0.55,0.52]},"totalMs":{"median":6.99,"mean":6.94,"min":6.2,"max":7.67,"samples":[6.2,7,6.82,6.99,7.67]}}},"lusx-ts (vite)":{"componentEdit":{"notifyMs":{"median":0.13,"mean":0.13,"min":0.12,"max":0.15,"samples":[0.13,0.12,0.14,0.12,0.15]},"totalMs":{"median":3.08,"mean":3.23,"min":2.65,"max":3.78,"samples":[2.65,3.08,3.78,3.78,2.86]}},"sharedTokenEdit":{"notifyMs":{"median":1.45,"mean":1.41,"min":1.3,"max":1.5,"samples":[1.45,1.5,1.34,1.48,1.3]},"totalMs":{"median":1006.1,"mean":998.65,"min":958.72,"max":1017.27,"samples":[1007.37,1017.27,1006.1,958.72,1003.81]}}}}}},"runtime":{"rounds":7,"iterations":50000,"variantCount":1000,"warmCount":20,"scenarios":{"overrideWarmCache":{"description":"Deterministic style override across 20 repeated component variants (fits inside tailwind-merge 500-entry LRU cache)","lusx-ts props(base, override)":{"nsPerOp":{"median":2310.68,"min":2174.4,"max":2457.59,"samples":[2222.39,2174.4,2310.68,2457.59,2382.64,2327.75,2221.94]},"opsPerSec":{"median":432772.4,"min":406903.45,"max":459896.29,"samples":[449965.21,459896.29,432772.4,406903.45,419702.59,429599.89,450056.73]}},"tailwind-merge (warm LRU cache)":{"nsPerOp":{"median":73.49,"min":70.91,"max":88.77,"samples":[88.77,73.49,71.5,71.57,70.91,76.4,74.32]},"opsPerSec":{"median":13608049,"min":11264597.51,"max":14101408.87,"samples":[11264597.51,13608049,13985552.36,13972303.54,14101408.87,13089145.72,13455364.52]}},"clsx (no conflict resolution)":{"nsPerOp":{"median":13.09,"min":12.09,"max":27.39,"samples":[27.39,12.14,12.09,12.22,13.09,15.09,13.53]},"opsPerSec":{"median":76378089.88,"min":36504823.75,"max":82680980.4,"samples":[36504823.75,82397571.58,82680980.4,81820472.79,76378089.88,66265714.91,73915293.07]}}},"overrideColdCache":{"description":"Deterministic style override across 1,000 rotating component variants (exceeds tailwind-merge 500-entry LRU cache)","lusx-ts props(base, override)":{"nsPerOp":{"median":2153.96,"min":2101.67,"max":2204.57,"samples":[2190.84,2204.57,2101.67,2133.14,2162.57,2118.9,2153.96]},"opsPerSec":{"median":464261.47,"min":453602.56,"max":475812.1,"samples":[456446.1,453602.56,475812.1,468793.46,462413.68,471942.25,464261.47]}},"tailwind-merge (cold LRU cache)":{"nsPerOp":{"median":11257.37,"min":10890.12,"max":11495.65,"samples":[11091.33,11224.02,11344.77,11257.37,10890.12,11312.58,11495.65]},"opsPerSec":{"median":88830.73,"min":86989.41,"max":91826.37,"samples":[90160.52,89094.66,88146.38,88830.73,91826.37,88397.19,86989.41]}},"clsx (no conflict resolution)":{"nsPerOp":{"median":20.29,"min":15.86,"max":49.64,"samples":[33.44,16.96,16.52,49.64,35.96,20.29,15.86]},"opsPerSec":{"median":49277639.09,"min":20145937.17,"max":63061960.9,"samples":[29908652.99,58966784.01,60525799.73,20145937.17,27809310.45,49277639.09,63061960.9]}}},"dynamicAndOverrideWarm":{"description":"Override + dynamic runtime widthPx (lusx var(--x-*) vs twMerge + inline style object, 20 warm variants)","lusx-ts props(base, override, style([s.wPx(w)]))":{"nsPerOp":{"median":2552.13,"min":2472.14,"max":2575.72,"samples":[2472.14,2499.51,2552.13,2563.08,2558.88,2575.72,2512.46]},"opsPerSec":{"median":391829.36,"min":388240.71,"max":404507.27,"samples":[404507.27,400078.01,391829.36,390154.93,390796.56,388240.71,398016.16]}},"tailwind-merge (warm) + inline style":{"nsPerOp":{"median":78.84,"min":74.68,"max":105.55,"samples":[105.55,79.76,74.76,78.84,75.96,74.68,79.48]},"opsPerSec":{"median":12684531.39,"min":9474206.19,"max":13389892.24,"samples":[9474206.19,12537100.41,13375922.27,12684531.39,13165045.44,13389892.24,12581588.46]}},"clsx + inline style (no conflict resolution)":{"nsPerOp":{"median":13.54,"min":13.28,"max":26.14,"samples":[26.14,18.48,13.33,13.28,18.76,13.52,13.54]},"opsPerSec":{"median":73878160.14,"min":38258327.88,"max":75292360.23,"samples":[38258327.88,54124738.04,75040259.1,75292360.23,53317807.19,73948088.44,73878160.14]}}},"dynamicAndOverrideCold":{"description":"Override + dynamic runtime widthPx across 1,000 rotating variants (cold LRU cache)","lusx-ts props(base, override, style([s.wPx(w)]))":{"nsPerOp":{"median":2508.62,"min":2436.45,"max":2630.41,"samples":[2473.8,2630.41,2453.66,2436.45,2508.62,2535.63,2531.67]},"opsPerSec":{"median":398625.95,"min":380169.45,"max":410432.97,"samples":[404236.7,380169.45,407554.14,410432.97,398625.95,394378.9,394996.94]}},"tailwind-merge (cold) + inline style":{"nsPerOp":{"median":10976.98,"min":10718.07,"max":11523.96,"samples":[10718.07,11407.42,10976.98,10794.23,11523.96,11086.81,10925.98]},"opsPerSec":{"median":91099.73,"min":86775.72,"max":93300.35,"samples":[93300.35,87662.2,91099.73,92642.09,86775.72,90197.26,91524.98]}}},"unsetTombstone":{"description":"Slot unset/replacement (lusx s.unsetP + s.unsetBg + new values vs tailwind-merge replacement)","lusx-ts props(base, unsetStyle)":{"nsPerOp":{"median":2018.78,"min":1984.74,"max":2124.61,"samples":[2054.9,2006.89,1997.32,2028.66,2018.78,2124.61,1984.74]},"opsPerSec":{"median":495348.58,"min":470673.7,"max":503843.88,"samples":[486642.87,498284.46,500671.62,492936.62,495348.58,470673.7,503843.88]}}}}},"browser":{"rows":1000,"rounds":5,"specCount":50,"computedStyleParityVerified":true,"paritySample":{"base":{"display":"flex","paddingTop":"16px","paddingRight":"16px","paddingBottom":"16px","paddingLeft":"16px","borderTopLeftRadius":"4px","backgroundColor":"oklch(0.279 0.041 260.031)","color":"oklch(0.372 0.044 257.287)","width":"120px","userSelect":"none"},"dense":{"display":"flex","paddingTop":"0px","paddingRight":"8px","paddingBottom":"4px","paddingLeft":"8px","borderTopLeftRadius":"6px","backgroundColor":"oklch(0.279 0.041 260.031)","color":"oklch(0.372 0.044 257.287)","width":"160px","userSelect":"none"},"dark":{"display":"flex","paddingTop":"0px","paddingRight":"8px","paddingBottom":"4px","paddingLeft":"8px","borderTopLeftRadius":"6px","backgroundColor":"oklch(0.208 0.042 265.755)","color":"oklch(0.968 0.007 247.896)","width":"160px","userSelect":"none"}},"results":{"tailwind-v4 + twMerge":{"mount1kMs":{"median":22.5,"min":21.6,"max":25.2,"samples":[22.3,21.6,25.2,22.6,22.5]},"override1kMs":{"median":36,"min":35.6,"max":48.8,"samples":[35.6,36,48.8,36.2,35.6]},"darkToggleMs":{"median":29.5,"min":24.4,"max":42.3,"samples":[29.5,42.3,38,24.4,29.5]},"clear1kMs":{"median":22.3,"min":20.8,"max":24.4,"samples":[22.3,21.9,24.4,24.3,20.8]},"heapUsedMiB":{"median":1.47,"min":1.47,"max":1.48,"samples":[1.47,1.47,1.47,1.47,1.48]},"dom":{"nodes":2000,"classBytes":333120,"rules":144}},"tailwind-v4 + clsx (no dedup)":{"mount1kMs":{"median":22.8,"min":21.8,"max":25.9,"samples":[25.9,22.8,21.8,25.1,22.8]},"override1kMs":{"median":35.2,"min":33.2,"max":36.1,"samples":[36,35.2,35.2,36.1,33.2]},"darkToggleMs":{"median":30.5,"min":29.1,"max":34.4,"samples":[30.5,29.1,34.4,30.4,31]},"clear1kMs":{"median":22.8,"min":21.2,"max":25.2,"samples":[25.1,22.8,21.2,25.2,22.3]},"heapUsedMiB":{"median":0.98,"min":0.98,"max":0.98,"samples":[0.98,0.98,0.98,0.98,0.98]},"dom":{"nodes":2000,"classBytes":333120,"rules":144}},"lusx-ts (vite)":{"mount1kMs":{"median":24.6,"min":23,"max":25.8,"samples":[24.7,23,24.6,25.8,24.4]},"override1kMs":{"median":26.8,"min":25.3,"max":31.3,"samples":[31.3,26.8,27.3,25.3,25.3]},"darkToggleMs":{"median":28.7,"min":18.6,"max":30.7,"samples":[26.7,30.7,30.1,28.7,18.6]},"clear1kMs":{"median":32.4,"min":32.2,"max":32.7,"samples":[32.2,32.4,32.3,32.7,32.4]},"heapUsedMiB":{"median":1.01,"min":1.01,"max":1.01,"samples":[1.01,1.01,1.01,1.01,1.01]},"dom":{"nodes":2000,"classBytes":461680,"rules":191}},"lusx-gleam (rolldown)":{"mount1kMs":{"median":24.8,"min":23.2,"max":25.1,"samples":[23.2,25,25.1,23.4,24.8]},"override1kMs":{"median":25.4,"min":24.4,"max":27.5,"samples":[25.4,25.1,27.5,27.3,24.4]},"darkToggleMs":{"median":17.6,"min":17.2,"max":19.6,"samples":[19.6,17.2,17.6,17.2,18.8]},"clear1kMs":{"median":32.4,"min":32.2,"max":32.7,"samples":[32.2,32.3,32.4,32.7,32.5]},"heapUsedMiB":{"median":1.03,"min":1.03,"max":1.03,"samples":[1.03,1.03,1.03,1.03,1.03]},"dom":{"nodes":2000,"classBytes":461680,"rules":191}}}}}</script>
+  <script>
+    const report = JSON.parse(document.getElementById("bench-data").textContent);
+    const COLORS = {
+      "lusx-ts (rolldown)": "#D44827",
+      "lusx-ts (vite)": "#2457D6",
+      "lusx-gleam (rolldown)": "#0E7B5F",
+      "tailwind-v4 (no preflight)": "#5D6B7E",
+      "tailwind-v4 (+ preflight)": "#8E9CAE",
+    };
+    let mode = "overridable";
+    let scale = "500";
+    const kb = (n) => (n / 1024).toFixed(2) + " kB";
+    function renderTable() {
+      const group = report.buildAndSize.coldBuilds[scale][mode];
+      const baseBr = group["tailwind-v4 (no preflight)"].total.brotli;
+      const tbody = document.querySelector("#size-table tbody");
+      tbody.innerHTML = Object.entries(group).map(([name, d]) => {
+        const pct = ((d.total.brotli - baseBr) / baseBr) * 100;
+        const delta = name === "tailwind-v4 (no preflight)"
+          ? "baseline"
+          : (pct < 0 ? '<span class="win">' + pct.toFixed(1) + '%</span>' : "+" + pct.toFixed(1) + "%");
+        return "<tr>" +
+          '<td><span class="dot" style="background:' + (COLORS[name] || "#888") + '"></span>' + name + "</td>" +
+          "<td>" + kb(d.css.raw) + "</td>" +
+          "<td>" + kb(d.css.gzip) + "</td>" +
+          "<td>" + kb(d.css.brotli) + "</td>" +
+          "<td>" + kb(d.js.raw) + "</td>" +
+          "<td>" + kb(d.js.gzip) + "</td>" +
+          "<td><strong>" + kb(d.total.gzip) + "</strong></td>" +
+          "<td><strong>" + kb(d.total.brotli) + "</strong></td>" +
+          "<td>" + delta + "</td>" +
+        "</tr>";
+      }).join("");
+    }
+    for (const btn of document.querySelectorAll("[data-mode]")) {
+      btn.addEventListener("click", () => {
+        mode = btn.dataset.mode;
+        for (const b of document.querySelectorAll("[data-mode]")) b.setAttribute("aria-pressed", String(b === btn));
+        renderTable();
+      });
+    }
+    for (const btn of document.querySelectorAll("[data-scale]")) {
+      btn.addEventListener("click", () => {
+        scale = btn.dataset.scale;
+        for (const b of document.querySelectorAll("[data-scale]")) b.setAttribute("aria-pressed", String(b === btn));
+        renderTable();
+      });
+    }
+    renderTable();
+  </script>
+</body>
+</html>

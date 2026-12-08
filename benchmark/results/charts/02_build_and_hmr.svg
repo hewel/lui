@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="740" viewBox="0 0 1240 740" role="img" aria-label="Cold Production Build Scaling &amp; Vite 8 Dev HMR">
+  <defs>
+    <style>
+      .sans { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+      .mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+      .title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 22px; font-weight: 700; fill: #15171A; letter-spacing: -0.02em; }
+      .subtitle { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; font-weight: 400; fill: #4B525E; }
+      .panel-title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 15px; font-weight: 600; fill: #15171A; letter-spacing: -0.01em; }
+      .panel-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 400; fill: #6F7785; }
+      .axis-label { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; fill: #6F7785; }
+      .row-label { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12px; font-weight: 500; fill: #15171A; }
+      .row-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 10.5px; fill: #6F7785; }
+      .val { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 600; fill: #15171A; }
+      .val-muted { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 500; fill: #4B525E; }
+      .legend { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 500; fill: #4B525E; }
+      .footer { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; fill: #6F7785; }
+    </style>
+    <pattern id="hatch-preflight" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#8E9CAE"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.35"/>
+    </pattern>
+    <pattern id="hatch-preflight-soft" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#E6EBF1"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.6"/>
+    </pattern>
+    
+  </defs>
+
+  <rect width="1240" height="740" rx="12" fill="#FAF9F5"/>
+  <rect x="0.5" y="0.5" width="1239" height="739" rx="11.5" fill="none" stroke="#E3DFD6"/>
+
+  <!-- Header -->
+  <text x="36" y="46" class="title">Cold Production Build Scaling &amp; Vite 8 Dev HMR</text>
+  <text x="36" y="68" class="subtitle">Pure TypeScript compiler (post-migration) cut 500-component builds by 3.6–4.0x and shared-token HMR by 5.2x</text>
+  <line x1="36" y1="84" x2="1204" y2="84" stroke="#E3DFD6" stroke-width="1"/>
+
+  <g>
+    <rect x="36" y="104" width="630" height="582" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="58" y="132" class="panel-title">Cold Production Build Time (Overridable Mode)</text>
+    <text x="58" y="150" class="panel-sub">Median of 5 clean builds; lusx-gleam splits Gleam compile (dark) + Rolldown extract (light)</text>
+  </g>
+  <rect x="58" y="167" width="11" height="11" rx="2.5" fill="#5D6B7E"/>
+  <text x="74" y="176" class="legend">TW4 (no preflight)</text>
+  <rect x="209" y="167" width="11" height="11" rx="2.5" fill="#D44827"/>
+  <text x="225" y="176" class="legend">lusx-ts (Rolldown)</text>
+  <rect x="360" y="167" width="11" height="11" rx="2.5" fill="#2457D6"/>
+  <text x="376" y="176" class="legend">lusx-ts (Vite)</text>
+  <rect x="485" y="167" width="11" height="11" rx="2.5" fill="#0E7B5F"/>
+  <text x="501" y="176" class="legend">lusx-gleam (gleam + rd)</text>
+  <line x1="184" y1="198" x2="184" y2="640" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="184" y="656" text-anchor="middle" class="axis-label">0 ms</text>
+  <line x1="261.2" y1="198" x2="261.2" y2="640" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="261.2" y="656" text-anchor="middle" class="axis-label">150 ms</text>
+  <line x1="338.4" y1="198" x2="338.4" y2="640" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="338.4" y="656" text-anchor="middle" class="axis-label">300 ms</text>
+  <line x1="415.6" y1="198" x2="415.6" y2="640" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="415.6" y="656" text-anchor="middle" class="axis-label">450 ms</text>
+  <line x1="492.8" y1="198" x2="492.8" y2="640" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="492.8" y="656" text-anchor="middle" class="axis-label">600 ms</text>
+  <line x1="570" y1="198" x2="570" y2="640" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="570" y="656" text-anchor="middle" class="axis-label">750 ms</text>
+  <text x="58" y="212" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#4B525E">10 Components</text>
+  <text x="174" y="236.5" text-anchor="end" class="row-label" font-size="11.5">TW4 (no preflight)</text>
+  <rect x="184" y="224" width="8.60008" height="17" rx="2.5" fill="#5D6B7E"/>
+  <text x="199.60008" y="236.5" class="val-muted">16.71 ms</text>
+  <text x="174" y="262.5" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Rolldown)</text>
+  <rect x="184" y="250" width="4.889333333333333" height="17" rx="2.5" fill="#D44827"/>
+  <text x="195.88933333333333" y="262.5" class="val">9.50 ms</text>
+  <g transform="translate(278, 249)">
+    <rect width="86" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="43" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">1.8x faster</text>
+  </g>
+  <text x="174" y="288.5" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Vite)</text>
+  <rect x="184" y="276" width="8.903733333333335" height="17" rx="2.5" fill="#2457D6"/>
+  <text x="199.90373333333332" y="288.5" class="val">17.30 ms</text>
+  <text x="174" y="314.5" text-anchor="end" class="row-label" font-size="11.5">lusx-gleam</text>
+  <rect x="184" y="302" width="19.686" height="17" rx="2.5" fill="#0E7B5F"/>
+  <rect x="203.686" y="302" width="47.43682666666667" height="17" rx="2.5" fill="#B8E4D6"/>
+  <text x="258.1228266666667" y="314.5" class="val">130.6 ms</text>
+  <text x="58" y="356" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#4B525E">100 Components</text>
+  <line x1="58" y1="340" x2="644" y2="340" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="174" y="380.5" text-anchor="end" class="row-label" font-size="11.5">TW4 (no preflight)</text>
+  <rect x="184" y="368" width="10.957253333333332" height="17" rx="2.5" fill="#5D6B7E"/>
+  <text x="201.95725333333334" y="380.5" class="val-muted">21.29 ms</text>
+  <text x="174" y="406.5" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Rolldown)</text>
+  <rect x="184" y="394" width="30.849119999999996" height="17" rx="2.5" fill="#D44827"/>
+  <text x="221.84912" y="406.5" class="val">59.94 ms</text>
+  <text x="174" y="432.5" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Vite)</text>
+  <rect x="184" y="420" width="37.41112" height="17" rx="2.5" fill="#2457D6"/>
+  <text x="228.41111999999998" y="432.5" class="val">72.69 ms</text>
+  <text x="174" y="458.5" text-anchor="end" class="row-label" font-size="11.5">lusx-gleam</text>
+  <rect x="184" y="446" width="44.132666666666665" height="17" rx="2.5" fill="#0E7B5F"/>
+  <rect x="228.13266666666667" y="446" width="79.52114666666667" height="17" rx="2.5" fill="#B8E4D6"/>
+  <text x="314.65381333333335" y="458.5" class="val">239.5 ms</text>
+  <text x="58" y="500" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#4B525E">500 Components</text>
+  <line x1="58" y1="484" x2="644" y2="484" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="174" y="524.5" text-anchor="end" class="row-label" font-size="11.5">TW4 (no preflight)</text>
+  <rect x="184" y="512" width="22.207866666666668" height="17" rx="2.5" fill="#5D6B7E"/>
+  <text x="213.20786666666666" y="524.5" class="val-muted">43.15 ms</text>
+  <text x="174" y="550.5" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Rolldown)</text>
+  <rect x="184" y="538" width="148.02842666666666" height="17" rx="2.5" fill="#D44827"/>
+  <text x="339.02842666666663" y="550.5" class="val">287.6 ms</text>
+  <text x="174" y="576.5" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Vite)</text>
+  <rect x="184" y="564" width="162.67584" height="17" rx="2.5" fill="#2457D6"/>
+  <text x="353.67584" y="576.5" class="val">316.1 ms</text>
+  <text x="174" y="602.5" text-anchor="end" class="row-label" font-size="11.5">lusx-gleam</text>
+  <rect x="184" y="590" width="153.65373333333335" height="17" rx="2.5" fill="#0E7B5F"/>
+  <rect x="337.6537333333333" y="590" width="208.48631999999998" height="17" rx="2.5" fill="#B8E4D6"/>
+  <text x="553.1400533333333" y="602.5" class="val">702.3 ms</text>
+  <g>
+    <rect x="688" y="104" width="516" height="266" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="710" y="132" class="panel-title">Vite 8 Dev HMR — Edit 1 Component Style</text>
+    <text x="710" y="150" class="panel-sub">Full transform + virtual:lusx.css refresh (lower is better)</text>
+  </g>
+  <rect x="710" y="165" width="11" height="11" rx="2.5" fill="#2457D6"/>
+  <text x="726" y="174" class="legend">lusx-ts (Vite 8)</text>
+  <rect x="848" y="165" width="11" height="11" rx="2.5" fill="#5D6B7E"/>
+  <text x="864" y="174" class="legend">Tailwind v4 (Vite 8)</text>
+  <line x1="780" y1="190" x2="780" y2="334" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="780" y="350" text-anchor="middle" class="axis-label">0 ms</text>
+  <line x1="841.2" y1="190" x2="841.2" y2="334" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="841.2" y="350" text-anchor="middle" class="axis-label">2 ms</text>
+  <line x1="902.4" y1="190" x2="902.4" y2="334" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="902.4" y="350" text-anchor="middle" class="axis-label">4 ms</text>
+  <line x1="963.6" y1="190" x2="963.6" y2="334" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="963.6" y="350" text-anchor="middle" class="axis-label">6 ms</text>
+  <line x1="1024.8" y1="190" x2="1024.8" y2="334" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1024.8" y="350" text-anchor="middle" class="axis-label">8 ms</text>
+  <line x1="1086" y1="190" x2="1086" y2="334" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1086" y="350" text-anchor="middle" class="axis-label">10 ms</text>
+  <text x="770" y="218" text-anchor="end" class="row-label">10 comps</text>
+  <rect x="780" y="198" width="76.806" height="14" rx="2.5" fill="#2457D6"/>
+  <text x="862.806" y="209" class="val">2.51 ms</text>
+  <rect x="780" y="215" width="126.99000000000001" height="14" rx="2.5" fill="#5D6B7E"/>
+  <text x="912.99" y="226" class="val-muted">4.15 ms</text>
+  <g transform="translate(1096, 205)">
+    <rect width="86" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="43" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">1.7x faster</text>
+  </g>
+  <text x="770" y="264" text-anchor="end" class="row-label">100 comps</text>
+  <rect x="780" y="244" width="74.05199999999999" height="14" rx="2.5" fill="#2457D6"/>
+  <text x="860.052" y="255" class="val">2.42 ms</text>
+  <rect x="780" y="261" width="127.908" height="14" rx="2.5" fill="#5D6B7E"/>
+  <text x="913.908" y="272" class="val-muted">4.18 ms</text>
+  <g transform="translate(1096, 251)">
+    <rect width="86" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="43" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">1.7x faster</text>
+  </g>
+  <text x="770" y="310" text-anchor="end" class="row-label">500 comps</text>
+  <rect x="780" y="290" width="94.248" height="14" rx="2.5" fill="#2457D6"/>
+  <text x="880.248" y="301" class="val">3.08 ms</text>
+  <rect x="780" y="307" width="245.41199999999998" height="14" rx="2.5" fill="#5D6B7E"/>
+  <text x="1031.412" y="318" class="val-muted">8.02 ms</text>
+  <g transform="translate(1096, 297)">
+    <rect width="86" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="43" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">2.6x faster</text>
+  </g>
+  <g>
+    <rect x="688" y="390" width="516" height="296" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="710" y="418" class="panel-title">Vite 8 Dev HMR — Shared Folded Token Edit (Log Scale)</text>
+    <text x="710" y="436" class="panel-sub">Compile-time constant fan-out re-extracts all N importers; use colorVar() for O(1) CSS vars</text>
+  </g>
+  <line x1="780" y1="460" x2="780" y2="610" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="780" y="626" text-anchor="middle" class="axis-label">1 ms</text>
+  <line x1="875.625" y1="460" x2="875.625" y2="610" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="875.625" y="626" text-anchor="middle" class="axis-label">10 ms</text>
+  <line x1="971.25" y1="460" x2="971.25" y2="610" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="971.25" y="626" text-anchor="middle" class="axis-label">100 ms</text>
+  <line x1="1066.875" y1="460" x2="1066.875" y2="610" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1066.875" y="626" text-anchor="middle" class="axis-label">1 s</text>
+  <text x="770" y="488" text-anchor="end" class="row-label">fan-out 10</text>
+  <rect x="780" y="468" width="123.1888321953212" height="14" rx="2.5" fill="#D44827"/>
+  <text x="909.1888321953212" y="479" class="val">19.42 ms</text>
+  <rect x="780" y="485" width="51.54915194705927" height="14" rx="2.5" fill="#5D6B7E"/>
+  <text x="837.5491519470593" y="496" class="val-muted">3.46 ms</text>
+  <text x="770" y="534" text-anchor="end" class="row-label">fan-out 100</text>
+  <rect x="780" y="514" width="214.39785886741117" height="14" rx="2.5" fill="#D44827"/>
+  <text x="1000.3978588674112" y="525" class="val">174.6 ms</text>
+  <rect x="780" y="531" width="55.98468225925035" height="14" rx="2.5" fill="#5D6B7E"/>
+  <text x="841.9846822592503" y="542" class="val-muted">3.85 ms</text>
+  <text x="770" y="580" text-anchor="end" class="row-label">fan-out 500</text>
+  <rect x="780" y="560" width="287.1275598731288" height="14" rx="2.5" fill="#D44827"/>
+  <text x="1073.1275598731288" y="571" class="val">1006.1 ms</text>
+  <rect x="780" y="577" width="80.75312993068076" height="14" rx="2.5" fill="#5D6B7E"/>
+  <text x="866.7531299306808" y="588" class="val-muted">6.99 ms</text>
+  <rect x="710" y="644" width="472" height="28" rx="6" fill="#F4F2EC"/>
+  <text x="720" y="662" class="row-sub" fill="#4B525E">Tip: CSS custom properties (colorVar + s.setColor) avoid compile-time fan-out completely.</text>
+
+  <!-- Footer -->
+  <line x1="36" y1="702" x2="1204" y2="702" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="36" y="723" class="footer">Commit 7db6bd4 · AMD Ryzen 9 7950X 16-Core Processor · Node v26.13.0 · Gleam 1.19.2 · tailwindcss@4.3.5 · Vite 8.4.1 · Rolldown 1.4.0 · Lightning CSS 1.33.0</text>
+</svg>

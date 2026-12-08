@@ -1,0 +1,306 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="768" viewBox="0 0 1240 768" role="img" aria-label="lui vs @effect/ui vs React 19.3.1 — Benchmark Overview">
+  <defs>
+    <style>
+      .sans { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+      .mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+      .title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 22px; font-weight: 700; fill: #15171A; letter-spacing: -0.02em; }
+      .subtitle { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; font-weight: 400; fill: #4B525E; }
+      .panel-title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 15px; font-weight: 600; fill: #15171A; letter-spacing: -0.01em; }
+      .panel-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 400; fill: #6F7785; }
+      .axis-label { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; fill: #6F7785; }
+      .row-label { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12px; font-weight: 500; fill: #15171A; }
+      .row-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 10.5px; fill: #6F7785; }
+      .val { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 600; fill: #15171A; }
+      .val-muted { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; font-weight: 500; fill: #4B525E; }
+      .legend { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 500; fill: #4B525E; }
+      .footer { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; fill: #6F7785; }
+    </style>
+    <pattern id="hatch-effect-base" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#9CB8F5"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.4"/>
+    </pattern>
+    
+  </defs>
+
+  <rect width="1240" height="768" rx="12" fill="#FAF9F5"/>
+  <rect x="0.5" y="0.5" width="1239" height="767" rx="11.5" fill="none" stroke="#E3DFD6"/>
+
+  <!-- Header -->
+  <text x="36" y="46" class="title">lui vs @effect/ui vs React 19.3.1 — Benchmark Overview</text>
+  <text x="36" y="68" class="subtitle">Gleam fine-grained reactive UI runtime vs Effect UI v4 &amp; React 19.3.1 across DOM rows, memory, headless architecture, and production bundles</text>
+  <line x1="36" y1="84" x2="1204" y2="84" stroke="#E3DFD6" stroke-width="1"/>
+
+  <g>
+    <rect x="36" y="102" width="574" height="300" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="58" y="130" class="panel-title">Rows Benchmark Geomean (9 DOM Ops)</text>
+    <text x="58" y="148" class="panel-sub">Median geometric mean across create, update, select, swap, remove, clear (ms, lower is better)</text>
+  </g>
+  <rect x="58" y="163" width="11" height="11" rx="2.5" fill="#D44827"/>
+  <text x="74" y="172" class="legend">lui (Gleam)</text>
+  <rect x="162.4" y="163" width="11" height="11" rx="2.5" fill="#2457D6"/>
+  <text x="178.4" y="172" class="legend">@effect/ui</text>
+  <rect x="260.4" y="163" width="11" height="11" rx="2.5" fill="#64748B"/>
+  <text x="276.4" y="172" class="legend">React 19.3.1</text>
+  <line x1="144" y1="186" x2="144" y2="368" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="144" y="384" text-anchor="middle" class="axis-label">0 ms</text>
+  <line x1="211.60000000000002" y1="186" x2="211.60000000000002" y2="368" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="211.60000000000002" y="384" text-anchor="middle" class="axis-label">2 ms</text>
+  <line x1="279.20000000000005" y1="186" x2="279.20000000000005" y2="368" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="279.20000000000005" y="384" text-anchor="middle" class="axis-label">4 ms</text>
+  <line x1="346.79999999999995" y1="186" x2="346.79999999999995" y2="368" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="346.79999999999995" y="384" text-anchor="middle" class="axis-label">6 ms</text>
+  <line x1="414.40000000000003" y1="186" x2="414.40000000000003" y2="368" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="414.40000000000003" y="384" text-anchor="middle" class="axis-label">8 ms</text>
+  <line x1="482" y1="186" x2="482" y2="368" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="482" y="384" text-anchor="middle" class="axis-label">10 ms</text>
+  <text x="134" y="212.5" text-anchor="end" class="row-label">Lazy / Memo</text>
+  <rect x="144" y="190" width="75.71048804120588" height="10.5" rx="2.5" fill="#D44827"/>
+  <text x="225.71048804120588" y="199" class="val">2.24</text>
+  <rect x="144" y="203" width="102.5963448158832" height="10.5" rx="2.5" fill="#2457D6"/>
+  <text x="252.59634481588319" y="212" class="val-muted">3.04</text>
+  <rect x="144" y="216" width="152.52991871279656" height="10.5" rx="2.5" fill="#64748B"/>
+  <text x="302.52991871279653" y="225" class="val-muted">4.51</text>
+  <g transform="translate(492, 199)">
+    <rect width="96" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="48" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">2.0x vs React</text>
+  </g>
+  <text x="134" y="258.5" text-anchor="end" class="row-label">Component</text>
+  <rect x="144" y="236" width="98.26757080521733" height="10.5" rx="2.5" fill="#D44827"/>
+  <text x="248.26757080521733" y="245" class="val">2.91</text>
+  <rect x="144" y="249" width="85.01350353605237" height="10.5" rx="2.5" fill="#2457D6"/>
+  <text x="235.01350353605238" y="258" class="val-muted">2.52</text>
+  <rect x="144" y="262" width="276.90012783076884" height="10.5" rx="2.5" fill="#64748B"/>
+  <text x="426.90012783076884" y="271" class="val-muted">8.19</text>
+  <g transform="translate(492, 245)">
+    <rect width="96" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="48" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">2.8x vs React</text>
+  </g>
+  <text x="134" y="304.5" text-anchor="end" class="row-label">Plain</text>
+  <rect x="144" y="282" width="144.07971308351682" height="10.5" rx="2.5" fill="#D44827"/>
+  <text x="294.0797130835168" y="291" class="val">4.26</text>
+  <rect x="144" y="295" width="151.38630799147455" height="10.5" rx="2.5" fill="#2457D6"/>
+  <text x="301.38630799147455" y="304" class="val-muted">4.48</text>
+  <rect x="144" y="308" width="265.96653765482904" height="10.5" rx="2.5" fill="#64748B"/>
+  <text x="415.96653765482904" y="317" class="val-muted">7.87</text>
+  <g transform="translate(492, 291)">
+    <rect width="96" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="48" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">1.8x vs React</text>
+  </g>
+  <text x="134" y="344" text-anchor="end" class="row-label">Titled</text>
+  <rect x="144" y="328" width="99.95517435179973" height="10.5" rx="2.5" fill="#D44827"/>
+  <text x="249.9551743517997" y="337" class="val">2.96</text>
+  <rect x="144" y="341" width="85.63121883573034" height="10.5" rx="2.5" fill="#2457D6"/>
+  <text x="235.63121883573035" y="350" class="val-muted">2.53</text>
+  <g transform="translate(536, 330.5)">
+    <rect width="52" height="19" rx="9.5" fill="#FDEEE9"/>
+    <text x="26" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#9E2E14">+16.7%</text>
+  </g>
+  <g>
+    <rect x="630" y="102" width="574" height="300" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="652" y="130" class="panel-title">Memory Footprint at 10,000 Rows (JS Heap)</text>
+    <text x="652" y="148" class="panel-sub">Post-GC Chromium heap after mounting 10k rows across all 4 tiers (MiB, lower is better)</text>
+  </g>
+  <rect x="652" y="163" width="11" height="11" rx="2.5" fill="#D44827"/>
+  <text x="668" y="172" class="legend">lui (Gleam)</text>
+  <rect x="756.4" y="163" width="11" height="11" rx="2.5" fill="#2457D6"/>
+  <text x="772.4" y="172" class="legend">@effect/ui</text>
+  <rect x="854.4" y="163" width="11" height="11" rx="2.5" fill="#64748B"/>
+  <text x="870.4" y="172" class="legend">React 19.3.1</text>
+  <line x1="738" y1="186" x2="738" y2="368" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="738" y="384" text-anchor="middle" class="axis-label">0 MiB</text>
+  <line x1="803.6" y1="186" x2="803.6" y2="368" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="803.6" y="384" text-anchor="middle" class="axis-label">5 MiB</text>
+  <line x1="869.2" y1="186" x2="869.2" y2="368" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="869.2" y="384" text-anchor="middle" class="axis-label">10 MiB</text>
+  <line x1="934.8" y1="186" x2="934.8" y2="368" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="934.8" y="384" text-anchor="middle" class="axis-label">15 MiB</text>
+  <line x1="1000.4000000000001" y1="186" x2="1000.4000000000001" y2="368" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1000.4000000000001" y="384" text-anchor="middle" class="axis-label">20 MiB</text>
+  <line x1="1066" y1="186" x2="1066" y2="368" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1066" y="384" text-anchor="middle" class="axis-label">25 MiB</text>
+  <text x="728" y="212.5" text-anchor="end" class="row-label">Plain</text>
+  <rect x="738" y="190" width="189.40303344726564" height="10.5" rx="2.5" fill="#D44827"/>
+  <text x="933.4030334472657" y="199" class="val">14.4</text>
+  <rect x="738" y="203" width="245.83243652343748" height="10.5" rx="2.5" fill="#2457D6"/>
+  <text x="989.8324365234375" y="212" class="val-muted">18.7</text>
+  <rect x="738" y="216" width="254.3195166015625" height="10.5" rx="2.5" fill="#64748B"/>
+  <text x="998.3195166015626" y="225" class="val-muted">19.4</text>
+  <g transform="translate(1073, 199)">
+    <rect width="109" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="54.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-25.5% vs React</text>
+  </g>
+  <text x="728" y="258.5" text-anchor="end" class="row-label">Lazy / Memo</text>
+  <rect x="738" y="236" width="195.4450280761719" height="10.5" rx="2.5" fill="#D44827"/>
+  <text x="939.4450280761719" y="245" class="val">14.9</text>
+  <rect x="738" y="249" width="256.68352294921874" height="10.5" rx="2.5" fill="#2457D6"/>
+  <text x="1000.6835229492187" y="258" class="val-muted">19.6</text>
+  <rect x="738" y="262" width="272.0917053222656" height="10.5" rx="2.5" fill="#64748B"/>
+  <text x="1016.0917053222656" y="271" class="val-muted">20.7</text>
+  <g transform="translate(1073, 245)">
+    <rect width="109" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="54.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-28.2% vs React</text>
+  </g>
+  <text x="728" y="304.5" text-anchor="end" class="row-label">Component</text>
+  <rect x="738" y="282" width="207.9939709472656" height="10.5" rx="2.5" fill="#D44827"/>
+  <text x="951.9939709472656" y="291" class="val">15.9</text>
+  <rect x="738" y="295" width="276.12363891601564" height="10.5" rx="2.5" fill="#2457D6"/>
+  <text x="1020.1236389160156" y="304" class="val-muted">21.0</text>
+  <rect x="738" y="308" width="271.98805419921877" height="10.5" rx="2.5" fill="#64748B"/>
+  <text x="1015.9880541992188" y="317" class="val-muted">20.7</text>
+  <g transform="translate(1067, 291)">
+    <rect width="115" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="57.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-24.7% vs Effect</text>
+  </g>
+  <text x="728" y="344" text-anchor="end" class="row-label">Titled</text>
+  <rect x="738" y="328" width="208.58694946289063" height="10.5" rx="2.5" fill="#D44827"/>
+  <text x="952.5869494628906" y="337" class="val">15.9</text>
+  <rect x="738" y="341" width="277.3948291015625" height="10.5" rx="2.5" fill="#2457D6"/>
+  <text x="1021.3948291015624" y="350" class="val-muted">21.1</text>
+  <g transform="translate(1067, 330.5)">
+    <rect width="115" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="57.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-24.8% vs Effect</text>
+  </g>
+  <g>
+    <rect x="36" y="422" width="574" height="294" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="58" y="450" class="panel-title">Headless Components — owner-headless (1,000 Rows)</text>
+    <text x="58" y="468" class="panel-sub">0/0 reactivity hops verified · lui outperforms @effect/ui on every single metric (ms, lower is better)</text>
+  </g>
+  <rect x="58" y="483" width="11" height="11" rx="2.5" fill="#D44827"/>
+  <text x="74" y="492" class="legend">lui (owner-headless)</text>
+  <rect x="220" y="483" width="11" height="11" rx="2.5" fill="#2457D6"/>
+  <text x="236" y="492" class="legend">@effect/ui (owner-headless)</text>
+  <line x1="128" y1="504" x2="128" y2="686" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="128" y="702" text-anchor="middle" class="axis-label">0 ms</text>
+  <line x1="179.14285714285714" y1="504" x2="179.14285714285714" y2="686" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="179.14285714285714" y="702" text-anchor="middle" class="axis-label">2 ms</text>
+  <line x1="230.28571428571428" y1="504" x2="230.28571428571428" y2="686" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="230.28571428571428" y="702" text-anchor="middle" class="axis-label">4 ms</text>
+  <line x1="281.42857142857144" y1="504" x2="281.42857142857144" y2="686" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="281.42857142857144" y="702" text-anchor="middle" class="axis-label">6 ms</text>
+  <line x1="332.57142857142856" y1="504" x2="332.57142857142856" y2="686" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="332.57142857142856" y="702" text-anchor="middle" class="axis-label">8 ms</text>
+  <line x1="383.7142857142857" y1="504" x2="383.7142857142857" y2="686" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="383.7142857142857" y="702" text-anchor="middle" class="axis-label">10 ms</text>
+  <line x1="434.85714285714283" y1="504" x2="434.85714285714283" y2="686" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="434.85714285714283" y="702" text-anchor="middle" class="axis-label">12 ms</text>
+  <line x1="486" y1="504" x2="486" y2="686" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="486" y="702" text-anchor="middle" class="axis-label">14 ms</text>
+  <text x="118" y="524" text-anchor="end" class="row-label">toggle</text>
+  <rect x="128" y="509" width="25.57142857142857" height="10" rx="2" fill="#D44827"/>
+  <text x="159.57142857142856" y="517.5" class="val">1.0 ms</text>
+  <rect x="128" y="521" width="97.17142849521977" height="10" rx="2" fill="#2457D6"/>
+  <text x="231.17142849521977" y="529.5" class="val-muted">3.8 ms</text>
+  <g transform="translate(505, 511)">
+    <rect width="83" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="41.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">3.8x faster</text>
+  </g>
+  <text x="118" y="554" text-anchor="end" class="row-label">touch</text>
+  <rect x="128" y="539" width="20.45714278093406" height="10" rx="2" fill="#D44827"/>
+  <text x="154.45714278093405" y="547.5" class="val">0.8 ms</text>
+  <rect x="128" y="551" width="69.04285702854395" height="10" rx="2" fill="#2457D6"/>
+  <text x="203.04285702854395" y="559.5" class="val-muted">2.7 ms</text>
+  <g transform="translate(505, 541)">
+    <rect width="83" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="41.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">3.4x faster</text>
+  </g>
+  <text x="118" y="584" text-anchor="end" class="row-label">open</text>
+  <rect x="128" y="569" width="20.45714278093406" height="10" rx="2" fill="#D44827"/>
+  <text x="154.45714278093405" y="577.5" class="val">0.8 ms</text>
+  <rect x="128" y="581" width="69.04285721906594" height="10" rx="2" fill="#2457D6"/>
+  <text x="203.04285721906592" y="589.5" class="val-muted">2.7 ms</text>
+  <g transform="translate(505, 571)">
+    <rect width="83" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="41.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">3.4x faster</text>
+  </g>
+  <text x="118" y="614" text-anchor="end" class="row-label">reverse</text>
+  <rect x="128" y="599" width="43.47142845711538" height="10" rx="2" fill="#D44827"/>
+  <text x="177.4714284571154" y="607.5" class="val">1.7 ms</text>
+  <rect x="128" y="611" width="86.94285710475275" height="10" rx="2" fill="#2457D6"/>
+  <text x="220.94285710475276" y="619.5" class="val-muted">3.4 ms</text>
+  <g transform="translate(505, 601)">
+    <rect width="83" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="41.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">2.0x faster</text>
+  </g>
+  <text x="118" y="644" text-anchor="end" class="row-label">mount</text>
+  <rect x="128" y="629" width="189.22857139046704" height="10" rx="2" fill="#D44827"/>
+  <text x="323.22857139046704" y="637.5" class="val">7.4 ms</text>
+  <rect x="128" y="641" width="237.8142856380769" height="10" rx="2" fill="#2457D6"/>
+  <text x="371.8142856380769" y="649.5" class="val-muted">9.3 ms</text>
+  <g transform="translate(505, 631)">
+    <rect width="83" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="41.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">1.3x faster</text>
+  </g>
+  <text x="118" y="674" text-anchor="end" class="row-label">hydrate</text>
+  <rect x="128" y="659" width="225.0285715428846" height="10" rx="2" fill="#D44827"/>
+  <text x="359.0285715428846" y="667.5" class="val">8.8 ms</text>
+  <rect x="128" y="671" width="296.62857146667585" height="10" rx="2" fill="#2457D6"/>
+  <text x="430.62857146667585" y="679.5" class="val-muted">11.6 ms</text>
+  <g transform="translate(505, 661)">
+    <rect width="83" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="41.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">1.3x faster</text>
+  </g>
+  <g>
+    <rect x="630" y="422" width="574" height="294" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="652" y="450" class="panel-title">Production Bundle Size (Gzip, Minified)</text>
+    <text x="652" y="468" class="panel-sub">App bundles (Rolldown/Vite ES) &amp; 3-way rows benchmark app (esbuild IIFE, KiB, lower is better)</text>
+  </g>
+  <rect x="652" y="483" width="11" height="11" rx="2.5" fill="#D44827"/>
+  <text x="668" y="492" class="legend">lui (Rolldown / esbuild)</text>
+  <rect x="839.6" y="483" width="11" height="11" rx="2.5" fill="#2457D6"/>
+  <text x="855.6" y="492" class="legend">@effect/ui</text>
+  <rect x="937.6" y="483" width="11" height="11" rx="2.5" fill="#64748B"/>
+  <text x="953.6" y="492" class="legend">React 19.3.1</text>
+  <line x1="722" y1="504" x2="722" y2="686" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="722" y="702" text-anchor="middle" class="axis-label">0 KiB</text>
+  <line x1="804.5" y1="504" x2="804.5" y2="686" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="804.5" y="702" text-anchor="middle" class="axis-label">50 KiB</text>
+  <line x1="887" y1="504" x2="887" y2="686" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="887" y="702" text-anchor="middle" class="axis-label">100 KiB</text>
+  <line x1="969.5" y1="504" x2="969.5" y2="686" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="969.5" y="702" text-anchor="middle" class="axis-label">150 KiB</text>
+  <line x1="1052" y1="504" x2="1052" y2="686" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1052" y="702" text-anchor="middle" class="axis-label">200 KiB</text>
+  <text x="712" y="525" text-anchor="end" class="row-label">counter</text>
+  <rect x="722" y="508" width="55.83251953125" height="10.5" rx="2.5" fill="#D44827"/>
+  <text x="783.83251953125" y="517" class="val">33.8 KiB</text>
+  <rect x="722" y="521.5" width="99.55107421875" height="10.5" rx="2.5" fill="#2457D6"/>
+  <text x="827.55107421875" y="530.5" class="val-muted">60.3 KiB</text>
+  <g transform="translate(1130, 511.5)">
+    <rect width="52" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-43.9%</text>
+  </g>
+  <text x="712" y="567" text-anchor="end" class="row-label">features</text>
+  <rect x="722" y="550" width="65.19272460937499" height="10.5" rx="2.5" fill="#D44827"/>
+  <text x="793.192724609375" y="559" class="val">39.5 KiB</text>
+  <rect x="722" y="563.5" width="105.05214843750001" height="10.5" rx="2.5" fill="#2457D6"/>
+  <text x="833.0521484375" y="572.5" class="val-muted">63.7 KiB</text>
+  <g transform="translate(1130, 553.5)">
+    <rect width="52" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-37.9%</text>
+  </g>
+  <text x="712" y="609" text-anchor="end" class="row-label">routing</text>
+  <rect x="722" y="592" width="92.717431640625" height="10.5" rx="2.5" fill="#D44827"/>
+  <text x="820.717431640625" y="601" class="val">56.2 KiB</text>
+  <rect x="722" y="605.5" width="201.02768554687498" height="10.5" rx="2.5" fill="#2457D6"/>
+  <text x="929.027685546875" y="614.5" class="val-muted">121.8 KiB</text>
+  <g transform="translate(1130, 595.5)">
+    <rect width="52" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-53.9%</text>
+  </g>
+  <text x="712" y="658" text-anchor="end" class="row-label">rows app</text>
+  <rect x="722" y="634" width="96.297802734375" height="10.5" rx="2.5" fill="#D44827"/>
+  <text x="824.297802734375" y="643" class="val">58.4 KiB</text>
+  <rect x="722" y="647.5" width="114.13681640625" height="10.5" rx="2.5" fill="#64748B"/>
+  <text x="842.13681640625" y="656.5" class="val-muted">69.2 KiB</text>
+  <rect x="722" y="661" width="288.81284179687503" height="10.5" rx="2.5" fill="#2457D6"/>
+  <text x="1016.8128417968751" y="670" class="val-muted">175.0 KiB</text>
+  <g transform="translate(1067, 633)">
+    <rect width="115" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="57.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-66.7% vs Effect</text>
+  </g>
+
+  <!-- Footer -->
+  <line x1="36" y1="730" x2="1204" y2="730" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="36" y="751" class="footer">Snapshot 2026-12-08 · lui@1e50979 · @effect/ui@9a74c82 · effect@4.1.6 · React 19.3.1 · gleam 1.19.2 · Chromium 151.0.7922.34 · Node v26.13.0</text>
+</svg>

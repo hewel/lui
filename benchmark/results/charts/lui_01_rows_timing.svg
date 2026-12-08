@@ -1,0 +1,356 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="848" viewBox="0 0 1240 848" role="img" aria-label="Rows Benchmark — Geometric Mean &amp; 9-Operation Breakdown">
+  <defs>
+    <style>
+      .sans { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+      .mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+      .title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 22px; font-weight: 700; fill: #15171A; letter-spacing: -0.02em; }
+      .subtitle { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; font-weight: 400; fill: #4B525E; }
+      .panel-title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 15px; font-weight: 600; fill: #15171A; letter-spacing: -0.01em; }
+      .panel-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 400; fill: #6F7785; }
+      .axis-label { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; fill: #6F7785; }
+      .row-label { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12px; font-weight: 500; fill: #15171A; }
+      .row-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 10.5px; fill: #6F7785; }
+      .val { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 600; fill: #15171A; }
+      .val-muted { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; font-weight: 500; fill: #4B525E; }
+      .legend { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 500; fill: #4B525E; }
+      .footer { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; fill: #6F7785; }
+    </style>
+    <pattern id="hatch-effect-base" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#9CB8F5"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.4"/>
+    </pattern>
+    
+  </defs>
+
+  <rect width="1240" height="848" rx="12" fill="#FAF9F5"/>
+  <rect x="0.5" y="0.5" width="1239" height="847" rx="11.5" fill="none" stroke="#E3DFD6"/>
+
+  <!-- Header -->
+  <text x="36" y="46" class="title">Rows Benchmark — Geometric Mean &amp; 9-Operation Breakdown</text>
+  <text x="36" y="68" class="subtitle">Playwright Chromium timing across 11 framework/architecture variants (median of 5 rounds, whiskers show min–max)</text>
+  <line x1="36" y1="84" x2="1204" y2="84" stroke="#E3DFD6" stroke-width="1"/>
+
+  <g>
+    <rect x="36" y="102" width="1168" height="310" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="58" y="130" class="panel-title">Overall Geometric Mean — All 11 Variants (9 DOM Operations, 5 Rounds)</text>
+    <text x="58" y="148" class="panel-sub">Ranked fastest to slowest · lui-lazy leads every variant overall (2.01x faster than react-memo, 1.36x faster than effect-lazy)</text>
+  </g>
+  <rect x="58" y="163" width="11" height="11" rx="2.5" fill="#D44827"/>
+  <text x="74" y="172" class="legend">lui (Gleam)</text>
+  <rect x="162.4" y="163" width="11" height="11" rx="2.5" fill="#2457D6"/>
+  <text x="178.4" y="172" class="legend">@effect/ui</text>
+  <rect x="260.4" y="163" width="11" height="11" rx="2.5" fill="#64748B"/>
+  <text x="276.4" y="172" class="legend">React 19.3.1</text>
+  <line x1="196" y1="182" x2="196" y2="391.5" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="196" y="405.5" text-anchor="middle" class="axis-label">0 ms</text>
+  <line x1="286.8888888888889" y1="182" x2="286.8888888888889" y2="391.5" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="286.8888888888889" y="405.5" text-anchor="middle" class="axis-label">1 ms</text>
+  <line x1="377.77777777777777" y1="182" x2="377.77777777777777" y2="391.5" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="377.77777777777777" y="405.5" text-anchor="middle" class="axis-label">2 ms</text>
+  <line x1="468.66666666666663" y1="182" x2="468.66666666666663" y2="391.5" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="468.66666666666663" y="405.5" text-anchor="middle" class="axis-label">3 ms</text>
+  <line x1="559.5555555555555" y1="182" x2="559.5555555555555" y2="391.5" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="559.5555555555555" y="405.5" text-anchor="middle" class="axis-label">4 ms</text>
+  <line x1="650.4444444444445" y1="182" x2="650.4444444444445" y2="391.5" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="650.4444444444445" y="405.5" text-anchor="middle" class="axis-label">5 ms</text>
+  <line x1="741.3333333333333" y1="182" x2="741.3333333333333" y2="391.5" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="741.3333333333333" y="405.5" text-anchor="middle" class="axis-label">6 ms</text>
+  <line x1="832.2222222222223" y1="182" x2="832.2222222222223" y2="391.5" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="832.2222222222223" y="405.5" text-anchor="middle" class="axis-label">7 ms</text>
+  <line x1="923.1111111111111" y1="182" x2="923.1111111111111" y2="391.5" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="923.1111111111111" y="405.5" text-anchor="middle" class="axis-label">8 ms</text>
+  <line x1="1014" y1="182" x2="1014" y2="391.5" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1014" y="405.5" text-anchor="middle" class="axis-label">9 ms</text>
+  <text x="186" y="197" text-anchor="end" class="row-label" font-size="11.5">lui-lazy</text>
+  <rect x="196" y="187" width="203.587045423098" height="12.5" rx="2.5" fill="#D44827"/>
+  <text x="406.587045423098" y="197" class="val">2.24 ms</text>
+  <g transform="translate(1055, 184)">
+    <rect width="127" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="63.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">1.00x (#1 fastest)</text>
+  </g>
+  <text x="186" y="215.5" text-anchor="end" class="row-label" font-size="11.5">effect-component</text>
+  <rect x="196" y="205.5" width="228.60304369655105" height="12.5" rx="2.5" fill="#2457D6"/>
+  <text x="431.603043696551" y="215.5" class="val-muted">2.52 ms</text>
+  <g transform="translate(1136, 202.5)">
+    <rect width="46" height="19" rx="9.5" fill="#EEF0F4"/>
+    <text x="23" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#3F4958">1.12x</text>
+  </g>
+  <text x="186" y="234" text-anchor="end" class="row-label" font-size="11.5">effect-titled</text>
+  <rect x="196" y="224" width="230.26409272724328" height="12.5" rx="2.5" fill="#2457D6"/>
+  <text x="433.2640927272433" y="234" class="val-muted">2.53 ms</text>
+  <g transform="translate(1136, 221)">
+    <rect width="46" height="19" rx="9.5" fill="#EEF0F4"/>
+    <text x="23" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#3F4958">1.13x</text>
+  </g>
+  <text x="186" y="252.5" text-anchor="end" class="row-label" font-size="11.5">lui-component</text>
+  <rect x="196" y="242.5" width="264.243500718829" height="12.5" rx="2.5" fill="#D44827"/>
+  <text x="467.243500718829" y="252.5" class="val">2.91 ms</text>
+  <g transform="translate(1136, 239.5)">
+    <rect width="46" height="19" rx="9.5" fill="#EEF0F4"/>
+    <text x="23" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#3F4958">1.30x</text>
+  </g>
+  <text x="186" y="271" text-anchor="end" class="row-label" font-size="11.5">lui-titled</text>
+  <rect x="196" y="261" width="268.7815010511906" height="12.5" rx="2.5" fill="#D44827"/>
+  <text x="471.7815010511906" y="271" class="val">2.96 ms</text>
+  <g transform="translate(1136, 258)">
+    <rect width="46" height="19" rx="9.5" fill="#EEF0F4"/>
+    <text x="23" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#3F4958">1.32x</text>
+  </g>
+  <text x="186" y="289.5" text-anchor="end" class="row-label" font-size="11.5">effect-lazy</text>
+  <rect x="196" y="279.5" width="275.88366225967275" height="12.5" rx="2.5" fill="#2457D6"/>
+  <text x="478.88366225967275" y="289.5" class="val-muted">3.04 ms</text>
+  <g transform="translate(1136, 276.5)">
+    <rect width="46" height="19" rx="9.5" fill="#EEF0F4"/>
+    <text x="23" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#3F4958">1.36x</text>
+  </g>
+  <text x="186" y="308" text-anchor="end" class="row-label" font-size="11.5">lui-plain</text>
+  <rect x="196" y="298" width="387.43328501747783" height="12.5" rx="2.5" fill="#D44827"/>
+  <text x="590.4332850174778" y="308" class="val">4.26 ms</text>
+  <g transform="translate(1136, 295)">
+    <rect width="46" height="19" rx="9.5" fill="#EEF0F4"/>
+    <text x="23" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#3F4958">1.90x</text>
+  </g>
+  <text x="186" y="326.5" text-anchor="end" class="row-label" font-size="11.5">effect-plain</text>
+  <rect x="196" y="316.5" width="407.0808676430841" height="12.5" rx="2.5" fill="#2457D6"/>
+  <text x="610.080867643084" y="326.5" class="val-muted">4.48 ms</text>
+  <g transform="translate(1136, 313.5)">
+    <rect width="46" height="19" rx="9.5" fill="#EEF0F4"/>
+    <text x="23" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#3F4958">2.00x</text>
+  </g>
+  <text x="186" y="345" text-anchor="end" class="row-label" font-size="11.5">react-memo</text>
+  <rect x="196" y="335" width="410.15606018102426" height="12.5" rx="2.5" fill="#64748B"/>
+  <text x="613.1560601810243" y="345" class="val-muted">4.51 ms</text>
+  <g transform="translate(1136, 332)">
+    <rect width="46" height="19" rx="9.5" fill="#EEF0F4"/>
+    <text x="23" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#3F4958">2.01x</text>
+  </g>
+  <text x="186" y="363.5" text-anchor="end" class="row-label" font-size="11.5">react-plain</text>
+  <rect x="196" y="353.5" width="715.189440505096" height="12.5" rx="2.5" fill="#64748B"/>
+  <text x="918.189440505096" y="363.5" class="val-muted">7.87 ms</text>
+  <g transform="translate(1136, 350.5)">
+    <rect width="46" height="19" rx="9.5" fill="#EEF0F4"/>
+    <text x="23" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#3F4958">3.51x</text>
+  </g>
+  <text x="186" y="382" text-anchor="end" class="row-label" font-size="11.5">react-component</text>
+  <rect x="196" y="372" width="744.5900873292863" height="12.5" rx="2.5" fill="#64748B"/>
+  <text x="947.5900873292863" y="382" class="val-muted">8.19 ms</text>
+  <g transform="translate(1136, 369)">
+    <rect width="46" height="19" rx="9.5" fill="#EEF0F4"/>
+    <text x="23" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#3F4958">3.66x</text>
+  </g>
+  <g>
+    <rect x="36" y="432" width="574" height="364" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="58" y="460" class="panel-title">Bulk DOM Operations (Median + Min–Max Whiskers)</text>
+    <text x="58" y="478" class="panel-sub">Separate scales: create10k (0–180 ms) above; replace1k / create1k / append1k (0–18 ms) below</text>
+  </g>
+  <rect x="58" y="491" width="11" height="11" rx="2.5" fill="#D44827"/>
+  <text x="74" y="500" class="legend">lui-lazy</text>
+  <rect x="143.2" y="491" width="11" height="11" rx="2.5" fill="#E87856"/>
+  <text x="159.2" y="500" class="legend">lui-comp</text>
+  <rect x="228.39999999999998" y="491" width="11" height="11" rx="2.5" fill="#2457D6"/>
+  <text x="244.39999999999998" y="500" class="legend">effect-comp</text>
+  <rect x="332.79999999999995" y="491" width="11" height="11" rx="2.5" fill="#64748B"/>
+  <text x="348.79999999999995" y="500" class="legend">react-memo</text>
+  <rect x="430.79999999999995" y="491" width="11" height="11" rx="2.5" fill="#CBD5E1"/>
+  <text x="446.79999999999995" y="500" class="legend">react-comp</text>
+  <line x1="130" y1="514" x2="130" y2="572" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="130" y="586" text-anchor="middle" class="axis-label">0 ms</text>
+  <line x1="259.3333333333333" y1="514" x2="259.3333333333333" y2="572" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="259.3333333333333" y="586" text-anchor="middle" class="axis-label">60 ms</text>
+  <line x1="388.66666666666663" y1="514" x2="388.66666666666663" y2="572" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="388.66666666666663" y="586" text-anchor="middle" class="axis-label">120 ms</text>
+  <line x1="518" y1="514" x2="518" y2="572" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="518" y="586" text-anchor="middle" class="axis-label">180 ms</text>
+  <text x="120" y="547" text-anchor="end" class="row-label">create10k</text>
+  <rect x="130" y="516" width="137.09333333654536" height="8.5" rx="2" fill="#D44827"/>
+  <line x1="263.21333332690926" y1="520.25" x2="273.56000000321205" y2="520.25" stroke="#15171A" stroke-width="1" stroke-opacity="0.55"/>
+  <text x="278.56000000321205" y="523.5" class="val" font-size="9.5">63.6</text>
+  <rect x="130" y="527" width="166.19333333654538" height="8.5" rx="2" fill="#E87856"/>
+  <line x1="283.260000003212" y1="531.25" x2="297.9177777906259" y2="531.25" stroke="#15171A" stroke-width="1" stroke-opacity="0.55"/>
+  <text x="302.9177777906259" y="534.5" class="val-muted" font-size="9.5">77.1</text>
+  <rect x="130" y="538" width="144.85333332369726" height="8.5" rx="2" fill="#2457D6"/>
+  <line x1="267.308888895313" y1="542.25" x2="277.65555555555557" y2="542.25" stroke="#15171A" stroke-width="1" stroke-opacity="0.55"/>
+  <text x="282.65555555555557" y="545.5" class="val-muted" font-size="9.5">67.2</text>
+  <rect x="130" y="549" width="326.56666666666666" height="8.5" rx="2" fill="#64748B"/>
+  <line x1="451.39333333654537" y1="553.25" x2="469.7155555587676" y2="553.25" stroke="#15171A" stroke-width="1" stroke-opacity="0.55"/>
+  <text x="474.7155555587676" y="556.5" class="val-muted" font-size="9.5">151.5</text>
+  <rect x="130" y="560" width="333.6799999935759" height="8.5" rx="2" fill="#CBD5E1"/>
+  <line x1="453.9800000096361" y1="564.25" x2="518" y2="564.25" stroke="#15171A" stroke-width="1" stroke-opacity="0.55"/>
+  <text x="523" y="567.5" class="val-muted" font-size="9.5">154.8</text>
+  <g transform="translate(494, 514)">
+    <rect width="96" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="48" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">2.4x vs React</text>
+  </g>
+  <line x1="58" y1="600" x2="588" y2="600" stroke="#E3DFD6" stroke-width="1"/>
+  <line x1="130" y1="612" x2="130" y2="782" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="130" y="796" text-anchor="middle" class="axis-label">0 ms</text>
+  <line x1="259.3333333333333" y1="612" x2="259.3333333333333" y2="782" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="259.3333333333333" y="796" text-anchor="middle" class="axis-label">6 ms</text>
+  <line x1="388.66666666666663" y1="612" x2="388.66666666666663" y2="782" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="388.66666666666663" y="796" text-anchor="middle" class="axis-label">12 ms</text>
+  <line x1="518" y1="612" x2="518" y2="782" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="518" y="796" text-anchor="middle" class="axis-label">18 ms</text>
+  <text x="120" y="643" text-anchor="end" class="row-label">replace1k</text>
+  <rect x="130" y="614" width="189.68888898524975" height="8" rx="2" fill="#D44827"/>
+  <line x1="300.2888888567686" y1="618" x2="334.77777777777777" y2="618" stroke="#15171A" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="339.77777777777777" y="621" class="val" font-size="9.5">8.8</text>
+  <rect x="130" y="624.2" width="217.71111098263" height="8" rx="2" fill="#E87856"/>
+  <line x1="319.6888888246483" y1="628.2" x2="349.8666665703058" y2="628.2" stroke="#15171A" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="354.8666665703058" y="631.2" class="val-muted" font-size="9.5">10.1</text>
+  <rect x="130" y="634.4" width="178.91111104687053" height="8" rx="2" fill="#2457D6"/>
+  <line x1="302.44444444444446" y1="638.4" x2="367.11111111111114" y2="638.4" stroke="#15171A" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="372.11111111111114" y="641.4" class="val-muted" font-size="9.5">8.3</text>
+  <rect x="130" y="644.6" width="306.0888889531294" height="8" rx="2" fill="#64748B"/>
+  <line x1="427.4666666024261" y1="648.6" x2="489.9777778420183" y2="648.6" stroke="#15171A" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="494.9777778420183" y="651.6" class="val-muted" font-size="9.5">14.2</text>
+  <rect x="130" y="654.8" width="325.4888887604078" height="8" rx="2" fill="#CBD5E1"/>
+  <line x1="392.97777768141697" y1="658.8" x2="477.04444447656476" y2="658.8" stroke="#15171A" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="482.04444447656476" y="661.8" class="val-muted" font-size="9.5">15.1</text>
+  <text x="120" y="700" text-anchor="end" class="row-label">create1k</text>
+  <rect x="130" y="671" width="131.48888892100916" height="8" rx="2" fill="#D44827"/>
+  <line x1="257.1777779062589" y1="675" x2="285.19999990363914" y2="675" stroke="#15171A" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="290.19999990363914" y="678" class="val" font-size="9.5">6.1</text>
+  <rect x="130" y="681.2" width="165.97777784201836" height="8" rx="2" fill="#E87856"/>
+  <line x1="289.51111107899084" y1="685.2" x2="302.44444444444446" y2="685.2" stroke="#15171A" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="307.44444444444446" y="688.2" class="val-muted" font-size="9.5">7.7</text>
+  <rect x="130" y="691.4" width="150.88888888888889" height="8" rx="2" fill="#2457D6"/>
+  <line x1="274.42222212586137" y1="695.4" x2="283.0444444765647" y2="695.4" stroke="#15171A" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="288.0444444765647" y="698.4" class="val-muted" font-size="9.5">7.0</text>
+  <rect x="130" y="701.6" width="165.97777784201836" height="8" rx="2" fill="#64748B"/>
+  <line x1="287.3555556519164" y1="705.6" x2="313.22222222222223" y2="705.6" stroke="#15171A" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="318.22222222222223" y="708.6" class="val-muted" font-size="9.5">7.7</text>
+  <rect x="130" y="711.8" width="168.1333332690928" height="8" rx="2" fill="#CBD5E1"/>
+  <line x1="283.0444444765647" y1="715.8" x2="300.2888888567686" y2="715.8" stroke="#15171A" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="305.2888888567686" y="718.8" class="val-muted" font-size="9.5">7.8</text>
+  <text x="120" y="757" text-anchor="end" class="row-label">append1k</text>
+  <rect x="130" y="728" width="118.55555555555557" height="8" rx="2" fill="#D44827"/>
+  <line x1="242.08888895312947" y1="732" x2="278.7333334618145" y2="732" stroke="#15171A" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="283.7333334618145" y="735" class="val" font-size="9.5">5.5</text>
+  <rect x="130" y="738.2" width="161.66666666666669" height="8" rx="2" fill="#E87856"/>
+  <line x1="265.79999993575944" y1="742.2" x2="295.9777776814169" y2="742.2" stroke="#15171A" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="300.9777776814169" y="745.2" class="val-muted" font-size="9.5">7.5</text>
+  <rect x="130" y="748.4" width="144.4222221258614" height="8" rx="2" fill="#2457D6"/>
+  <line x1="252.8666667309072" y1="752.4" x2="295.9777778420183" y2="752.4" stroke="#15171A" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="300.9777778420183" y="755.4" class="val-muted" font-size="9.5">6.7</text>
+  <rect x="130" y="758.6" width="172.44444444444443" height="8" rx="2" fill="#64748B"/>
+  <line x1="274.4222222864628" y1="762.6" x2="304.6000000321203" y2="762.6" stroke="#15171A" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="309.6000000321203" y="765.6" class="val-muted" font-size="9.5">8.0</text>
+  <rect x="130" y="768.8" width="234.9555556840367" height="8" rx="2" fill="#CBD5E1"/>
+  <line x1="330.46666676302755" y1="772.8" x2="384.3555556519164" y2="772.8" stroke="#15171A" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="389.3555556519164" y="775.8" class="val-muted" font-size="9.5">10.9</text>
+  <g>
+    <rect x="630" y="432" width="574" height="364" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="652" y="460" class="panel-title">Fine-Grained Updates &amp; Clear (Median + Min–Max)</text>
+    <text x="652" y="478" class="panel-sub">0–11 ms scale · lui-lazy swaps 2 rows in 0.3 ms (17x vs react-memo, 32x vs react-component)</text>
+  </g>
+  <rect x="652" y="491" width="11" height="11" rx="2.5" fill="#D44827"/>
+  <text x="668" y="500" class="legend">lui-lazy</text>
+  <rect x="737.2" y="491" width="11" height="11" rx="2.5" fill="#E87856"/>
+  <text x="753.2" y="500" class="legend">lui-comp</text>
+  <rect x="822.4000000000001" y="491" width="11" height="11" rx="2.5" fill="#2457D6"/>
+  <text x="838.4000000000001" y="500" class="legend">effect-comp</text>
+  <rect x="926.8000000000001" y="491" width="11" height="11" rx="2.5" fill="#64748B"/>
+  <text x="942.8000000000001" y="500" class="legend">react-memo</text>
+  <rect x="1024.8000000000002" y="491" width="11" height="11" rx="2.5" fill="#CBD5E1"/>
+  <text x="1040.8000000000002" y="500" class="legend">react-comp</text>
+  <line x1="724" y1="514" x2="724" y2="766" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="724" y="780" text-anchor="middle" class="axis-label">0 ms</text>
+  <line x1="792.7272727272727" y1="514" x2="792.7272727272727" y2="766" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="792.7272727272727" y="780" text-anchor="middle" class="axis-label">2 ms</text>
+  <line x1="861.4545454545455" y1="514" x2="861.4545454545455" y2="766" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="861.4545454545455" y="780" text-anchor="middle" class="axis-label">4 ms</text>
+  <line x1="930.1818181818181" y1="514" x2="930.1818181818181" y2="766" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="930.1818181818181" y="780" text-anchor="middle" class="axis-label">6 ms</text>
+  <line x1="998.909090909091" y1="514" x2="998.909090909091" y2="766" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="998.909090909091" y="780" text-anchor="middle" class="axis-label">8 ms</text>
+  <line x1="1067.6363636363635" y1="514" x2="1067.6363636363635" y2="766" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1067.6363636363635" y="780" text-anchor="middle" class="axis-label">10 ms</text>
+  <text x="714" y="541" text-anchor="end" class="row-label">swap</text>
+  <rect x="724" y="516" width="10.309091062708335" height="7.5" rx="1.8" fill="#D44827"/>
+  <line x1="734.3090910627084" y1="519.75" x2="737.7454544942487" y2="519.75" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="742.7454544942487" y="522.5" class="val" font-size="9">0.3</text>
+  <rect x="724" y="525.2" width="17.181818181818183" height="7.5" rx="1.8" fill="#E87856"/>
+  <line x1="741.1818181818181" y1="528.95" x2="744.6181818693876" y2="528.95" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <rect x="724" y="534.4" width="17.181818181818183" height="7.5" rx="1.8" fill="#2457D6"/>
+  <line x1="737.7454547502778" y1="538.15" x2="744.6181818693876" y2="538.15" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="749.6181818693876" y="540.9" class="val-muted" font-size="9">0.5</text>
+  <rect x="724" y="543.6" width="175.25454550575128" height="7.5" rx="1.8" fill="#64748B"/>
+  <line x1="871.7636365172538" y1="547.35" x2="926.7454547502778" y2="547.35" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="931.7454547502778" y="550.1" class="val-muted" font-size="9">5.1</text>
+  <rect x="724" y="552.8" width="329.89090914211494" height="7.5" rx="1.8" fill="#CBD5E1"/>
+  <line x1="1029.8363635851579" y1="556.55" x2="1091.6909091933207" y2="556.55" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="1096.6909091933207" y="559.3" class="val-muted" font-size="9">9.6</text>
+  <g transform="translate(1101, 514)">
+    <rect width="83" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="41.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">17x vs memo</text>
+  </g>
+  <text x="714" y="592" text-anchor="end" class="row-label">update10th</text>
+  <rect x="724" y="567" width="34.36363636363637" height="7.5" rx="1.8" fill="#D44827"/>
+  <line x1="754.9272726760669" y1="570.75" x2="761.8000000512058" y2="570.75" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="766.8000000512058" y="573.5" class="val" font-size="9">1.0</text>
+  <rect x="724" y="576.2" width="37.80000005120581" height="7.5" rx="1.8" fill="#E87856"/>
+  <line x1="754.9272726760669" y1="579.95" x2="772.1090908578851" y2="579.95" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <rect x="724" y="585.4" width="24.05454555695707" height="7.5" rx="1.8" fill="#2457D6"/>
+  <line x1="744.6181818693876" y1="589.15" x2="754.9272726760669" y2="589.15" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="759.9272726760669" y="591.9" class="val-muted" font-size="9">0.7</text>
+  <rect x="724" y="594.6" width="37.80000005120581" height="7.5" rx="1.8" fill="#64748B"/>
+  <line x1="754.9272726760669" y1="598.35" x2="765.2363637387753" y2="598.35" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="770.2363637387753" y="601.1" class="val-muted" font-size="9">1.1</text>
+  <rect x="724" y="603.8" width="113.39999989758839" height="7.5" rx="1.8" fill="#CBD5E1"/>
+  <line x1="833.963636466048" y1="607.55" x2="861.4545454545455" y2="607.55" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="866.4545454545455" y="610.3" class="val-muted" font-size="9">3.3</text>
+  <text x="714" y="643" text-anchor="end" class="row-label">select</text>
+  <rect x="724" y="618" width="10.309090806679292" height="7.5" rx="1.8" fill="#D44827"/>
+  <line x1="734.3090908066793" y1="621.75" x2="737.7454547502778" y2="621.75" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="742.7454547502778" y="624.5" class="val" font-size="9">0.3</text>
+  <rect x="724" y="627.2" width="17.181818181818183" height="7.5" rx="1.8" fill="#E87856"/>
+  <line x1="737.7454544942487" y1="630.95" x2="744.6181816133586" y2="630.95" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <rect x="724" y="636.4" width="13.745454494248738" height="7.5" rx="1.8" fill="#2457D6"/>
+  <line x1="734.3090910627084" y1="640.15" x2="737.7454544942487" y2="640.15" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="742.7454544942487" y="642.9" class="val-muted" font-size="9">0.4</text>
+  <rect x="724" y="645.6" width="20.618181613358583" height="7.5" rx="1.8" fill="#64748B"/>
+  <line x1="744.6181816133586" y1="649.35" x2="744.6181818693876" y2="649.35" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="749.6181818693876" y="652.1" class="val-muted" font-size="9">0.6</text>
+  <rect x="724" y="654.8" width="109.96363646604799" height="7.5" rx="1.8" fill="#CBD5E1"/>
+  <line x1="827.0909090909091" y1="658.55" x2="840.8363638411869" y2="658.55" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="845.8363638411869" y="661.3" class="val-muted" font-size="9">3.2</text>
+  <g transform="translate(1094, 616)">
+    <rect width="90" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="45" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">11x vs React</text>
+  </g>
+  <text x="714" y="694" text-anchor="end" class="row-label">remove</text>
+  <rect x="724" y="669" width="13.745454494248738" height="7.5" rx="1.8" fill="#D44827"/>
+  <line x1="734.3090908066793" y1="672.75" x2="737.7454547502778" y2="672.75" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="742.7454547502778" y="675.5" class="val" font-size="9">0.4</text>
+  <rect x="724" y="678.2" width="17.181818181818183" height="7.5" rx="1.8" fill="#E87856"/>
+  <line x1="741.1818181818181" y1="681.95" x2="744.6181818693876" y2="681.95" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <rect x="724" y="687.4" width="17.181818181818183" height="7.5" rx="1.8" fill="#2457D6"/>
+  <line x1="737.7454544942487" y1="691.15" x2="741.1818181818181" y2="691.15" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="746.1818181818181" y="693.9" class="val-muted" font-size="9">0.5</text>
+  <rect x="724" y="696.6" width="20.618181869387627" height="7.5" rx="1.8" fill="#64748B"/>
+  <line x1="744.6181818693876" y1="700.35" x2="748.0545455569571" y2="700.35" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="753.0545455569571" y="703.1" class="val-muted" font-size="9">0.6</text>
+  <rect x="724" y="705.8" width="113.39999989758839" height="7.5" rx="1.8" fill="#CBD5E1"/>
+  <line x1="827.0909090909091" y1="709.55" x2="844.2727272727273" y2="709.55" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="849.2727272727273" y="712.3" class="val-muted" font-size="9">3.3</text>
+  <text x="714" y="745" text-anchor="end" class="row-label">clear1k</text>
+  <rect x="724" y="720" width="72.16363641484217" height="7.5" rx="1.8" fill="#D44827"/>
+  <line x1="792.7272727272727" y1="723.75" x2="806.4727272215215" y2="723.75" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="811.4727272215215" y="726.5" class="val" font-size="9">2.1</text>
+  <rect x="724" y="729.2" width="82.47272722152147" height="7.5" rx="1.8" fill="#E87856"/>
+  <line x1="748.0545455569571" y1="732.95" x2="847.7090909602967" y2="732.95" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <rect x="724" y="738.4" width="75.59999984638257" height="7.5" rx="1.8" fill="#2457D6"/>
+  <line x1="796.1636364148421" y1="742.15" x2="833.963636466048" y2="742.15" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="838.963636466048" y="744.9" class="val-muted" font-size="9">2.2</text>
+  <rect x="724" y="747.6" width="99.65454540333964" height="7.5" rx="1.8" fill="#64748B"/>
+  <line x1="806.4727272215215" y1="751.35" x2="885.5090910115025" y2="751.35" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="890.5090910115025" y="754.1" class="val-muted" font-size="9">2.9</text>
+  <rect x="724" y="756.8" width="85.9090909090909" height="7.5" rx="1.8" fill="#CBD5E1"/>
+  <line x1="792.7272727272727" y1="760.55" x2="840.8363635851579" y2="760.55" stroke="#15171A" stroke-width="0.9" stroke-opacity="0.5"/>
+  <text x="845.8363635851579" y="763.3" class="val-muted" font-size="9">2.5</text>
+
+  <!-- Footer -->
+  <line x1="36" y1="810" x2="1204" y2="810" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="36" y="831" class="footer">Snapshot 2026-12-08 · lui@1e50979 · @effect/ui@9a74c82 · effect@4.1.6 · React 19.3.1 · gleam 1.19.2 · Chromium 151.0.7922.34 · Node v26.13.0</text>
+</svg>

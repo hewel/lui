@@ -9,6 +9,7 @@ import { parseArgs } from "node:util";
 import { runBrowserBench } from "./bench_browser.mjs";
 import { runBuildAndSizeBench } from "./bench_build_size.mjs";
 import { runRuntimeBench } from "./bench_runtime.mjs";
+import { generateCharts } from "./generate_charts.mjs";
 
 const BENCH_DIR = import.meta.dirname;
 const REPO_ROOT = path.resolve(BENCH_DIR, "../..");
@@ -90,6 +91,11 @@ function renderMarkdown(report) {
   lines.push(
     `- **Packages:** \`tailwindcss@${meta.versions.tailwindcss}\`, \`@tailwindcss/vite@${meta.versions.tailwindVite}\`, \`tailwind-merge@${meta.versions.tailwindMerge}\`, \`clsx@${meta.versions.clsx}\`, \`vite@${meta.versions.vite}\`, \`rolldown@${meta.versions.rolldown}\`, \`lightningcss@${meta.versions.lightningcss}\``,
   );
+  lines.push(
+    "- **Interactive Report:** [`lusx_vs_tailwind.html`](./lusx_vs_tailwind.html)",
+  );
+  lines.push("");
+  lines.push("![Benchmark Overview](./charts/00_summary_overview.svg)");
   lines.push("");
   lines.push("## Fairness & Methodology");
   lines.push("");
@@ -113,6 +119,8 @@ function renderMarkdown(report) {
   // 1. Artifact Sizes
   lines.push("## 1. Production Artifact Size (CSS + JS + Total)");
   lines.push("");
+  lines.push("![Production Artifact Size](./charts/01_artifact_size.svg)");
+  lines.push("");
   for (const mode of ["static", "overridable"]) {
     lines.push(`### Mode: \`${mode}\`${mode === "overridable" ? " (deterministic overrides + dynamic width)" : " (zero runtime merge)"}`);
     lines.push("");
@@ -134,6 +142,8 @@ function renderMarkdown(report) {
 
   // 2. Cold Build & Dev HMR
   lines.push(`## 2. Build & Dev HMR Performance (Median of ${buildAndSize.rounds} Rounds)`);
+  lines.push("");
+  lines.push("![Build and HMR Performance](./charts/02_build_and_hmr.svg)");
   lines.push("");
   lines.push("### Cold Production Build Time");
   lines.push("");
@@ -176,6 +186,8 @@ function renderMarkdown(report) {
   // 3. Runtime Style Composition
   lines.push(`## 3. Runtime Style Composition Performance (Node ${meta.node}, Median of ${runtime.rounds} Rounds)`);
   lines.push("");
+  lines.push("![Runtime Style Composition](./charts/03_runtime_composition.svg)");
+  lines.push("");
   lines.push("| Scenario | Implementation | ns / op | Throughput | Deterministic Override? |");
   lines.push("| :--- | :--- | ---: | ---: | :---: |");
   for (const [key, sc] of Object.entries(runtime.scenarios)) {
@@ -189,6 +201,8 @@ function renderMarkdown(report) {
 
   // 4. Browser Rendering & Style Recalc
   lines.push(`## 4. Browser Rendering & Style Recalc (Playwright Chromium, ${browser.rows} Cards / ${browser.rows * 2} Styled Nodes, Median of ${browser.rounds} Rotating Rounds)`);
+  lines.push("");
+  lines.push("![Browser Rendering and Style Recalc](./charts/04_browser_rendering.svg)");
   lines.push("");
   lines.push(`- **Computed-style parity verified:** \`${browser.computedStyleParityVerified}\` (base, dense override, and \`.dark\` states match bit-for-bit across \`tailwind-v4 + twMerge\`, \`lusx-ts (vite)\`, and \`lusx-gleam (rolldown)\`).`);
   lines.push("");
@@ -267,6 +281,15 @@ const markdown = renderMarkdown(report);
 await fsp.mkdir(path.dirname(values["md-out"]), { recursive: true });
 await fsp.writeFile(values["md-out"], markdown);
 
+const chartFiles = await generateCharts({
+  jsonPath: values.out,
+  chartsDir: path.join(path.dirname(values.out), "charts"),
+  htmlOut: values.out.endsWith(".json")
+    ? `${values.out.slice(0, -5)}.html`
+    : `${values.out}.html`,
+});
+
 console.log(markdown);
 console.error(`[bench] Wrote JSON to ${values.out}`);
 console.error(`[bench] Wrote Markdown to ${values["md-out"]}`);
+console.error(`[bench] Wrote ${chartFiles.length} chart/report files`);

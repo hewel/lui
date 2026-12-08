@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="640" viewBox="0 0 1240 640" role="img" aria-label="Runtime Style Composition Latency (Node v26.13.0)">
+  <defs>
+    <style>
+      .sans { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+      .mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+      .title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 22px; font-weight: 700; fill: #15171A; letter-spacing: -0.02em; }
+      .subtitle { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; font-weight: 400; fill: #4B525E; }
+      .panel-title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 15px; font-weight: 600; fill: #15171A; letter-spacing: -0.01em; }
+      .panel-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 400; fill: #6F7785; }
+      .axis-label { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; fill: #6F7785; }
+      .row-label { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12px; font-weight: 500; fill: #15171A; }
+      .row-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 10.5px; fill: #6F7785; }
+      .val { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 600; fill: #15171A; }
+      .val-muted { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 500; fill: #4B525E; }
+      .legend { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 500; fill: #4B525E; }
+      .footer { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; fill: #6F7785; }
+    </style>
+    <pattern id="hatch-preflight" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#8E9CAE"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.35"/>
+    </pattern>
+    <pattern id="hatch-preflight-soft" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#E6EBF1"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.6"/>
+    </pattern>
+    
+  </defs>
+
+  <rect width="1240" height="640" rx="12" fill="#FAF9F5"/>
+  <rect x="0.5" y="0.5" width="1239" height="639" rx="11.5" fill="none" stroke="#E3DFD6"/>
+
+  <!-- Header -->
+  <text x="36" y="46" class="title">Runtime Style Composition Latency (Node v26.13.0)</text>
+  <text x="36" y="68" class="subtitle">Median ns/op across 7 rounds × 50,000 iterations (log scale, lower is better) · Dashed bars omit deterministic conflict resolution</text>
+  <line x1="36" y1="84" x2="1204" y2="84" stroke="#E3DFD6" stroke-width="1"/>
+
+  <g>
+    <rect x="36" y="104" width="573" height="480" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="58" y="132" class="panel-title">Cold Cache — 1,000 Rotating Variants (Log Scale)</text>
+    <text x="58" y="150" class="panel-sub">Exceeds tailwind-merge's 500-entry LRU · lusx-ts stays constant O(slots)</text>
+  </g>
+  <rect x="58" y="167" width="11" height="11" rx="2.5" fill="#D44827"/>
+  <text x="74" y="176" class="legend">lusx-ts (deterministic)</text>
+  <rect x="241.5" y="167" width="11" height="11" rx="2.5" fill="#5D6B7E"/>
+  <text x="257.5" y="176" class="legend">tailwind-merge (deterministic)</text>
+  <rect x="470.5" y="167" width="11" height="11" rx="2.5" fill="#A59E92" fill-opacity="0.35" stroke="#787166" stroke-width="1.2" stroke-dasharray="2.5 1.5"/>
+  <text x="486.5" y="176" class="legend">clsx (no dedup)</text>
+  <line x1="194" y1="198" x2="194" y2="526" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="194" y="542" text-anchor="middle" class="axis-label">10 ns</text>
+  <line x1="292.4848484848485" y1="198" x2="292.4848484848485" y2="526" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="292.4848484848485" y="542" text-anchor="middle" class="axis-label">100 ns</text>
+  <line x1="390.969696969697" y1="198" x2="390.969696969697" y2="526" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="390.969696969697" y="542" text-anchor="middle" class="axis-label">1 µs</text>
+  <line x1="489.4545454545455" y1="198" x2="489.4545454545455" y2="526" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="489.4545454545455" y="542" text-anchor="middle" class="axis-label">10 µs</text>
+  <text x="58" y="214" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#4B525E">Pure Style Override</text>
+  <text x="184" y="241" text-anchor="end" class="row-label" font-size="11.5">lusx-ts props()</text>
+  <rect x="194" y="229" width="229.78855486306452" height="17" rx="3" fill="#D44827"/>
+  <text x="430.7885548630645" y="241.5" class="val">2.15 µs</text>
+  <g transform="translate(525, 228)">
+    <rect width="86" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="43" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">5.2x faster</text>
+  </g>
+  <text x="184" y="271" text-anchor="end" class="row-label" font-size="11.5">tailwind-merge</text>
+  <rect x="194" y="259" width="300.5203047398546" height="17" rx="3" fill="#5D6B7E"/>
+  <text x="501.5203047398546" y="271.5" class="val-muted">11.26 µs</text>
+  <text x="184" y="301" text-anchor="end" class="row-label" font-size="11.5">clsx (no dedup)</text>
+  <rect x="194" y="289" width="30.262625844193167" height="17" rx="3" fill="#A59E92" fill-opacity="0.3" stroke="#787166" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="231.26262584419317" y="301.5" class="val-muted">20.3 ns</text>
+  <line x1="58" y1="324" x2="587" y2="324" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="58" y="338" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#4B525E">Override + Dynamic widthPx</text>
+  <text x="184" y="365" text-anchor="end" class="row-label" font-size="11.5">lusx-ts + s.wPx(w)</text>
+  <rect x="194" y="353" width="236.30798064203714" height="17" rx="3" fill="#2457D6"/>
+  <text x="437.30798064203714" y="365.5" class="val">2.51 µs</text>
+  <g transform="translate(525, 352)">
+    <rect width="86" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="43" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">4.4x faster</text>
+  </g>
+  <text x="184" y="395" text-anchor="end" class="row-label" font-size="11.5">twMerge + style</text>
+  <rect x="194" y="383" width="299.4414950607681" height="17" rx="3" fill="#5D6B7E"/>
+  <text x="500.4414950607681" y="395.5" class="val-muted">10.98 µs</text>
+  <line x1="58" y1="418" x2="587" y2="418" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="58" y="432" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#4B525E">Slot Tombstone Removal</text>
+  <text x="184" y="459" text-anchor="end" class="row-label" font-size="11.5">lusx-ts unset*</text>
+  <rect x="194" y="447" width="227.01634027278317" height="17" rx="3" fill="#0E7B5F"/>
+  <text x="428.01634027278317" y="459.5" class="val">2.02 µs</text>
+  <g transform="translate(525, 446)">
+    <rect width="79" height="19" rx="9.5" fill="#EEF0F4"/>
+    <text x="39.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#3F4958">495k ops/s</text>
+  </g>
+  <g>
+    <rect x="631" y="104" width="573" height="480" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="653" y="132" class="panel-title">Warm Cache — 20 Repeated Variants (Log Scale)</text>
+    <text x="653" y="150" class="panel-sub">Fits inside tailwind-merge's 500-entry LRU map lookup (honest trade-off)</text>
+  </g>
+  <rect x="653" y="167" width="11" height="11" rx="2.5" fill="#D44827"/>
+  <text x="669" y="176" class="legend">lusx-ts (deterministic)</text>
+  <rect x="836.5" y="167" width="11" height="11" rx="2.5" fill="#5D6B7E"/>
+  <text x="852.5" y="176" class="legend">tailwind-merge (deterministic)</text>
+  <rect x="1065.5" y="167" width="11" height="11" rx="2.5" fill="#A59E92" fill-opacity="0.35" stroke="#787166" stroke-width="1.2" stroke-dasharray="2.5 1.5"/>
+  <text x="1081.5" y="176" class="legend">clsx (no dedup)</text>
+  <line x1="789" y1="198" x2="789" y2="526" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="789" y="542" text-anchor="middle" class="axis-label">10 ns</text>
+  <line x1="887.4848484848485" y1="198" x2="887.4848484848485" y2="526" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="887.4848484848485" y="542" text-anchor="middle" class="axis-label">100 ns</text>
+  <line x1="985.969696969697" y1="198" x2="985.969696969697" y2="526" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="985.969696969697" y="542" text-anchor="middle" class="axis-label">1 µs</text>
+  <line x1="1084.4545454545455" y1="198" x2="1084.4545454545455" y2="526" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1084.4545454545455" y="542" text-anchor="middle" class="axis-label">10 µs</text>
+  <text x="653" y="214" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#4B525E">Pure Style Override</text>
+  <text x="779" y="241" text-anchor="end" class="row-label" font-size="11.5">lusx-ts props()</text>
+  <rect x="789" y="229" width="232.7925565867124" height="17" rx="3" fill="#D44827"/>
+  <text x="1028.7925565867124" y="241.5" class="val">2.31 µs</text>
+  <text x="779" y="271" text-anchor="end" class="row-label" font-size="11.5">tailwind-merge (LRU)</text>
+  <rect x="789" y="259" width="85.31035769648042" height="17" rx="3" fill="#5D6B7E"/>
+  <text x="881.3103576964804" y="271.5" class="val-muted">73.5 ns</text>
+  <g transform="translate(1120, 258)">
+    <rect width="60" height="19" rx="9.5" fill="#EEF0F4"/>
+    <text x="30" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#3F4958">LRU hit</text>
+  </g>
+  <text x="779" y="301" text-anchor="end" class="row-label" font-size="11.5">clsx (no dedup)</text>
+  <rect x="789" y="289" width="11.516783372422879" height="17" rx="3" fill="#A59E92" fill-opacity="0.3" stroke="#787166" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="807.5167833724229" y="301.5" class="val-muted">13.1 ns</text>
+  <line x1="653" y1="324" x2="1182" y2="324" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="653" y="338" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700" fill="#4B525E">Override + Dynamic widthPx</text>
+  <text x="779" y="365" text-anchor="end" class="row-label" font-size="11.5">lusx-ts + s.wPx(w)</text>
+  <rect x="789" y="353" width="237.04345685063026" height="17" rx="3" fill="#2457D6"/>
+  <text x="1033.0434568506303" y="365.5" class="val">2.55 µs</text>
+  <text x="779" y="395" text-anchor="end" class="row-label" font-size="11.5">twMerge + style</text>
+  <rect x="789" y="383" width="88.31595456739603" height="17" rx="3" fill="#5D6B7E"/>
+  <text x="884.315954567396" y="395.5" class="val-muted">78.8 ns</text>
+  <g transform="translate(1120, 382)">
+    <rect width="60" height="19" rx="9.5" fill="#EEF0F4"/>
+    <text x="30" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#3F4958">LRU hit</text>
+  </g>
+  <text x="779" y="425" text-anchor="end" class="row-label" font-size="11.5">clsx + style (no dedup)</text>
+  <rect x="789" y="413" width="12.962444216201789" height="17" rx="3" fill="#A59E92" fill-opacity="0.3" stroke="#787166" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <text x="808.9624442162018" y="425.5" class="val-muted">13.5 ns</text>
+  <rect x="653" y="532" width="529" height="36" rx="6" fill="#F4F2EC"/>
+  <text x="663" y="547" class="row-sub" fill="#4B525E">tailwind-merge is 150x slower on cache misses (73.5 ns → 11.26 µs);</text>
+  <text x="663" y="562" class="row-sub" fill="#4B525E">lusx-ts has zero cache cliff (~2.15–2.55 µs) and ships 0 kB regex parser.</text>
+
+  <!-- Footer -->
+  <line x1="36" y1="602" x2="1204" y2="602" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="36" y="623" class="footer">Commit 7db6bd4 · AMD Ryzen 9 7950X 16-Core Processor · Node v26.13.0 · Gleam 1.19.2 · tailwindcss@4.3.5 · Vite 8.4.1 · Rolldown 1.4.0 · Lightning CSS 1.33.0</text>
+</svg>

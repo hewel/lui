@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="660" viewBox="0 0 1240 660" role="img" aria-label="Real Browser Rendering &amp; Memory (Playwright Chromium)">
+  <defs>
+    <style>
+      .sans { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+      .mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+      .title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 22px; font-weight: 700; fill: #15171A; letter-spacing: -0.02em; }
+      .subtitle { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; font-weight: 400; fill: #4B525E; }
+      .panel-title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 15px; font-weight: 600; fill: #15171A; letter-spacing: -0.01em; }
+      .panel-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 400; fill: #6F7785; }
+      .axis-label { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; fill: #6F7785; }
+      .row-label { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12px; font-weight: 500; fill: #15171A; }
+      .row-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 10.5px; fill: #6F7785; }
+      .val { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 600; fill: #15171A; }
+      .val-muted { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 500; fill: #4B525E; }
+      .legend { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 500; fill: #4B525E; }
+      .footer { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; fill: #6F7785; }
+    </style>
+    <pattern id="hatch-preflight" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#8E9CAE"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.35"/>
+    </pattern>
+    <pattern id="hatch-preflight-soft" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#E6EBF1"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.6"/>
+    </pattern>
+    
+  </defs>
+
+  <rect width="1240" height="660" rx="12" fill="#FAF9F5"/>
+  <rect x="0.5" y="0.5" width="1239" height="659" rx="11.5" fill="none" stroke="#E3DFD6"/>
+
+  <!-- Header -->
+  <text x="36" y="46" class="title">Real Browser Rendering &amp; Memory (Playwright Chromium)</text>
+  <text x="36" y="68" class="subtitle">1,000 cards (2,000 styled DOM nodes) with deterministic override, dynamic width, and .dark toggle · All variants render identical pixels</text>
+  <line x1="36" y1="84" x2="1204" y2="84" stroke="#E3DFD6" stroke-width="1"/>
+
+  <g>
+    <rect x="36" y="104" width="780" height="500" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="58" y="132" class="panel-title">Chromium Frame &amp; Style Recalc Latency (1,000 Cards / 2,000 Styled Nodes)</text>
+    <text x="58" y="150" class="panel-sub">Median of 5 rotating rounds with min–max range whiskers (lower is better)</text>
+  </g>
+  <rect x="58" y="167" width="11" height="11" rx="2.5" fill="#0E7B5F"/>
+  <text x="74" y="176" class="legend">lusx-gleam (Rolldown)</text>
+  <rect x="228.5" y="167" width="11" height="11" rx="2.5" fill="#2457D6"/>
+  <text x="244.5" y="176" class="legend">lusx-ts (Vite)</text>
+  <rect x="353.5" y="167" width="11" height="11" rx="2.5" fill="#5D6B7E"/>
+  <text x="369.5" y="176" class="legend">TW4 + twMerge</text>
+  <rect x="472" y="167" width="11" height="11" rx="2.5" fill="#A59E92" fill-opacity="0.35" stroke="#787166" stroke-width="1.2" stroke-dasharray="2.5 1.5"/>
+  <text x="488" y="176" class="legend">TW4 + clsx (no dedup)</text>
+  <line x1="204" y1="198" x2="204" y2="568" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="204" y="584" text-anchor="middle" class="axis-label">0 ms</text>
+  <line x1="306.8" y1="198" x2="306.8" y2="568" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="306.8" y="584" text-anchor="middle" class="axis-label">10 ms</text>
+  <line x1="409.6" y1="198" x2="409.6" y2="568" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="409.6" y="584" text-anchor="middle" class="axis-label">20 ms</text>
+  <line x1="512.4" y1="198" x2="512.4" y2="568" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="512.4" y="584" text-anchor="middle" class="axis-label">30 ms</text>
+  <line x1="615.2" y1="198" x2="615.2" y2="568" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="615.2" y="584" text-anchor="middle" class="axis-label">40 ms</text>
+  <line x1="718" y1="198" x2="718" y2="568" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="718" y="584" text-anchor="middle" class="axis-label">50 ms</text>
+  <text x="192" y="238" text-anchor="end" class="row-label">Mount 1k Cards</text>
+  <text x="192" y="253" text-anchor="end" class="row-sub">Initial DOM + first paint</text>
+  <rect x="204" y="208" width="254.944" height="13" rx="2.5" fill="#0E7B5F"/>
+  <line x1="442.496" y1="214.5" x2="462.028" y2="214.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="462.028" y1="211.5" x2="462.028" y2="217.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="468.028" y="218.5" class="val" font-size="10.5">24.8 ms</text>
+  <rect x="204" y="226" width="252.88800000000003" height="13" rx="2.5" fill="#2457D6"/>
+  <line x1="440.44" y1="232.5" x2="469.224" y2="232.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="469.224" y1="229.5" x2="469.224" y2="235.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="475.224" y="236.5" class="val" font-size="10.5">24.6 ms</text>
+  <rect x="204" y="244" width="231.3" height="13" rx="2.5" fill="#5D6B7E"/>
+  <line x1="426.048" y1="250.5" x2="463.056" y2="250.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="463.056" y1="247.5" x2="463.056" y2="253.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="469.056" y="254.5" class="val-muted" font-size="10.5">22.5 ms</text>
+  <rect x="204" y="262" width="234.38400000000001" height="13" rx="2.5" fill="#A59E92" fill-opacity="0.3" stroke="#787166" stroke-width="1" stroke-dasharray="3 2"/>
+  <line x1="428.10400000000004" y1="268.5" x2="470.252" y2="268.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="470.252" y1="265.5" x2="470.252" y2="271.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="476.252" y="272.5" class="val-muted" font-size="10.5">22.8 ms</text>
+  <line x1="58" y1="288" x2="794" y2="288" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="192" y="328" text-anchor="end" class="row-label">Override + Resize 1k</text>
+  <text x="192" y="343" text-anchor="end" class="row-sub">Dense override + dynamic width</text>
+  <g transform="translate(741, 296)">
+    <rect width="53" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-29.4%</text>
+  </g>
+  <rect x="204" y="298" width="261.112" height="13" rx="2.5" fill="#0E7B5F"/>
+  <line x1="454.832" y1="304.5" x2="486.70000000000005" y2="304.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="486.70000000000005" y1="301.5" x2="486.70000000000005" y2="307.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="492.70000000000005" y="308.5" class="val" font-size="10.5">25.4 ms</text>
+  <rect x="204" y="316" width="275.504" height="13" rx="2.5" fill="#2457D6"/>
+  <line x1="464.084" y1="322.5" x2="525.764" y2="322.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="525.764" y1="319.5" x2="525.764" y2="325.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="531.764" y="326.5" class="val" font-size="10.5">26.8 ms</text>
+  <rect x="204" y="334" width="370.08" height="13" rx="2.5" fill="#5D6B7E"/>
+  <line x1="569.9680000000001" y1="340.5" x2="705.664" y2="340.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="705.664" y1="337.5" x2="705.664" y2="343.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="711.664" y="344.5" class="val-muted" font-size="10.5">36.0 ms</text>
+  <rect x="204" y="352" width="361.85600000000005" height="13" rx="2.5" fill="#A59E92" fill-opacity="0.3" stroke="#787166" stroke-width="1" stroke-dasharray="3 2"/>
+  <line x1="545.296" y1="358.5" x2="575.108" y2="358.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="575.108" y1="355.5" x2="575.108" y2="361.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="581.108" y="362.5" class="val-muted" font-size="10.5">35.2 ms</text>
+  <line x1="58" y1="378" x2="794" y2="378" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="192" y="418" text-anchor="end" class="row-label">Dark Mode Toggle</text>
+  <text x="192" y="433" text-anchor="end" class="row-sub">Root .dark class recalc</text>
+  <g transform="translate(741, 386)">
+    <rect width="53" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-40.3%</text>
+  </g>
+  <rect x="204" y="388" width="180.92800000000003" height="13" rx="2.5" fill="#0E7B5F"/>
+  <line x1="380.816" y1="394.5" x2="405.488" y2="394.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="405.488" y1="391.5" x2="405.488" y2="397.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="411.488" y="398.5" class="val" font-size="10.5">17.6 ms</text>
+  <rect x="204" y="406" width="295.036" height="13" rx="2.5" fill="#2457D6"/>
+  <line x1="395.208" y1="412.5" x2="519.596" y2="412.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="519.596" y1="409.5" x2="519.596" y2="415.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="525.596" y="416.5" class="val" font-size="10.5">28.7 ms</text>
+  <rect x="204" y="424" width="303.26" height="13" rx="2.5" fill="#5D6B7E"/>
+  <line x1="454.832" y1="430.5" x2="638.844" y2="430.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="638.844" y1="427.5" x2="638.844" y2="433.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="644.844" y="434.5" class="val-muted" font-size="10.5">29.5 ms</text>
+  <rect x="204" y="442" width="313.54" height="13" rx="2.5" fill="#A59E92" fill-opacity="0.3" stroke="#787166" stroke-width="1" stroke-dasharray="3 2"/>
+  <line x1="503.148" y1="448.5" x2="557.632" y2="448.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="557.632" y1="445.5" x2="557.632" y2="451.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="563.632" y="452.5" class="val-muted" font-size="10.5">30.5 ms</text>
+  <line x1="58" y1="468" x2="794" y2="468" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="192" y="508" text-anchor="end" class="row-label">Clear 1k Cards</text>
+  <text x="192" y="523" text-anchor="end" class="row-sub">Teardown &amp; layout reset</text>
+  <rect x="204" y="478" width="333.072" height="13" rx="2.5" fill="#0E7B5F"/>
+  <line x1="535.0160000000001" y1="484.5" x2="540.156" y2="484.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="540.156" y1="481.5" x2="540.156" y2="487.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="546.156" y="488.5" class="val" font-size="10.5">32.4 ms</text>
+  <rect x="204" y="496" width="333.072" height="13" rx="2.5" fill="#2457D6"/>
+  <line x1="535.0160000000001" y1="502.5" x2="540.156" y2="502.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="540.156" y1="499.5" x2="540.156" y2="505.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="546.156" y="506.5" class="val" font-size="10.5">32.4 ms</text>
+  <rect x="204" y="514" width="229.244" height="13" rx="2.5" fill="#5D6B7E"/>
+  <line x1="417.824" y1="520.5" x2="454.832" y2="520.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="454.832" y1="517.5" x2="454.832" y2="523.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="460.832" y="524.5" class="val-muted" font-size="10.5">22.3 ms</text>
+  <rect x="204" y="532" width="234.38400000000001" height="13" rx="2.5" fill="#A59E92" fill-opacity="0.3" stroke="#787166" stroke-width="1" stroke-dasharray="3 2"/>
+  <line x1="421.93600000000004" y1="538.5" x2="463.056" y2="538.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <line x1="463.056" y1="535.5" x2="463.056" y2="541.5" stroke="#15171A" stroke-opacity="0.35" stroke-width="1.2"/>
+  <text x="469.056" y="542.5" class="val-muted" font-size="10.5">22.8 ms</text>
+  <g>
+    <rect x="838" y="104" width="366" height="248" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="860" y="132" class="panel-title">JS Heap Used (Post-Mount)</text>
+    <text x="860" y="150" class="panel-sub">Active heap after rendering 1,000 cards (lower is better)</text>
+  </g>
+  <text x="952" y="193" text-anchor="end" class="row-label" font-size="11.5">lusx-ts (Vite)</text>
+  <rect x="962" y="181" width="94.6875" height="16" rx="3" fill="#2457D6"/>
+  <text x="1063.6875" y="193" class="val">1.01 MiB</text>
+  <g transform="translate(1144, 179.5)">
+    <rect width="44" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="22" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-31%</text>
+  </g>
+  <text x="952" y="231" text-anchor="end" class="row-label" font-size="11.5">lusx-gleam</text>
+  <rect x="962" y="219" width="96.56249999999999" height="16" rx="3" fill="#0E7B5F"/>
+  <text x="1065.5625" y="231" class="val">1.03 MiB</text>
+  <text x="952" y="269" text-anchor="end" class="row-label" font-size="11.5">TW4 + twMerge</text>
+  <rect x="962" y="257" width="137.8125" height="16" rx="3" fill="#5D6B7E"/>
+  <text x="1106.8125" y="269" class="val-muted">1.47 MiB</text>
+  <text x="952" y="307" text-anchor="end" class="row-label" font-size="11.5">TW4 + clsx</text>
+  <rect x="962" y="295" width="91.87499999999999" height="16" rx="3" fill="#A59E92" fill-opacity="0.3" stroke="#787166" stroke-width="1.1" stroke-dasharray="3 2"/>
+  <text x="1060.875" y="307" class="val-muted">0.98 MiB</text>
+  <g>
+    <rect x="838" y="372" width="366" height="232" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="860" y="400" class="panel-title">Parity Gate &amp; DOM Footprint</text>
+    <text x="860" y="418" class="panel-sub">Verified before timing via getComputedStyle</text>
+  </g>
+  <g transform="translate(1064, 386)">
+    <rect width="118" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="59" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">100% PARITY PASS</text>
+  </g>
+  <text x="860" y="450" class="row-sub" font-size="11">States verified</text>
+  <text x="1182" y="450" text-anchor="end" class="val-muted" font-size="10.5">base · dense override · .dark</text>
+  <line x1="860" y1="464" x2="1182" y2="464" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="860" y="479" class="row-sub" font-size="11">CSS rules (lusx / TW4)</text>
+  <text x="1182" y="479" text-anchor="end" class="val-muted" font-size="10.5">191 atomic / 144 utility</text>
+  <line x1="860" y1="493" x2="1182" y2="493" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="860" y="508" class="row-sub" font-size="11">DOM class bytes</text>
+  <text x="1182" y="508" text-anchor="end" class="val-muted" font-size="10.5">450.9 kB vs 325.3 kB</text>
+  <line x1="860" y1="522" x2="1182" y2="522" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="860" y="537" class="row-sub" font-size="11">Sample bg (base)</text>
+  <text x="1182" y="537" text-anchor="end" class="val-muted" font-size="10.5">oklch(0.279 0.041 260.031)</text>
+  <line x1="860" y1="551" x2="1182" y2="551" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="860" y="566" class="row-sub" font-size="11">Sample bg (.dark)</text>
+  <text x="1182" y="566" text-anchor="end" class="val-muted" font-size="10.5">oklch(0.208 0.042 265.755)</text>
+
+  <!-- Footer -->
+  <line x1="36" y1="622" x2="1204" y2="622" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="36" y="643" class="footer">Commit 7db6bd4 · AMD Ryzen 9 7950X 16-Core Processor · Node v26.13.0 · Gleam 1.19.2 · tailwindcss@4.3.5 · Vite 8.4.1 · Rolldown 1.4.0 · Lightning CSS 1.33.0</text>
+</svg>

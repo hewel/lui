@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="720" viewBox="0 0 1240 720" role="img" aria-label="Production Bundle Size — lui vs @effect/ui vs React 19.3.1">
+  <defs>
+    <style>
+      .sans { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+      .mono { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+      .title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 22px; font-weight: 700; fill: #15171A; letter-spacing: -0.02em; }
+      .subtitle { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 13px; font-weight: 400; fill: #4B525E; }
+      .panel-title { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 15px; font-weight: 600; fill: #15171A; letter-spacing: -0.01em; }
+      .panel-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 400; fill: #6F7785; }
+      .axis-label { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; fill: #6F7785; }
+      .row-label { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12px; font-weight: 500; fill: #15171A; }
+      .row-sub { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 10.5px; fill: #6F7785; }
+      .val { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; font-weight: 600; fill: #15171A; }
+      .val-muted { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; font-weight: 500; fill: #4B525E; }
+      .legend { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 11.5px; font-weight: 500; fill: #4B525E; }
+      .footer { font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; fill: #6F7785; }
+    </style>
+    <pattern id="hatch-effect-base" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#9CB8F5"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.4"/>
+    </pattern>
+    
+  </defs>
+
+  <rect width="1240" height="720" rx="12" fill="#FAF9F5"/>
+  <rect x="0.5" y="0.5" width="1239" height="719" rx="11.5" fill="none" stroke="#E3DFD6"/>
+
+  <!-- Header -->
+  <text x="36" y="46" class="title">Production Bundle Size — lui vs @effect/ui vs React 19.3.1</text>
+  <text x="36" y="68" class="subtitle">Minified gzip &amp; raw footprints across Vite/Rolldown ES apps (counter, features, routing) and esbuild benchmark harnesses (1 KiB = 1,024 B)</text>
+  <line x1="36" y1="84" x2="1204" y2="84" stroke="#E3DFD6" stroke-width="1"/>
+
+  <g>
+    <rect x="36" y="102" width="636" height="564" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="58" y="130" class="panel-title">App Production Bundles — Gzip Size (ES Modules)</text>
+    <text x="58" y="148" class="panel-sub">Vite 8.3.8 &amp; Rolldown 1.4.0 · @effect/ui bar splits effect@4.1.6 baseline (hatched) + UI layer</text>
+  </g>
+  <rect x="58" y="163" width="11" height="11" rx="2.5" fill="#D44827"/>
+  <text x="74" y="172" class="legend">lui (Rolldown)</text>
+  <rect x="181.60000000000002" y="163" width="11" height="11" rx="2.5" fill="#E87856"/>
+  <text x="197.60000000000002" y="172" class="legend">lui (Vite)</text>
+  <rect x="279.6" y="163" width="11" height="11" rx="2.5" fill="url(#hatch-effect-base)"/>
+  <text x="295.6" y="172" class="legend">effect baseline</text>
+  <rect x="409.6" y="163" width="11" height="11" rx="2.5" fill="#2457D6"/>
+  <text x="425.6" y="172" class="legend">@effect/ui added</text>
+  <line x1="160" y1="192" x2="160" y2="568" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="160" y="584" text-anchor="middle" class="axis-label">0 KiB</text>
+  <line x1="212.85714285714286" y1="192" x2="212.85714285714286" y2="568" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="212.85714285714286" y="584" text-anchor="middle" class="axis-label">20 KiB</text>
+  <line x1="265.7142857142857" y1="192" x2="265.7142857142857" y2="568" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="265.7142857142857" y="584" text-anchor="middle" class="axis-label">40 KiB</text>
+  <line x1="318.57142857142856" y1="192" x2="318.57142857142856" y2="568" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="318.57142857142856" y="584" text-anchor="middle" class="axis-label">60 KiB</text>
+  <line x1="371.42857142857144" y1="192" x2="371.42857142857144" y2="568" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="371.42857142857144" y="584" text-anchor="middle" class="axis-label">80 KiB</text>
+  <line x1="424.2857142857143" y1="192" x2="424.2857142857143" y2="568" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="424.2857142857143" y="584" text-anchor="middle" class="axis-label">100 KiB</text>
+  <line x1="477.1428571428571" y1="192" x2="477.1428571428571" y2="568" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="477.1428571428571" y="584" text-anchor="middle" class="axis-label">120 KiB</text>
+  <line x1="530" y1="192" x2="530" y2="568" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="530" y="584" text-anchor="middle" class="axis-label">140 KiB</text>
+  <text x="58" y="204" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#4B525E">Counter App</text>
+  <text x="150" y="230" text-anchor="end" class="row-label" font-size="11.5">lui (Rolldown)</text>
+  <rect x="160" y="217" width="89.4287109375" height="18" rx="2.5" fill="#D44827"/>
+  <text x="256.4287109375" y="230" class="val">33.8 KiB <tspan fill="#6F7785" font-weight="400" font-size="9.5">(119 raw)</tspan></text>
+  <g transform="translate(598, 217)">
+    <rect width="52" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-43.9%</text>
+  </g>
+  <text x="150" y="259" text-anchor="end" class="row-label" font-size="11.5">lui (Vite)</text>
+  <rect x="160" y="246" width="90.64174107142857" height="18" rx="2.5" fill="#E87856"/>
+  <text x="257.64174107142856" y="259" class="val">34.3 KiB <tspan fill="#6F7785" font-weight="400" font-size="9.5">(121 raw)</tspan></text>
+  <g transform="translate(598, 246)">
+    <rect width="52" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-43.2%</text>
+  </g>
+  <text x="150" y="288" text-anchor="end" class="row-label" font-size="11.5">@effect/ui</text>
+  <rect x="160" y="275" width="69.11690848214286" height="18" rx="2.5" fill="url(#hatch-effect-base)"/>
+  <rect x="229.11690848214286" y="275" width="90.33719308035714" height="18" rx="2.5" fill="#2457D6"/>
+  <text x="326.4541015625" y="288" class="val-muted">60.3 KiB <tspan fill="#6F7785" font-size="9.5">(177 raw)</tspan></text>
+  <line x1="58" y1="310" x2="650" y2="310" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="58" y="328" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#4B525E">Features App</text>
+  <text x="150" y="354" text-anchor="end" class="row-label" font-size="11.5">lui (Rolldown)</text>
+  <rect x="160" y="341" width="104.42124720982143" height="18" rx="2.5" fill="#D44827"/>
+  <text x="271.42124720982144" y="354" class="val">39.5 KiB <tspan fill="#6F7785" font-weight="400" font-size="9.5">(138 raw)</tspan></text>
+  <g transform="translate(598, 341)">
+    <rect width="52" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-37.9%</text>
+  </g>
+  <text x="150" y="383" text-anchor="end" class="row-label" font-size="11.5">lui (Vite)</text>
+  <rect x="160" y="370" width="105.47167968749999" height="18" rx="2.5" fill="#E87856"/>
+  <text x="272.4716796875" y="383" class="val">39.9 KiB <tspan fill="#6F7785" font-weight="400" font-size="9.5">(140 raw)</tspan></text>
+  <g transform="translate(598, 370)">
+    <rect width="52" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-37.3%</text>
+  </g>
+  <text x="150" y="412" text-anchor="end" class="row-label" font-size="11.5">@effect/ui</text>
+  <rect x="160" y="399" width="69.11690848214286" height="18" rx="2.5" fill="url(#hatch-effect-base)"/>
+  <rect x="229.11690848214286" y="399" width="99.14843749999999" height="18" rx="2.5" fill="#2457D6"/>
+  <text x="335.26534598214283" y="412" class="val-muted">63.7 KiB <tspan fill="#6F7785" font-size="9.5">(186 raw)</tspan></text>
+  <line x1="58" y1="434" x2="650" y2="434" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="58" y="452" font-family="'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="700" fill="#4B525E">Routing App</text>
+  <text x="150" y="478" text-anchor="end" class="row-label" font-size="11.5">lui (Rolldown)</text>
+  <rect x="160" y="465" width="148.50844029017858" height="18" rx="2.5" fill="#D44827"/>
+  <text x="315.50844029017856" y="478" class="val">56.2 KiB <tspan fill="#6F7785" font-weight="400" font-size="9.5">(201 raw)</tspan></text>
+  <g transform="translate(598, 465)">
+    <rect width="52" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-53.9%</text>
+  </g>
+  <text x="150" y="507" text-anchor="end" class="row-label" font-size="11.5">lui (Vite)</text>
+  <rect x="160" y="494" width="149.49951171875" height="18" rx="2.5" fill="#E87856"/>
+  <text x="316.49951171875" y="507" class="val">56.6 KiB <tspan fill="#6F7785" font-weight="400" font-size="9.5">(203 raw)</tspan></text>
+  <g transform="translate(598, 494)">
+    <rect width="52" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="26" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-53.6%</text>
+  </g>
+  <text x="150" y="536" text-anchor="end" class="row-label" font-size="11.5">@effect/ui</text>
+  <rect x="160" y="523" width="69.11690848214286" height="18" rx="2.5" fill="url(#hatch-effect-base)"/>
+  <rect x="229.11690848214286" y="523" width="252.87548828125" height="18" rx="2.5" fill="#2457D6"/>
+  <text x="488.9923967633929" y="536" class="val-muted">121.8 KiB <tspan fill="#6F7785" font-size="9.5">(355 raw)</tspan></text>
+  <rect x="58" y="620" width="592" height="32" rx="6" fill="#F4F2EC"/>
+  <text x="70" y="640" class="row-sub">lui single-file dist (lui.min.js): 41.1 KiB gzip (145.8 KiB raw) · effect baseline alone is 26.2 KiB gzip.</text>
+  <g>
+    <rect x="694" y="102" width="510" height="296" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="716" y="130" class="panel-title">Rows Benchmark App — 3-Way Bundle Size</text>
+    <text x="716" y="148" class="panel-sub">esbuild minified IIFE (gzip level 9) · lui beats React (-15.6%) and @effect/ui (-66.7%)</text>
+  </g>
+  <line x1="802" y1="172" x2="802" y2="344" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="802" y="360" text-anchor="middle" class="axis-label">0 KiB</text>
+  <line x1="874" y1="172" x2="874" y2="344" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="874" y="360" text-anchor="middle" class="axis-label">50 KiB</text>
+  <line x1="946" y1="172" x2="946" y2="344" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="946" y="360" text-anchor="middle" class="axis-label">100 KiB</text>
+  <line x1="1018" y1="172" x2="1018" y2="344" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1018" y="360" text-anchor="middle" class="axis-label">150 KiB</text>
+  <line x1="1090" y1="172" x2="1090" y2="344" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1090" y="360" text-anchor="middle" class="axis-label">200 KiB</text>
+  <text x="792" y="201" text-anchor="end" class="row-label">lui</text>
+  <text x="792" y="214" text-anchor="end" class="row-sub">Gleam runtime</text>
+  <rect x="802" y="192" width="84.04171875" height="20" rx="3" fill="#D44827"/>
+  <text x="893.04171875" y="203" class="val">58.4 KiB gz</text>
+  <text x="893.04171875" y="215" class="row-sub">202 KiB raw</text>
+  <g transform="translate(1073, 193)">
+    <rect width="109" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="54.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-15.6% vs React</text>
+  </g>
+  <text x="792" y="253" text-anchor="end" class="row-label">React 19.3.1</text>
+  <text x="792" y="266" text-anchor="end" class="row-sub">react + react-dom</text>
+  <rect x="802" y="244" width="99.6103125" height="20" rx="3" fill="#64748B"/>
+  <text x="908.6103125" y="255" class="val-muted">69.2 KiB gz</text>
+  <text x="908.6103125" y="267" class="row-sub">222 KiB raw</text>
+  <g transform="translate(1067, 245)">
+    <rect width="115" height="19" rx="9.5" fill="#EEF0F4"/>
+    <text x="57.5" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#3F4958">-60.5% vs Effect</text>
+  </g>
+  <text x="792" y="305" text-anchor="end" class="row-label">@effect/ui</text>
+  <text x="792" y="318" text-anchor="end" class="row-sub">effect v4 + UI</text>
+  <rect x="802" y="296" width="252.05484375" height="20" rx="3" fill="#2457D6"/>
+  <text x="1061.05484375" y="307" class="val-muted">175.0 KiB gz</text>
+  <text x="1061.05484375" y="319" class="row-sub">514 KiB raw</text>
+  <g>
+    <rect x="694" y="418" width="510" height="248" rx="10" fill="#FFFFFF" stroke="#E3DFD6" stroke-width="1"/>
+    <text x="716" y="446" class="panel-title">Headless Benchmark App — 2-Way Bundle Size</text>
+    <text x="716" y="464" class="panel-sub">All 8 headless/owner variants bundled via esbuild IIFE (gzip level 9)</text>
+  </g>
+  <line x1="802" y1="488" x2="802" y2="612" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="802" y="628" text-anchor="middle" class="axis-label">0 KiB</text>
+  <line x1="874" y1="488" x2="874" y2="612" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="874" y="628" text-anchor="middle" class="axis-label">50 KiB</text>
+  <line x1="946" y1="488" x2="946" y2="612" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="946" y="628" text-anchor="middle" class="axis-label">100 KiB</text>
+  <line x1="1018" y1="488" x2="1018" y2="612" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1018" y="628" text-anchor="middle" class="axis-label">150 KiB</text>
+  <line x1="1090" y1="488" x2="1090" y2="612" stroke="#ECE9E2" stroke-width="1"/>
+  <text x="1090" y="628" text-anchor="middle" class="axis-label">200 KiB</text>
+  <text x="792" y="517" text-anchor="end" class="row-label">lui</text>
+  <text x="792" y="530" text-anchor="end" class="row-sub">8 headless variants</text>
+  <rect x="802" y="508" width="87.76125" height="20" rx="3" fill="#D44827"/>
+  <text x="896.76125" y="519" class="val">60.9 KiB gz</text>
+  <text x="896.76125" y="531" class="row-sub">212 KiB raw</text>
+  <g transform="translate(1080, 509)">
+    <rect width="102" height="19" rx="9.5" fill="#E7F5EF"/>
+    <text x="51" y="13" text-anchor="middle" font-family="'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600" fill="#0A5D46">-65.1% smaller</text>
+  </g>
+  <text x="792" y="571" text-anchor="end" class="row-label">@effect/ui</text>
+  <text x="792" y="584" text-anchor="end" class="row-sub">8 headless variants</text>
+  <rect x="802" y="562" width="251.4515625" height="20" rx="3" fill="#2457D6"/>
+  <text x="1060.4515625" y="573" class="val-muted">174.6 KiB gz</text>
+  <text x="1060.4515625" y="585" class="row-sub">514 KiB raw</text>
+
+  <!-- Footer -->
+  <line x1="36" y1="682" x2="1204" y2="682" stroke="#E3DFD6" stroke-width="1"/>
+  <text x="36" y="703" class="footer">Snapshot 2026-12-08 · lui@1e50979 · @effect/ui@9a74c82 · effect@4.1.6 · React 19.3.1 · gleam 1.19.2 · Chromium 151.0.7922.34 · Node v26.13.0</text>
+</svg>

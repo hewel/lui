@@ -5,6 +5,9 @@
 - **Hardware / OS:** AMD Ryzen 9 7950X 16-Core Processor (32 cores), linux x64
 - **Toolchains:** Node v26.13.0, Gleam 1.19.2
 - **Packages:** `tailwindcss@4.3.5`, `@tailwindcss/vite@4.3.5`, `tailwind-merge@3.7.3`, `clsx@2.1.1`, `vite@8.4.1`, `rolldown@1.4.0`, `lightningcss@1.33.0`
+- **Interactive Report:** [`lusx_vs_tailwind.html`](./lusx_vs_tailwind.html)
+
+![Benchmark Overview](./charts/00_summary_overview.svg)
 
 ## Fairness & Methodology
 
@@ -15,6 +18,8 @@
 5. **Computed-style parity gate:** Before browser timing, Playwright Chromium asserts identical `getComputedStyle` across `tailwind-v4 + twMerge`, `lusx-ts (vite)`, and `lusx-gleam (rolldown)` in base, dense-overridden (`px-2 py-1 pt-0 md:px-2 md:py-1 md:pt-0 rounded-md`), and `.dark` states.
 
 ## 1. Production Artifact Size (CSS + JS + Total)
+
+![Production Artifact Size](./charts/01_artifact_size.svg)
 
 ### Mode: `static` (zero runtime merge)
 
@@ -82,6 +87,8 @@
 
 ## 2. Build & Dev HMR Performance (Median of 5 Rounds)
 
+![Build and HMR Performance](./charts/02_build_and_hmr.svg)
+
 ### Cold Production Build Time
 
 | Scale | Mode | TW4 (no preflight) | TW4 (+ preflight) | `lusx-ts` (Vite) | `lusx-ts` (Rolldown) | `lusx-gleam` (`gleam` + Rolldown) |
@@ -108,6 +115,8 @@
 
 ## 3. Runtime Style Composition Performance (Node v26.13.0, Median of 7 Rounds)
 
+![Runtime Style Composition](./charts/03_runtime_composition.svg)
+
 | Scenario | Implementation | ns / op | Throughput | Deterministic Override? |
 | :--- | :--- | ---: | ---: | :---: |
 | `overrideWarmCache` | lusx-ts props(base, override) | 2310.7 ns | 432.8k ops/s | Yes |
@@ -124,6 +133,8 @@
 | `unsetTombstone` | lusx-ts props(base, unsetStyle) | 2018.8 ns | 495.3k ops/s | Yes |
 
 ## 4. Browser Rendering & Style Recalc (Playwright Chromium, 1000 Cards / 2000 Styled Nodes, Median of 5 Rotating Rounds)
+
+![Browser Rendering and Style Recalc](./charts/04_browser_rendering.svg)
 
 - **Computed-style parity verified:** `true` (base, dense override, and `.dark` states match bit-for-bit across `tailwind-v4 + twMerge`, `lusx-ts (vite)`, and `lusx-gleam (rolldown)`).
 
