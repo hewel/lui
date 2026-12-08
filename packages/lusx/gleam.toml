@@ -3,7 +3,6 @@ version = "0.1.0"
 description = "StyleX-style compile-time atomic CSS for lui"
 target = "javascript"
 gleam = ">= 1.14.0"
-internal_modules = ["lusx/internal", "lusx/internal/*"]
 
 [dependencies]
 gleam_stdlib = ">= 0.51.0 and < 2.0.0"

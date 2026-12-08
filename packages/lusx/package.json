@@ -8,7 +8,8 @@
     "./rolldown": "./plugin/rolldown.mjs"
   },
   "scripts": {
-    "build": "gleam build --warnings-as-errors",
+    "build:ts": "rolldown -c rolldown.config.mjs",
+    "build": "pnpm run build:ts && gleam build --warnings-as-errors",
     "gen:catalog": "gleam run -m lusx_gen",
     "check:catalog": "gleam run -m lusx_gen -- --check && gleam format --check src dev test",
     "sync:tw4": "gleam run -m lusx_sync_tw4",

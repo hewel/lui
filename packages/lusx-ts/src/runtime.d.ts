@@ -1,11 +1,4 @@
-import type {
-  Color,
-  LusxAttrs,
-  LusxProps,
-  ResolvedStyle,
-  Style,
-  StyleInput,
-} from "./types.d.ts";
+import type { Color, LusxAttrs, LusxProps, ResolvedStyle, Style, StyleInput } from "./types.d.ts";
 
 export type {
   Color,

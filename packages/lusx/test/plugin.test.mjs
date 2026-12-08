@@ -19,14 +19,7 @@ const BAD_SPREAD_FIXTURE = resolve(BUILD_DIR, "fixtures/bad_spread_fixture.mjs")
 
 const STEP3_FORBIDDEN_CORE = [
   "lusx/s.mjs",
-  "lusx/internal/catalog.mjs",
-  "lusx/internal/planner.mjs",
-  "lusx/internal/uncompiled.mjs",
-  "lusx/internal/fold.mjs",
-  "lusx/internal/hash.mjs",
-  "lusx/internal/fmt.mjs",
-  "lusx/internal/ir.mjs",
-  "lusx/internal/meta.mjs",
+  "lusx_fold_ffi.mjs",
 ];
 
 function assertZeroRenderedModules(output, forbiddenSubpaths, buildDir = BUILD_DIR) {
@@ -1216,17 +1209,28 @@ test("emits deterministic Tailwind v4 CSS SHA-256 and pinned v4 invariants (oklc
   assert.ok(v4TokensProcessed.css.includes("{border-top-left-radius:.25rem}"));
 });
 
-test("legacy JS engine files are deleted in Step 3", () => {
+test("legacy JS engine and duplicate Gleam internal compiler files are deleted", () => {
   const pkgRoot = resolve(TEST_DIR, "..");
   for (const rel of [
     "src/lusx_engine.mjs",
     "src/lusx_uncompiled_ffi.mjs",
     "src/lusx_catalog_meta.mjs",
+    "src/lusx/internal/catalog.gleam",
+    "src/lusx/internal/planner.gleam",
+    "src/lusx/internal/uncompiled.gleam",
+    "src/lusx/internal/fold.gleam",
+    "src/lusx/internal/hash.gleam",
+    "src/lusx/internal/fmt.gleam",
+    "src/lusx/internal/ir.gleam",
+    "src/lusx/internal/meta.gleam",
+    "plugin/engine.mjs",
+    "plugin/gleam.mjs",
+    "plugin/lightningcss.mjs",
   ]) {
     assert.equal(
       existsSync(resolve(pkgRoot, rel)),
       false,
-      `Legacy file ${rel} must be deleted in Step 3`,
+      `Obsolete file ${rel} must stay deleted after TS compiler migration`,
     );
   }
 });
@@ -1510,23 +1514,22 @@ test("regression: top-level TDZ getter call before const init is NOT folded and 
   assert.equal(mod.after.s.pt, "xpn4vrmr");
 });
 
-test("regression: watch-mode catalog.mjs reload invalidates plannerCache and emits updated CSS across rebuilds", async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), "lusx-watch-catalog-"));
+test("regression: watch-mode token module reload invalidates scan caches and emits updated CSS across rebuilds", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "lusx-watch-token-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
 
-  const jsRoot = resolve(BUILD_DIR, "..");
-  const copiedJsRoot = join(dir, "javascript");
-  await cp(jsRoot, copiedJsRoot, { recursive: true });
-
-  const copiedLusx = join(copiedJsRoot, "lusx");
-  const catalogPath = join(copiedLusx, "lusx/internal/catalog.mjs");
+  const tokensPath = join(dir, "tokens.mjs");
   const consumerPath = join(dir, "consumer.mjs");
+  await writeFile(tokensPath, `
+    import { blue_600 } from ${JSON.stringify(resolve(BUILD_DIR, "lusx/c.mjs"))};
+    export const brand = blue_600;
+  `);
   await writeFile(consumerPath, `
-    import { style } from ${JSON.stringify(join(copiedLusx, "lusx.mjs"))};
-    import { bg } from ${JSON.stringify(join(copiedLusx, "lusx/s.mjs"))};
-    import { blue_600 } from ${JSON.stringify(join(copiedLusx, "lusx/c.mjs"))};
-    import { toList } from ${JSON.stringify(join(copiedLusx, "gleam.mjs"))};
-    export const st = style(toList([bg(blue_600)]));
+    import { style } from ${JSON.stringify(resolve(BUILD_DIR, "lusx.mjs"))};
+    import { bg } from ${JSON.stringify(resolve(BUILD_DIR, "lusx/s.mjs"))};
+    import { toList } from ${JSON.stringify(resolve(BUILD_DIR, "gleam.mjs"))};
+    import { brand } from "./tokens.mjs";
+    export const st = style(toList([bg(brand)]));
   `);
 
   const watched = new Set();
@@ -1547,20 +1550,21 @@ test("regression: watch-mode catalog.mjs reload invalidates plannerCache and emi
     },
   };
 
-  // Build 1: original blue_600 from copied catalog.mjs
+  // Build 1: original blue_600 from tokens.mjs
   const b1 = await bundleEntry(consumerPath, {}, null, { plugin: spyPlugin });
   assert.match(b1.css, /background-color:\s*oklch\(54\.6% 0?\.245 262\.881\)/);
-  assert.ok(watched.has(catalogPath), "consumer must watch lusx/internal/catalog.mjs");
+  assert.ok(watched.has(tokensPath), "consumer must watch imported tokens.mjs");
 
-  // Mutate copied catalog.mjs and trigger watchChange -> must invalidate plannerCache and reload updated catalog
-  const origCatalog = await readFile(catalogPath, "utf8");
-  assert.ok(origCatalog.includes("oklch(54.6% 0.245 262.881)"));
-  await writeFile(catalogPath, origCatalog.replaceAll("oklch(54.6% 0.245 262.881)", "#123456"));
-  rawPlugin.watchChange(catalogPath);
+  // Mutate tokens.mjs and trigger watchChange -> must invalidate scan cache and emit updated CSS
+  await writeFile(tokensPath, `
+    import { hex } from ${JSON.stringify(resolve(BUILD_DIR, "lusx/c.mjs"))};
+    export const brand = hex("#123456");
+  `);
+  rawPlugin.watchChange(tokensPath);
 
   const b2 = await bundleEntry(consumerPath, {}, null, { plugin: spyPlugin });
-  assert.match(b2.css, /background-color:\s*#123456/, "reloaded catalog.mjs emits updated CSS rule");
-  assert.doesNotMatch(b2.css, /54\.6% 0?\.245 262\.881/, "stale plannerCache CSS rule must not remain");
+  assert.match(b2.css, /background-color:\s*#123456/, "reloaded tokens.mjs emits updated CSS rule");
+  assert.doesNotMatch(b2.css, /54\.6% 0?\.245 262\.881/, "stale scan cache CSS rule must not remain");
 });
 
 test("regression: recognizes Gleam list helpers under physical node_modules", async (t) => {

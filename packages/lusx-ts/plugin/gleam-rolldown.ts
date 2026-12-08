@@ -1,10 +1,11 @@
-import { RolldownMagicString } from "rolldown";
+import { type Plugin, RolldownMagicString } from "rolldown";
 import { parseSync } from "rolldown/utils";
-import { createLusxEngine, renderBundleCss } from "../../lusx/plugin/engine.mjs";
-import { isRolldownMinifyEnabled, processCss, validateLightningCssOption } from "../../lusx/plugin/lightningcss.mjs";
-import { createTsDialect } from "./ts.mjs";
+import type { LusxRolldownOptions } from "../src/rolldown.d.ts";
+import { type ModuleRuleEntry, createLusxEngine, renderBundleCss } from "./engine.ts";
+import { createGleamDialect } from "./gleam.ts";
+import { isRolldownMinifyEnabled, processCss, validateLightningCssOption } from "./lightningcss.ts";
 
-export function lusxPlugin(options = {}) {
+export function lusxPlugin(options: LusxRolldownOptions = {}): Plugin {
   const fileName = options.fileName ?? "lusx.css";
   const emitCss = options.emitCss ?? true;
   const { onCss, lightningcss } = options;
@@ -12,21 +13,25 @@ export function lusxPlugin(options = {}) {
   const engine = createLusxEngine({
     parseSync,
     createMagicString: (code) => new RolldownMagicString(code),
-    dialect: createTsDialect({ pluginUrl: import.meta.url }),
+    dialect: createGleamDialect({ legacyVirtualMjs: true }),
     options,
   });
-  const moduleRules = new Map();
-  const revisions = new Map();
+  const moduleRules = new Map<string, ModuleRuleEntry>();
+  const revisions = new Map<string, number>();
 
   return {
     name: "lusx",
-    buildStart: engine.resetScanCaches,
-    watchChange: engine.watchChange,
+    buildStart() {
+      engine.resetScanCaches();
+    },
+    watchChange() {
+      engine.watchChange();
+    },
 
     async transform(code, id) {
       const revision = (revisions.get(id) ?? 0) + 1;
       revisions.set(id, revision);
-      const extracted = await engine.transform(this, code, id);
+      const extracted = await engine.transform(this as any, code, id);
       if (revisions.get(id) === revision) {
         if (extracted?.rules) moduleRules.set(id, extracted.rules);
         else moduleRules.delete(id);

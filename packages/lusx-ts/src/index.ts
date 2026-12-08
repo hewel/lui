@@ -11,8 +11,8 @@ export {
   activeSlotCount,
   slotClass,
   slotVar,
-} from "./runtime.mjs";
+} from "./runtime.ts";
 
-export { colorVar, lenVar } from "./var.mjs";
+export { colorVar, lenVar } from "./var.ts";
 
-export { style, inlineProps, inlineAttrs } from "./uncompiled.mjs";
+export { style, inlineProps, inlineAttrs } from "./uncompiled.ts";

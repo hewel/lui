@@ -6,9 +6,7 @@ import { pathToFileURL } from "node:url";
 
 const pkgRoot = path.resolve(import.meta.dirname, "..");
 const distDir = path.join(pkgRoot, "dist");
-const pkg = JSON.parse(
-  fs.readFileSync(path.join(pkgRoot, "package.json"), "utf8"),
-);
+const pkg = JSON.parse(fs.readFileSync(path.join(pkgRoot, "package.json"), "utf8"));
 
 const errors = [];
 function assert(cond, msg) {
@@ -61,11 +59,15 @@ function getClosure(entryRel) {
       }
     }
   }
-  const files = [...seen].map((f) => path.relative(distDir, f)).sort();
-  const text = files
-    .map((f) => fs.readFileSync(path.join(distDir, f), "utf8"))
-    .join("\n");
-  return { files, specifiers: [...specifiers].sort(), text };
+  const files = [...seen]
+    .map((f) => path.relative(distDir, f))
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const text = files.map((f) => fs.readFileSync(path.join(distDir, f), "utf8")).join("\n");
+  return {
+    files,
+    specifiers: [...specifiers].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    text,
+  };
 }
 
 function listJsFiles(dir) {
@@ -161,8 +163,8 @@ const ZERO_GLEAM_FORBIDDEN = [
 
 const ZERO_GLEAM_CODE_MARKERS = [
   /\bclass CustomType\b/,
-  /\bfunction fold_to_slot_entries\b/,
-  /\bfunction plan_module\b/,
+  /\bfunction foldDecls\b/,
+  /\bfunction planModule\b/,
   /from\s+["']node:/,
   /from\s+["'](?:rolldown|vite|magic-string|lightningcss)(?:\/|["'])/,
 ];
@@ -195,6 +197,7 @@ for (const rel of ["./dist/runtime.js", "./dist/c.js", "./dist/var.js"]) {
 
 const BROWSER_INDEX_FORBIDDEN = [
   /_compiler/i,
+  /gleam/i,
   /(?:^|\/)lui(?:\/|$)/i,
   /^rolldown(?:\/|$)/i,
   /^vite(?:\/|$)/i,
@@ -204,7 +207,8 @@ const BROWSER_INDEX_FORBIDDEN = [
 ];
 
 const BROWSER_INDEX_CODE_MARKERS = [
-  /\bfunction plan_module\b/,
+  /\bclass CustomType\b/,
+  /\bfunction planModule\b/,
   /from\s+["']node:/,
   /from\s+["'](?:rolldown|vite|magic-string|lightningcss)(?:\/|["'])/,
 ];
@@ -239,10 +243,28 @@ for (const rel of ["./dist/index.js", "./dist/s.js"]) {
 const ROLLDOWN_ALLOWED_EXTERNALS = [/^rolldown(?:\/utils)?$/, /^lightningcss$/, /^node:/];
 const VITE_ALLOWED_EXTERNALS = [/^vite$/, /^magic-string$/, /^lightningcss$/, /^node:/];
 
-for (const [rel, allowedExternals, forbidden] of [
-  ["./dist/rolldown.js", ROLLDOWN_ALLOWED_EXTERNALS, [/^vite(?:\/|$)/, /^magic-string$/]],
-  ["./dist/vite.js", VITE_ALLOWED_EXTERNALS, [/^rolldown(?:\/|$)/]],
-  ["./dist/_compiler.js", [], [/^node:/, /^rolldown(?:\/|$)/, /^vite(?:\/|$)/, /^magic-string$/, /^lightningcss(?:\/|$)/]],
+for (const { rel, allowedExternals, forbidden } of [
+  {
+    rel: "./dist/rolldown.js",
+    allowedExternals: ROLLDOWN_ALLOWED_EXTERNALS,
+    forbidden: [/^vite(?:\/|$)/, /^magic-string$/],
+  },
+  {
+    rel: "./dist/vite.js",
+    allowedExternals: VITE_ALLOWED_EXTERNALS,
+    forbidden: [/^rolldown(?:\/|$)/],
+  },
+  {
+    rel: "./dist/_compiler.js",
+    allowedExternals: [],
+    forbidden: [
+      /^node:/,
+      /^rolldown(?:\/|$)/,
+      /^vite(?:\/|$)/,
+      /^magic-string$/,
+      /^lightningcss(?:\/|$)/,
+    ],
+  },
 ]) {
   const closure = getClosure(rel);
   for (const spec of closure.specifiers) {
@@ -269,6 +291,10 @@ for (const abs of listJsFiles(distDir)) {
     !text.includes("build/dev/javascript"),
     `Found leaked "build/dev/javascript" reference in dist/${path.relative(distDir, abs)}`,
   );
+  assert(
+    !/\bclass CustomType\b/.test(text),
+    `Found leaked Gleam runtime class in dist/${path.relative(distDir, abs)}`,
+  );
   for (const spec of parseSpecifiers(abs)) {
     assert(
       !spec.includes("build/dev/javascript"),
@@ -292,32 +318,22 @@ const s = await import(pathToFileURL(path.join(distDir, "s.js")).href);
 const c = await import(pathToFileURL(path.join(distDir, "c.js")).href);
 const v = await import(pathToFileURL(path.join(distDir, "var.js")).href);
 const rt = await import(pathToFileURL(path.join(distDir, "runtime.js")).href);
-const compiler = await import(
-  pathToFileURL(path.join(distDir, "_compiler.js")).href
-);
-const rolldownEntry = await import(
-  pathToFileURL(path.join(distDir, "rolldown.js")).href
-);
-const viteEntry = await import(
-  pathToFileURL(path.join(distDir, "vite.js")).href
-);
+const compiler = await import(pathToFileURL(path.join(distDir, "_compiler.js")).href);
+const rolldownEntry = await import(pathToFileURL(path.join(distDir, "rolldown.js")).href);
+const viteEntry = await import(pathToFileURL(path.join(distDir, "vite.js")).href);
 
 // 4a. Shared physical IR chunk (`instanceof` across dist/s.js and dist/_uncompiled.js)
 const cardStyle = lusx.style([s.flex, s.p(4), s.hover([s.bg(c.blue500)])]);
 const cardClasses = lusx.toClassString(cardStyle);
 assert(
-  typeof cardClasses === "string" &&
-    cardClasses.split(/\s+/).filter(Boolean).length >= 3,
+  typeof cardClasses === "string" && cardClasses.split(/\s+/).filter(Boolean).length >= 3,
   `Expected non-empty multi-class string from uncompiled style([s.flex, s.p(4), s.hover([s.bg(c.blue500)])]), got ${JSON.stringify(cardClasses)}`,
 );
 
 // 4b. `merge` tombstone preservation & cancellation
 const baseStyle = lusx.style([s.flex, s.p(4), s.bg(c.blue500)]);
 const clearBg = lusx.style([s.unsetBg]);
-assert(
-  lusx.slotClass(baseStyle, "bg").length > 0,
-  "Expected non-empty bg slot class on baseStyle",
-);
+assert(lusx.slotClass(baseStyle, "bg").length > 0, "Expected non-empty bg slot class on baseStyle");
 const preservedTombstone = lusx.merge(clearBg);
 const clearedStyle = lusx.merge(baseStyle, preservedTombstone);
 assert(
@@ -411,26 +427,24 @@ assert(
   `Unexpected colorVar/c.var behavior: ${JSON.stringify({ accentToken, normalizedToken, css: c.toCss(accentColor) })}`,
 );
 
-// 4g. `_compiler` exposing `{ planner, catalog, gleam, option }` and canonical maps
+// 4g. `_compiler` exposing pure TS `{ planner, catalog, fold, hash, fmt }` and canonical maps
 assert(
-  typeof compiler.planner?.plan_module === "function" &&
-    typeof compiler.planner?.render_css === "function",
+  typeof compiler.planner?.planModule === "function" &&
+    typeof compiler.planner?.renderCss === "function",
   "dist/_compiler.js missing planner functions",
 );
 assert(
-  typeof compiler.catalog?.lookup_static === "function" &&
-    typeof compiler.catalog?.lookup_param_util === "function",
+  typeof compiler.catalog?.lookupStatic === "function" &&
+    typeof compiler.catalog?.lookupParamUtil === "function",
   "dist/_compiler.js missing catalog functions",
 );
 assert(
-  typeof compiler.gleam?.toList === "function" &&
-    typeof compiler.gleam?.prepend === "function",
-  "dist/_compiler.js missing gleam list helpers",
+  typeof compiler.fold?.foldDecls === "function" && typeof compiler.hash?.hashClass === "function",
+  "dist/_compiler.js missing fold/hash functions",
 );
 assert(
-  typeof compiler.option?.Some === "function" &&
-    typeof compiler.option?.None === "function",
-  "dist/_compiler.js missing gleam/option constructors",
+  !("gleam" in compiler) && !("option" in compiler),
+  "dist/_compiler.js must not export Gleam runtime helpers",
 );
 assert(
   compiler.JS_S_TO_CANONICAL?.flex === "flex" &&
@@ -475,10 +489,7 @@ assert(
   try {
     await fsp.mkdir(path.join(tmpDir, "node_modules"), { recursive: true });
     await fsp.symlink(pkgRoot, path.join(tmpDir, "node_modules", "lusx-ts"), "dir");
-    await fsp.writeFile(
-      path.join(tmpDir, "package.json"),
-      JSON.stringify({ type: "module" }),
-    );
+    await fsp.writeFile(path.join(tmpDir, "package.json"), JSON.stringify({ type: "module" }));
     await fsp.writeFile(
       path.join(tmpDir, "entry.ts"),
       `import { style, props, inlineProps, inlineAttrs, colorVar } from "lusx-ts";
@@ -496,12 +507,7 @@ export function render(pad: number) {
 `,
     );
 
-    const forbiddenDslIds = [
-      "/dist/s.js",
-      "/dist/c.js",
-      "/dist/_uncompiled.js",
-      "/dist/chunks/",
-    ];
+    const forbiddenDslIds = ["/dist/s.js", "/dist/c.js", "/dist/_uncompiled.js", "/dist/chunks/"];
     const hasForbiddenRendered = (chunks) => {
       for (const chunk of chunks) {
         if (chunk.type !== "chunk") continue;
@@ -519,7 +525,13 @@ export function render(pad: number) {
     let rdCss = "";
     const rdBundle = await rolldown({
       input: path.join(tmpDir, "entry.ts"),
-      plugins: [rolldownEntry.lusxPlugin({ onCss: (css) => { rdCss = css; } })],
+      plugins: [
+        rolldownEntry.lusxPlugin({
+          onCss: (css) => {
+            rdCss = css;
+          },
+        }),
+      ],
     });
     const rdOut = await rdBundle.generate({ format: "esm" });
     const rdFormattedCss = rdCss;
@@ -571,20 +583,23 @@ export function render(pad: number) {
     const viteRes = await viteBuild({
       root: tmpDir,
       logLevel: "silent",
-      plugins: [viteEntry.lusx({ onCss: (css) => { viteCss = css; } })],
+      plugins: [
+        viteEntry.lusx({
+          onCss: (css) => {
+            viteCss = css;
+          },
+        }),
+      ],
       build: { write: false },
     });
-    const viteOutputs = (Array.isArray(viteRes) ? viteRes : [viteRes]).flatMap(
-      (r) => r.output,
-    );
+    const viteOutputs = (Array.isArray(viteRes) ? viteRes : [viteRes]).flatMap((r) => r.output);
     assert(
       viteCss === rdMinCss && viteCss.length > 0,
       "dist/vite.js minified CSS output did not match dist/rolldown.js minified CSS output",
     );
     const htmlAsset = viteOutputs.find((o) => o.fileName === "index.html");
     assert(
-      typeof htmlAsset?.source === "string" &&
-        htmlAsset.source.includes('<link rel="stylesheet"'),
+      typeof htmlAsset?.source === "string" && htmlAsset.source.includes('<link rel="stylesheet"'),
       "dist/vite.js did not inject stylesheet link into index.html",
     );
     const viteLeak = hasForbiddenRendered(viteOutputs);
@@ -593,8 +608,7 @@ export function render(pad: number) {
     // Direct relative-import fallback (no node_modules/lusx) via dist/rolldown.js
     const relDir = await fsp.mkdtemp(path.join(os.tmpdir(), "lusx-verify-rel-"));
     try {
-      const toRel = (file) =>
-        path.relative(relDir, path.join(distDir, file)).replace(/\\/g, "/");
+      const toRel = (file) => path.relative(relDir, path.join(distDir, file)).replace(/\\/g, "/");
       await fsp.writeFile(
         path.join(relDir, "direct.mjs"),
         `import { style } from ${JSON.stringify(toRel("index.js"))};\nimport * as s from ${JSON.stringify(toRel("s.js"))};\nexport const x = style([s.flex]);\n`,
@@ -602,7 +616,13 @@ export function render(pad: number) {
       let relCss = "";
       const relBundle = await rolldown({
         input: path.join(relDir, "direct.mjs"),
-        plugins: [rolldownEntry.lusxPlugin({ onCss: (css) => { relCss = css; } })],
+        plugins: [
+          rolldownEntry.lusxPlugin({
+            onCss: (css) => {
+              relCss = css;
+            },
+          }),
+        ],
       });
       const relOut = await relBundle.generate({ format: "esm" });
       await relBundle.close();

@@ -1,7 +1,12 @@
 /// Typed color palette and color constructors for `lusx`.
 /// GENERATED FROM `spec/tailwind-tokens.json` — DO NOT EDIT BY HAND.
-import lusx/internal/fmt
 import lusx/var.{type ColorVar}
+
+@external(javascript, "../lusx_runtime_ffi.mjs", "__fmt_oklch")
+fn fmt_oklch(l: Float, ch: Float, h: Float) -> String
+
+@external(javascript, "../lusx_runtime_ffi.mjs", "__fmt_color_alpha")
+fn fmt_color_alpha(css: String, pct: Int) -> String
 
 /// An opaque CSS color value.
 pub opaque type Color {
@@ -20,12 +25,12 @@ pub fn hex(value: String) -> Color {
 
 /// Construct a color in the OKLCH color space (`l` in `0.0..1.0`, chroma `ch`, hue `h`).
 pub fn oklch(l: Float, ch: Float, h: Float) -> Color {
-  Color(fmt.fmt_oklch(l, ch, h))
+  Color(fmt_oklch(l, ch, h))
 }
 
 /// Apply an opacity percentage (`0..100`) to any color using `color-mix`.
 pub fn alpha(color: Color, pct: Int) -> Color {
-  Color(fmt.fmt_color_alpha(color.css, pct))
+  Color(fmt_color_alpha(color.css, pct))
 }
 
 /// Reference a typed `ColorVar` CSS custom property (`var(--...)`).

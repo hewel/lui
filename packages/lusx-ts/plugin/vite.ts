@@ -1,22 +1,43 @@
 import { posix } from "node:path";
 import MagicString from "magic-string";
-import { parseSync } from "vite";
-import { createLusxEngine, renderBundleCss, renderCss, stripQuery } from "../../lusx/plugin/engine.mjs";
-import { processCss, validateLightningCssOption } from "../../lusx/plugin/lightningcss.mjs";
-import { PACKAGE_NAME, createTsDialect } from "./ts.mjs";
+import { type Plugin, type ResolvedConfig, type ViteDevServer, parseSync } from "vite";
+import type { LusxCssTargets, LusxViteOptions } from "../src/vite.d.ts";
+import {
+  type ModuleRuleEntry,
+  createLusxEngine,
+  renderBundleCss,
+  renderCss,
+  stripQuery,
+} from "./engine.ts";
+import { processCss, validateLightningCssOption } from "./lightningcss.ts";
+import { PACKAGE_NAME, createTsDialect } from "./ts.ts";
 
-function fileKey(id) {
+interface EnvState {
+  readonly engine: ReturnType<typeof createLusxEngine>;
+  readonly moduleRules: Map<string, ModuleRuleEntry>;
+  readonly depToOwners: Map<string, Set<string>>;
+  readonly ownerToDeps: Map<string, Set<string>>;
+  readonly revisions: Map<string, number>;
+  readonly fileRevisions: Map<string, number>;
+  revision: number;
+  lastRenderedCss: string;
+  lastUpdate: number;
+}
+
+function fileKey(id: string): string {
   return stripQuery(id).replace(/\\/g, "/");
 }
 
-function updateDependencies(state, id, deps) {
+function updateDependencies(state: EnvState, id: string, deps: Set<string> | null): void {
   const previous = state.ownerToDeps.get(id);
   if (previous) {
     for (const file of previous) {
       if (deps?.has(file)) continue;
       const owners = state.depToOwners.get(file);
-      owners.delete(id);
-      if (owners.size === 0) state.depToOwners.delete(file);
+      if (owners) {
+        owners.delete(id);
+        if (owners.size === 0) state.depToOwners.delete(file);
+      }
     }
   }
   if (!deps?.size) {
@@ -26,28 +47,42 @@ function updateDependencies(state, id, deps) {
   state.ownerToDeps.set(id, deps);
   for (const file of deps) {
     let owners = state.depToOwners.get(file);
-    if (!owners) state.depToOwners.set(file, owners = new Set());
+    if (!owners) state.depToOwners.set(file, (owners = new Set()));
     owners.add(id);
   }
 }
 
 const RAW_TEXT_TAGS = new Set([
-  "script", "style", "title", "textarea", "xmp", "iframe", "noembed", "noframes", "noscript",
+  "script",
+  "style",
+  "title",
+  "textarea",
+  "xmp",
+  "iframe",
+  "noembed",
+  "noframes",
+  "noscript",
 ]);
 const HTML_TAG_RE = /<(\/?)([A-Za-z][^\s/>]*)/y;
 const MAX_STALE_RETRIES = 4;
 
 // Locate the real closing `</head>` tag while skipping comments, declarations,
 // quoted attributes, and rawtext/RCDATA elements such as `<script>` and `<style>`.
-function findHeadCloseIndex(html) {
+function findHeadCloseIndex(html: string): number {
   const len = html.length;
   let i = 0;
   while (i < len) {
     const lt = html.indexOf("<", i);
     if (lt === -1) return -1;
     if (html.startsWith("<!--", lt)) {
-      if (html.startsWith("<!-->", lt)) { i = lt + 5; continue; }
-      if (html.startsWith("<!--->", lt)) { i = lt + 6; continue; }
+      if (html.startsWith("<!-->", lt)) {
+        i = lt + 5;
+        continue;
+      }
+      if (html.startsWith("<!--->", lt)) {
+        i = lt + 6;
+        continue;
+      }
       const end = html.indexOf("-->", lt + 4);
       if (end === -1) return -1;
       i = end + 3;
@@ -68,7 +103,10 @@ function findHeadCloseIndex(html) {
     }
     HTML_TAG_RE.lastIndex = lt;
     const match = HTML_TAG_RE.exec(html);
-    if (!match) { i = lt + 1; continue; }
+    if (!match) {
+      i = lt + 1;
+      continue;
+    }
     const isClosing = match[1] === "/";
     const tagName = match[2].toLowerCase();
     if (isClosing) {
@@ -106,26 +144,33 @@ function findHeadCloseIndex(html) {
   return -1;
 }
 
-function injectHeadLink(html, link) {
+function injectHeadLink(html: string, link: string): string {
   const head = findHeadCloseIndex(html);
   if (head !== -1) return `${html.slice(0, head)}${link}\n${html.slice(head)}`;
   const doctype = /^\s*<!doctype\b[^>]*>/i.exec(html);
-  if (doctype) return `${html.slice(0, doctype[0].length)}\n${link}${html.slice(doctype[0].length)}`;
+  if (doctype)
+    return `${html.slice(0, doctype[0].length)}\n${link}${html.slice(doctype[0].length)}`;
   return `${link}\n${html}`;
 }
 
-function cssHref(base, htmlFile, cssFile) {
-  let href;
+const HTML_ESCAPE_MAP: Readonly<Record<string, string>> = {
+  "&": "&amp;",
+  '"': "&quot;",
+  "<": "&lt;",
+};
+
+function cssHref(base: string, htmlFile: string, cssFile: string): string {
+  let href: string;
   if (base === "./" || base === "") {
-    const path = posix.relative(posix.dirname(htmlFile), cssFile);
-    href = path.startsWith("../") ? path : `./${path}`;
+    const rel = posix.relative(posix.dirname(htmlFile), cssFile);
+    href = rel.startsWith("../") ? rel : `./${rel}`;
   } else {
     href = `${base.replace(/\/+$/, "")}/${cssFile}`;
   }
-  return href.replace(/[&"<]/g, (char) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;" })[char]);
+  return href.replace(/[&"<]/g, (char) => HTML_ESCAPE_MAP[char]);
 }
 
-export function lusx(options = {}) {
+export function lusx(options: LusxViteOptions = {}): Plugin[] {
   const {
     virtualModuleId = "virtual:lusx.css",
     fileName = "lusx.css",
@@ -135,20 +180,24 @@ export function lusx(options = {}) {
   } = options;
   validateLightningCssOption(lightningcss);
   const resolvedVirtualId = "\0" + virtualModuleId;
-  const states = new Map();
-  let config;
-  let devServer;
+  const states = new Map<string, EnvState>();
+  let config: ResolvedConfig;
+  let devServer: ViteDevServer | undefined;
   let hasRootCssTarget = false;
   let hasUserLightningTargets = false;
-  let userEnvCssTargets = new Set();
+  let userEnvCssTargets = new Set<string>();
 
-  function stateFor(environment) {
+  function stateFor(environment?: { readonly name?: string }): EnvState {
     const name = environment?.name ?? "client";
     let state = states.get(name);
     if (!state) {
       state = {
-        engine: createLusxEngine({ parseSync, createMagicString: (code) => new MagicString(code),
-          dialect: createTsDialect({ pluginUrl: import.meta.url }), options }),
+        engine: createLusxEngine({
+          parseSync,
+          createMagicString: (code) => new MagicString(code),
+          dialect: createTsDialect({ pluginUrl: import.meta.url }),
+          options,
+        }),
         moduleRules: new Map(),
         depToOwners: new Map(),
         ownerToDeps: new Map(),
@@ -163,22 +212,34 @@ export function lusx(options = {}) {
     return state;
   }
 
-  function refreshCss(state, environment) {
+  function refreshCss(state: EnvState, environment?: any): void {
     const css = renderCss(state.moduleRules.values());
     if (css === state.lastRenderedCss) return;
     state.lastRenderedCss = css;
     const graph = environment?.moduleGraph ?? devServer?.moduleGraph;
     const virtual = graph?.getModuleById(resolvedVirtualId);
     if (!virtual) return;
-    const timestamp = state.lastUpdate = Math.max(Date.now(), state.lastUpdate + 1, virtual.lastHMRTimestamp + 1 || 0);
+    const timestamp = (state.lastUpdate = Math.max(
+      Date.now(),
+      state.lastUpdate + 1,
+      (virtual.lastHMRTimestamp ?? 0) + 1 || 0,
+    ));
     graph.invalidateModule(virtual, new Set(), timestamp, true);
     const hot = environment?.hot ?? devServer?.ws;
-    hot?.send({ type: "update", updates: [{
-      type: `${virtual.type ?? "js"}-update`, path: virtual.url, acceptedPath: virtual.url, timestamp,
-    }] });
+    hot?.send({
+      type: "update",
+      updates: [
+        {
+          type: `${virtual.type ?? "js"}-update`,
+          path: virtual.url,
+          acceptedPath: virtual.url,
+          timestamp,
+        },
+      ],
+    });
   }
 
-  const pre = {
+  const pre: Plugin = {
     name: "lusx:pre",
     enforce: "pre",
     config(userConfig) {
@@ -191,12 +252,14 @@ export function lusx(options = {}) {
         }
       }
     },
-    configEnvironment(name, { consumer = name === "client" ? "client" : "server", resolve }) {
+    configEnvironment(name, envConfig) {
+      const consumer = envConfig.consumer ?? (name === "client" ? "client" : "server");
       // Extract against the real package in dev and in server builds, where Vite
       // would otherwise resolve the import to an optimizer facade or external ID.
       const optimizeDeps = { exclude: [PACKAGE_NAME] };
-      return consumer === "server" && resolve?.noExternal !== true
-        ? { optimizeDeps, resolve: { noExternal: [PACKAGE_NAME] } } : { optimizeDeps };
+      return consumer === "server" && envConfig.resolve?.noExternal !== true
+        ? { optimizeDeps, resolve: { noExternal: [PACKAGE_NAME] } }
+        : { optimizeDeps };
     },
     configResolved(resolved) {
       config = resolved;
@@ -238,7 +301,7 @@ export function lusx(options = {}) {
       for (let attempt = 0; attempt <= MAX_STALE_RETRIES; attempt++) {
         const revision = ++state.revision;
         state.revisions.set(id, revision);
-        const extracted = await state.engine.transform(this, code, id);
+        const extracted = await state.engine.transform(this as any, code, id);
         if (state.revisions.get(id) !== revision) return extracted?.result ?? null;
         const deps = extracted?.usedDependencies?.size
           ? new Set(Array.from(extracted.usedDependencies, fileKey))
@@ -246,14 +309,14 @@ export function lusx(options = {}) {
         // Close the first-read HMR race: if any dependency changed after this
         // transform began (before reverse deps were published), retry against
         // fresh scan caches rather than committing stale JS/CSS.
-        const depChanged = deps !== null &&
-          [...deps].some((dep) => (state.fileRevisions.get(dep) ?? 0) > revision);
+        const depChanged =
+          deps !== null && [...deps].some((dep) => (state.fileRevisions.get(dep) ?? 0) > revision);
         if (depChanged) {
           if (attempt < MAX_STALE_RETRIES) continue;
           // Exhausted retries under continuous edits: publish reverse deps and
           // invalidate the owner instead of committing stale rules.
           updateDependencies(state, id, deps);
-          const graph = this.environment?.moduleGraph ?? devServer?.moduleGraph;
+          const graph = (this.environment as any)?.moduleGraph ?? devServer?.moduleGraph;
           const mod = graph?.getModuleById(id);
           if (mod) graph.invalidateModule(mod, new Set(), ++state.lastUpdate, true);
           return extracted?.result ?? null;
@@ -267,12 +330,13 @@ export function lusx(options = {}) {
       }
       return null;
     },
-    hotUpdate({ file, modules, server, environment = this.environment, timestamp }) {
+    hotUpdate({ file, modules, server, timestamp }) {
+      const environment = this.environment;
       const state = stateFor(environment);
       state.engine.resetScanCaches();
       const path = fileKey(file);
       state.fileRevisions.set(path, ++state.revision);
-      const graph = environment?.moduleGraph ?? server.moduleGraph;
+      const graph = (environment as any)?.moduleGraph ?? server.moduleGraph;
       const affected = new Set(modules);
       const invalidated = new Set();
       for (const mod of modules) {
@@ -296,7 +360,7 @@ export function lusx(options = {}) {
     },
   };
 
-  const post = {
+  const post: Plugin = {
     name: "lusx:post",
     enforce: "post",
     apply: "build",
@@ -309,11 +373,14 @@ export function lusx(options = {}) {
         const viteLightning = envConfig.css?.lightningcss ?? config.css?.lightningcss;
         const cssTransformer = envConfig.css?.transformer ?? config.css?.transformer;
         const hasExplicitCssTarget = hasRootCssTarget || userEnvCssTargets.has(envName);
-        const defaultTargets = hasExplicitCssTarget
-          ? buildConfig?.cssTarget
-          : (hasUserLightningTargets || (cssTransformer !== "lightningcss" && viteLightning?.targets !== undefined))
-            ? viteLightning.targets
-            : buildConfig?.cssTarget;
+        const defaultTargets = (
+          hasExplicitCssTarget
+            ? buildConfig?.cssTarget
+            : hasUserLightningTargets ||
+                (cssTransformer !== "lightningcss" && viteLightning?.targets !== undefined)
+              ? viteLightning?.targets
+              : buildConfig?.cssTarget
+        ) as LusxCssTargets | undefined;
 
         const rawCss = renderBundleCss(stateFor(this.environment).moduleRules, bundle);
         const css = processCss(rawCss, {
@@ -321,16 +388,26 @@ export function lusx(options = {}) {
           lightningcss,
           defaultMinify: Boolean(buildConfig?.cssMinify),
           defaultTargets,
-          viteOptions: viteLightning,
+          viteOptions: viteLightning as Record<string, unknown> | undefined,
           warn: (warning) => this.warn(warning),
         });
         onCss?.(css);
-        if (!emitCss || !css || this.environment?.config?.consumer === "server" || config.build.ssr) return;
+        if (
+          !emitCss ||
+          !css ||
+          this.environment?.config?.consumer === "server" ||
+          config.build.ssr
+        ) {
+          return;
+        }
         const ref = this.emitFile({ type: "asset", name: fileName, source: css });
         const emittedFileName = this.getFileName(ref);
         for (const asset of Object.values(bundle)) {
           if (asset.type !== "asset" || !asset.fileName.endsWith(".html")) continue;
-          const html = typeof asset.source === "string" ? asset.source : new TextDecoder().decode(asset.source);
+          const html =
+            typeof asset.source === "string"
+              ? asset.source
+              : new TextDecoder().decode(asset.source);
           const link = `<link rel="stylesheet" crossorigin href="${cssHref(config.base, asset.fileName, emittedFileName)}">`;
           asset.source = injectHeadLink(html, link);
         }

@@ -41,31 +41,21 @@ function emitTypesPlugin() {
   };
 }
 
-function stripBuildPathCommentsPlugin() {
-  return {
-    name: "lusx-strip-build-path-comments",
-    renderChunk(code) {
-      if (!code.includes("build/dev/javascript")) return null;
-      return code.replace(/^\/\/\s+.*build\/dev\/javascript\/.*\r?\n/gm, "");
-    },
-  };
-}
-
 export default defineConfig([
-  // Config 1: Browser-safe ESM entries + shared physical IR/prelude chunk for `s` and `_uncompiled`.
+  // Config 1: Pure-TS browser-safe ESM entries (zero Gleam dependencies).
   {
     input: {
-      index: path.resolve(pkgRoot, "src/index.mjs"),
-      s: path.resolve(pkgRoot, "src/generated/s.mjs"),
-      c: path.resolve(pkgRoot, "src/generated/c.mjs"),
-      var: path.resolve(pkgRoot, "src/var.mjs"),
-      runtime: path.resolve(pkgRoot, "src/runtime.mjs"),
-      _uncompiled: path.resolve(pkgRoot, "src/uncompiled.mjs"),
+      index: path.resolve(pkgRoot, "src/index.ts"),
+      s: path.resolve(pkgRoot, "src/generated/s.ts"),
+      c: path.resolve(pkgRoot, "src/generated/c.ts"),
+      var: path.resolve(pkgRoot, "src/var.ts"),
+      runtime: path.resolve(pkgRoot, "src/runtime.ts"),
+      _uncompiled: path.resolve(pkgRoot, "src/uncompiled.ts"),
     },
     platform: "neutral",
     treeshake: { moduleSideEffects: false },
     preserveEntrySignatures: "allow-extension",
-    plugins: [emitTypesPlugin(), stripBuildPathCommentsPlugin()],
+    plugins: [emitTypesPlugin()],
     output: {
       dir: distDir,
       cleanDir: true,
@@ -80,14 +70,13 @@ export default defineConfig([
   // directly to `dist/_compiler.js`.
   {
     input: {
-      _compiler: path.resolve(pkgRoot, "src/compiler.mjs"),
-      rolldown: path.resolve(pkgRoot, "plugin/rolldown.mjs"),
-      vite: path.resolve(pkgRoot, "plugin/vite.mjs"),
+      _compiler: path.resolve(pkgRoot, "src/compiler/index.ts"),
+      rolldown: path.resolve(pkgRoot, "plugin/rolldown.ts"),
+      vite: path.resolve(pkgRoot, "plugin/vite.ts"),
     },
     platform: "node",
     treeshake: { moduleSideEffects: false },
     preserveEntrySignatures: "allow-extension",
-    plugins: [stripBuildPathCommentsPlugin()],
     external: [
       "rolldown",
       "rolldown/utils",

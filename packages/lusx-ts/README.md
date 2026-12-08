@@ -1,6 +1,6 @@
 # `lusx-ts`
 
-Compile-time, type-safe atomic CSS for **TypeScript** (Vite 8+ & Rolldown), built on the shared [`lusx`](../lusx/README.md) Tailwind CSS v4 spec and pure Gleam compiler core with **zero Gleam toolchain requirement for consumers**.
+Compile-time, type-safe atomic CSS for **TypeScript** (Vite 8+ & Rolldown), built on the shared [`lusx`](../lusx/README.md) Tailwind CSS v4 spec and a pure-TypeScript compiler core with **zero Gleam toolchain dependency**.
 
 > **Supported authoring language:** **TypeScript** (`.ts` / `.tsx` / `.mts`). Untyped JavaScript/JSX authoring is intentionally out of scope because compile-time type safety (`Color` vs `string`, `ColorVar` vs `LenVar`, `Decl` vs `Style`) is the core contract. For Gleam + `lui`, see [`packages/lusx/`](../lusx/README.md).
 
@@ -55,9 +55,7 @@ export function Card({ dense, width }: { dense?: boolean; width: number }) {
   const dyn = style([s.wPx(width), s.color(c.var(accent))]);
   return (
     <div {...props(card, dense && compact, dyn)}>
-      <span {...inlineProps([s.textSm, s.fontSemibold, s.color(c.slate700)])}>
-        Title
-      </span>
+      <span {...inlineProps([s.textSm, s.fontSemibold, s.color(c.slate700)])}>Title</span>
     </div>
   );
 }
@@ -75,15 +73,15 @@ See the runnable TypeScript + Vite 8 example in [`examples/lusx-vite-ts/`](../..
 
 ## Package Exports
 
-| Subpath | Purpose |
-| :--- | :--- |
-| `lusx-ts` | `style`, `merge`, `props`, `attrs`, `inlineProps`, `inlineAttrs`, `resolve`, `toClassString`, `empty`, `colorVar`, `lenVar`, inspection helpers, and branded types |
-| `lusx-ts/s` | Generated `camelCase` atomic utilities, shorthands, conditions, CSS var setters, and `unset*` tombstones |
-| `lusx-ts/c` | Generated Tailwind v4 color tokens (`slate50`..`red950`, keywords) + `hex`, `oklch`, `alpha`, `var`, `toCss` |
-| `lusx-ts/var` | `colorVar`, `lenVar`, `colorVarName`, `lenVarName` |
-| `lusx-ts/vite` | Vite 8+ plugin (`lusx`, `lusxVite`, default) with dev `virtual:lusx.css` HMR and content-hashed production CSS |
-| `lusx-ts/rolldown` | Rolldown plugin (`lusxPlugin`) for TypeScript builds |
-| `lusx-ts/runtime` | Minimal compiler-injected runtime (zero fallback/compiler/Gleam deps) |
+| Subpath            | Purpose                                                                                                                                                            |
+| :----------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lusx-ts`          | `style`, `merge`, `props`, `attrs`, `inlineProps`, `inlineAttrs`, `resolve`, `toClassString`, `empty`, `colorVar`, `lenVar`, inspection helpers, and branded types |
+| `lusx-ts/s`        | Generated `camelCase` atomic utilities, shorthands, conditions, CSS var setters, and `unset*` tombstones                                                           |
+| `lusx-ts/c`        | Generated Tailwind v4 color tokens (`slate50`..`red950`, keywords) + `hex`, `oklch`, `alpha`, `var`, `toCss`                                                       |
+| `lusx-ts/var`      | `colorVar`, `lenVar`, `colorVarName`, `lenVarName`                                                                                                                 |
+| `lusx-ts/vite`     | Vite 8+ plugin (`lusx`, `lusxVite`, default) with dev `virtual:lusx.css` HMR and content-hashed production CSS                                                     |
+| `lusx-ts/rolldown` | Rolldown plugin (`lusxPlugin`) for TypeScript builds                                                                                                               |
+| `lusx-ts/runtime`  | Minimal compiler-injected runtime (zero fallback/compiler/Gleam deps)                                                                                              |
 
 ---
 
@@ -96,9 +94,14 @@ Run from repository root or inside `packages/lusx-ts/`:
 pnpm --filter lusx-ts run gen:catalog
 pnpm --filter lusx-ts run check:catalog
 
-# Build Gleam core + dist/ + closure & smoke verification
+# Typecheck (tsrs), type-aware lint (oxlint), and format check (oxfmt)
+pnpm --filter lusx-ts run typecheck
+pnpm --filter lusx-ts run lint
+pnpm --filter lusx-ts run format:check
+
+# Build dist/ + closure & smoke verification (no Gleam build required)
 pnpm --filter lusx-ts run build
 
-# Run full test suite (runtime, Rolldown TS, Vite 8, tsc exact/loose, real tarball install)
+# Run full test suite (tsrs, oxlint, compiler core, runtime, Rolldown TS, Vite 8, exact/loose types, real tarball install)
 pnpm --filter lusx-ts run test
 ```

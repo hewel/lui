@@ -20,17 +20,11 @@ import {
 import * as rt from "../dist/runtime.js";
 import * as s from "../dist/s.js";
 import * as v from "../dist/var.js";
-import { snakeToCamel, validateSpecsForTs } from "../scripts/gen.mjs";
+import { snakeToCamel, validateSpecsForTs } from "../scripts/gen.ts";
 
 describe("lusx JS runtime and uncompiled fallback", () => {
   test("uncompiled style produces deterministic atomic classes matching Gleam lusx hashes", async () => {
-    const decls = [
-      s.flex,
-      s.flexCol,
-      s.p(4),
-      s.bg(c.blue500),
-      s.hover([s.bg(c.blue600)]),
-    ];
+    const decls = [s.flex, s.flexCol, s.p(4), s.bg(c.blue500), s.hover([s.bg(c.blue600)])];
     const first = style(decls);
     const second = style(decls);
 
@@ -66,32 +60,17 @@ describe("lusx JS runtime and uncompiled fallback", () => {
 
     // Frozen Gleam golden hash vectors (UTF-16, Tailwind v4 colors, conditions, escaping).
     assert.equal(slotClass(style([s.flex]), "display"), "xyqma3hy");
-    assert.equal(
-      slotClass(style([s.md([s.hover([s.bg(c.zinc700)])])]), "md>hover|bg"),
-      "xxgzrjyr",
-    );
+    assert.equal(slotClass(style([s.md([s.hover([s.bg(c.zinc700)])])]), "md>hover|bg"), "xxgzrjyr");
     assert.equal(slotClass(style([s.textSm]), "line_height"), "xiv4sf0o");
-    assert.equal(
-      slotClass(style([s.dark([s.bg(c.zinc950)])]), "dark|bg"),
-      "xub595ux",
-    );
-    assert.equal(
-      slotClass(style([s.before([s.content("★")])]), "before|content"),
-      "xd6zme72",
-    );
+    assert.equal(slotClass(style([s.dark([s.bg(c.zinc950)])]), "dark|bg"), "xub595ux");
+    assert.equal(slotClass(style([s.before([s.content("★")])]), "before|content"), "xd6zme72");
     assert.equal(slotClass(style([s.content("日本語")]), "content"), "xksmr3kf");
     assert.equal(slotClass(style([s.content("🚀")]), "content"), "xiylf73b");
     assert.equal(
-      slotClass(
-        style([s.data("label", 'a"b\\c', [s.content("x")])]),
-        'data:label=a"b\\c|content',
-      ),
+      slotClass(style([s.data("label", 'a"b\\c', [s.content("x")])]), 'data:label=a"b\\c|content'),
       "xjfdza83",
     );
-    assert.equal(
-      slotClass(style([s.bg(c.alpha(c.blue600, 85))]), "bg"),
-      "xde5agpe",
-    );
+    assert.equal(slotClass(style([s.bg(c.alpha(c.blue600, 85))]), "bg"), "xde5agpe");
   });
 
   test("merge preserves null tombstones and handles variadic, nested arrays, and empty falsy inputs", () => {
@@ -111,10 +90,7 @@ describe("lusx JS runtime and uncompiled fallback", () => {
     // Propagates tombstone through merge + nested arrays + false/null/undefined.
     const clearedBgProps = props(base, [false, null, undefined, merge(unsetBg)]);
     assert.equal(slotClass([base, [false, null, undefined, merge(unsetBg)]], "bg"), "");
-    assert.equal(
-      clearedBgProps.className,
-      toClassString(style([s.flex, s.p(4)])),
-    );
+    assert.equal(clearedBgProps.className, toClassString(style([s.flex, s.p(4)])));
 
     const clearedAllP = merge(base, [false, [null, undefined, merge(unsetP)]]);
     assert.equal(activeSlotCount(clearedAllP), 2);
@@ -165,13 +141,10 @@ describe("lusx JS runtime and uncompiled fallback", () => {
     assert.deepEqual(Object.keys(staticProps), ["className"]);
 
     // Dynamic single-style fast path: emits plain-prototype style object and never mutates source.
-    const dynSingle = rt.__d(
-      { display: "xyqma3hy" },
-      [
-        ["w", "x-w", "--x-a", "16px"],
-        ["bg", "x-bg", "--x-b", "red"],
-      ],
-    );
+    const dynSingle = rt.__d({ display: "xyqma3hy" }, [
+      ["w", "x-w", "--x-a", "16px"],
+      ["bg", "x-bg", "--x-b", "red"],
+    ]);
     Object.freeze(dynSingle.s);
     const snapshot = JSON.stringify(dynSingle.s);
 
@@ -266,13 +239,10 @@ describe("lusx JS runtime and uncompiled fallback", () => {
       vars: [],
     });
 
-    const dyn = rt.__d(
-      { display: "xyqma3hy", bg: null },
-      [
-        ["w", "x-w", "--x-a", "16px"],
-        ["color", "x-c", "--x-b", "red"],
-      ],
-    );
+    const dyn = rt.__d({ display: "xyqma3hy", bg: null }, [
+      ["w", "x-w", "--x-a", "16px"],
+      ["color", "x-c", "--x-b", "red"],
+    ]);
     assert.deepEqual(resolve(dyn), {
       className: "xyqma3hy x-w x-c",
       vars: [
@@ -320,14 +290,8 @@ describe("lusx JS runtime and uncompiled fallback", () => {
       c.toCss(c.alpha(c.blue500, 50)),
       `color-mix(in oklab, ${c.toCss(c.blue500)} 50%, transparent)`,
     );
-    assert.equal(
-      c.toCss(c.alpha(c.white, -10)),
-      "color-mix(in oklab, #fff 0%, transparent)",
-    );
-    assert.equal(
-      c.toCss(c.alpha(c.black, 150)),
-      "color-mix(in oklab, #000 100%, transparent)",
-    );
+    assert.equal(c.toCss(c.alpha(c.white, -10)), "color-mix(in oklab, #fff 0%, transparent)");
+    assert.equal(c.toCss(c.alpha(c.black, 150)), "color-mix(in oklab, #000 100%, transparent)");
 
     assert.throws(() => c.oklch(Number.NaN, 0, 0), RangeError);
     assert.throws(() => c.oklch(0.5, Number.POSITIVE_INFINITY, 0), RangeError);
@@ -346,7 +310,11 @@ describe("lusx JS runtime and uncompiled fallback", () => {
 
     // Invalid spacing must throw RangeError (never silently fall into ".75rem").
     for (const bad of [1.5, -0.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
-      assert.throws(() => rt.__fmt_space(bad), RangeError, `__fmt_space(${bad}) should throw RangeError`);
+      assert.throws(
+        () => rt.__fmt_space(bad),
+        RangeError,
+        `__fmt_space(${bad}) should throw RangeError`,
+      );
       assert.throws(() => s.p(bad), RangeError, `s.p(${bad}) should throw RangeError`);
     }
 
@@ -447,13 +415,10 @@ describe("lusx JS runtime and uncompiled fallback", () => {
       "--x-pl": "1rem",
     });
     assert.equal("--x-pt" in padProps.style, false);
-    assert.equal(
-      attrs(dynPad, staticPt).style,
-      "--x-pr:1rem;--x-pb:1rem;--x-pl:1rem",
-    );
+    assert.equal(attrs(dynPad, staticPt).style, "--x-pr:1rem;--x-pb:1rem;--x-pl:1rem");
   });
 
-  test("gen.mjs snakeToCamel conversion and TS identifier validation", () => {
+  test("gen.ts snakeToCamel conversion and TS identifier validation", () => {
     assert.equal(snakeToCamel("flex_col"), "flexCol");
     assert.equal(snakeToCamel("text_2xl"), "text2xl");
     assert.equal(snakeToCamel("blue_500"), "blue500");
@@ -492,10 +457,7 @@ describe("lusx JS runtime and uncompiled fallback", () => {
     );
     assert.throws(
       () =>
-        validateSpecsForTs(
-          { colors: { keywords: { var: "#000" }, palettes: {} } },
-          baseCatalog,
-        ),
+        validateSpecsForTs({ colors: { keywords: { var: "#000" }, palettes: {} } }, baseCatalog),
       /Duplicate JS export name/,
     );
   });

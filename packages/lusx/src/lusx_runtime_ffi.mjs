@@ -1,6 +1,6 @@
 // Ultra-thin compiled runtime for `lusx`.
-// MUST NOT import `lusx_engine.mjs`, `lusx/s.mjs`, or `lusx/c.mjs` so Rolldown
-// tree-shakes the declaration library & compiler engine to 0 bytes in production.
+// MUST NOT import `lusx_fold_ffi.mjs`, `lusx/s.mjs`, or `lusx/c.mjs` so Rolldown
+// tree-shakes the declaration library & uncompiled folder to 0 bytes in production.
 
 // Style representation: { s: Object<slotKey, string | null | [cls, varName, val]> }
 
@@ -14,18 +14,6 @@ export function empty_style() {
 // Wrap a compiled static slot table emitted by the Rolldown plugin.
 export function __c(slots) {
   return { s: slots };
-}
-
-// Convert uncompiled Gleam fold slot entries List(#(String, Bool, String)) into a Style.
-export function __from_fold_slots(entries) {
-  const s = Object.create(null);
-  let cur = entries;
-  while (cur && cur.head !== undefined) {
-    const [key, active, cls] = cur.head;
-    s[key] = active ? cls : null;
-    cur = cur.tail;
-  }
-  return { s };
 }
 
 // Construct a Style combining static base slots with dynamic entries:

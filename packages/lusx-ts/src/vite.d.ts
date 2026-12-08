@@ -6,18 +6,17 @@ export type { LusxDarkMode } from "./types.d.ts";
 
 export type LusxCssTargets = Targets | string | readonly string[] | false;
 
-export interface LusxLightningCssOptions
-  extends Omit<
-    TransformOptions<CustomAtRules>,
-    | "filename"
-    | "code"
-    | "targets"
-    | "sourceMap"
-    | "inputSourceMap"
-    | "projectRoot"
-    | "cssModules"
-    | "analyzeDependencies"
-  > {
+export interface LusxLightningCssOptions extends Omit<
+  TransformOptions<CustomAtRules>,
+  | "filename"
+  | "code"
+  | "targets"
+  | "sourceMap"
+  | "inputSourceMap"
+  | "projectRoot"
+  | "cssModules"
+  | "analyzeDependencies"
+> {
   readonly targets?: LusxCssTargets;
 }
 

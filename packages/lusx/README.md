@@ -1,13 +1,13 @@
 # `lusx`
 
-StyleX-style compile-time atomic CSS for Gleam and [`lui`](../../README.md), with Tailwind CSS v4 ergonomic utilities and a pure Gleam compiler core.
+StyleX-style compile-time atomic CSS for Gleam and [`lui`](../../README.md), with Tailwind CSS v4 ergonomic utilities backed by the shared pure-TypeScript [`lusx-ts`](../lusx-ts/README.md) compiler core.
 
 > Looking for TypeScript (React / Preact / Vue / Solid / Svelte / Vite 8 / Rolldown)? See the dedicated TypeScript package in [`packages/lusx-ts/`](../lusx-ts/README.md).
 
 - **Zero impact on `lui` core:** Independent companion package (`packages/lusx/`), linked via Gleam path dependency (`lui = { path = "../.." }`) and `pnpm-workspace.yaml`.
 - **Deterministic StyleX overrides:** Shorthands (`s.p(6)`, `s.px(4)`, `s.m(4)`, `s.rounded_lg`, `s.border`, `s.text_sm`, `s.transition_colors`) expand to typed longhand slots; later styles override only conflicting `(condition, slot)` entries, and `s.unset_*` tombstones propagate cleanly through `lusx.merge`.
 - **Tailwind CSS v4 tokens (`tailwindcss@4.3.5`):** Synced offline via a Gleam tool (`dev/lusx_sync_tw4.gleam`) from the pinned upstream `theme.css` (`oklch` palette, `rem` breakpoints, unitless `calc(...)` line-heights, v4 radii & shadows).
-- **Zero-byte browser compiler:** Static `lusx.style([...])` folds to hoisted `/* @__PURE__ */` tables; static `lusx.inline(...)` / `lusx.part_inline(...)` collapses directly to `html.class` / `part.class`; `lusx/s` and all `lusx/internal/*` modules tree-shake to `0` rendered bytes in Rolldown bundles.
+- **Zero-byte browser compiler:** Static `lusx.style([...])` folds to hoisted `/* @__PURE__ */` tables; static `lusx.inline(...)` / `lusx.part_inline(...)` collapses directly to `html.class` / `part.class`; `lusx/s` and `lusx_fold_ffi.mjs` tree-shake to `0` rendered bytes in Rolldown bundles.
 - **Automatic StyleX dynamic atoms:** Runtime expressions (e.g. `s.w_pct(percent)`, `s.bg(accent)`, `s.hover([s.bg(c.alpha(accent, 80))])`) compile to scoped `var(--x-*)` rules + inline CSS variables, and static overrides strip stale inline variables automatically.
 
 ---
@@ -104,10 +104,9 @@ See the full runnable browser app in [`examples/lusx/`](../../examples/lusx/).
 | Layer | Location | Responsibility |
 | :--- | :--- | :--- |
 | **Public Gleam API** | `src/lusx.gleam`, `src/lusx/{s,c,var}.gleam` | `Style`, `Decl`, `ColorVar`/`LenVar`, composition (`merge`, `when`, `opt`), `lui` Node/Part mounting (`apply`, `inline`, `part`, `part_inline`), generated utilities & Tailwind v4 colors |
-| **Pure Gleam Core & Planner** | `src/lusx/internal/{ir,fmt,hash,meta,fold,catalog,planner,uncompiled}.gleam` | Typed `Slot`/`Condition`/`Decl` ADTs, canonical value formatting, dual 32-bit FNV-1a UTF-16 hashing, deterministic cascade sorting & CSS rendering, extraction planner (`ExprNode` IR → `ModulePlan` + `Diagnostic`), and uncompiled `gleam test` fallback |
-| **Thin Browser Runtime** | `src/lusx_runtime_ffi.mjs` | Minimal compiled style merge, dynamic variable cleanup, and individually tree-shakable `__fmt_*` formatters (zero imports from `s`, `c`, `catalog`, or `planner`) |
-| **Shared Engine & Gleam Rolldown Adapter** | `plugin/{engine,gleam,lightningcss,rolldown}.mjs` | Dialect-agnostic extraction engine (`engine.mjs`) + Gleam dialect (`gleam.mjs`) + Lightning CSS artifact processor (`lightningcss.mjs`) + Rolldown adapter (`rolldown.mjs`) using built-in `rolldown/utils` `parseSync` and `RolldownMagicString` |
-| **Offline Gleam Codegen & Sync Tools** | `dev/lusx_gen.gleam`, `dev/lusx_sync_tw4.gleam`, `spec/` | Single-source JSON catalog (`spec/lusx-catalog.json`) + pinned `tailwindcss@4.3.5` `@theme` snapshot (`spec/upstream/tailwind-v4-theme.css`) generating `c.gleam`, `s.gleam`, `internal/catalog.gleam`, and `internal/meta.gleam` |
+| **Thin Browser Runtime & Uncompiled FFI** | `src/lusx_runtime_ffi.mjs`, `src/lusx_fold_ffi.mjs` | Minimal compiled style merge, dynamic variable cleanup, and individually tree-shakable `__fmt_*` formatters; `lusx_fold_ffi.mjs` (bundled from `packages/lusx-ts/src/gleam-uncompiled.ts`) powers `gleam test` and tree-shakes to `0` bytes in production |
+| **Shared TypeScript Compiler & Gleam Rolldown Plugin** | `rolldown.config.mjs`, `plugin/rolldown.mjs` -> `packages/lusx-ts/{src/compiler,plugin}/*.ts` | Single-source TypeScript compiler (`ir`, `fmt`, `hash`, `fold`, `planner`), dialect-agnostic extraction engine (`engine.ts`), Gleam dialect (`gleam.ts`), and Lightning CSS processor (`lightningcss.ts`) bundled into `dist/rolldown.mjs` |
+| **Offline Gleam Codegen & Sync Tools** | `dev/lusx_gen.gleam`, `dev/lusx_sync_tw4.gleam`, `spec/` | Single-source JSON catalog (`spec/lusx-catalog.json`) + pinned `tailwindcss@4.3.5` `@theme` snapshot (`spec/upstream/tailwind-v4-theme.css`) generating `c.gleam` and `s.gleam` |
 
 ---
 
@@ -116,7 +115,7 @@ See the full runnable browser app in [`examples/lusx/`](../../examples/lusx/).
 Run from repository root or inside `packages/lusx/`:
 
 ```sh
-# Build & test (40 Gleam tests + 27 Rolldown E2E plugin tests, incl. examples/lusx)
+# Build & test (16 Gleam tests + 27 Rolldown E2E plugin tests, incl. examples/lusx)
 pnpm --filter lusx run build
 pnpm --filter lusx run test
 pnpm --filter lusx run format:check

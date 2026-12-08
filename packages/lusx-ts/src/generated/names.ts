@@ -1,8 +1,8 @@
-// Canonical name lookup tables for TypeScript -> Gleam `lusx` extraction.
+// Canonical name lookup tables for TypeScript `lusx-ts` extraction.
 // GENERATED FROM `packages/lusx/spec/lusx-catalog.json` + `tailwind-tokens.json` — DO NOT EDIT BY HAND.
 
-export const JS_S_TO_CANONICAL = Object.freeze({
-  __proto__: null,
+export const JS_S_TO_CANONICAL: Readonly<Record<string, string | undefined>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, string>, {
   block: "block",
   inlineBlock: "inline_block",
   inline: "inline",
@@ -257,10 +257,11 @@ export const JS_S_TO_CANONICAL = Object.freeze({
   ariaExpanded: "aria_expanded",
   ariaSelected: "aria_selected",
   ariaDisabled: "aria_disabled",
-});
+  }),
+);
 
-export const JS_C_TO_CANONICAL = Object.freeze({
-  __proto__: null,
+export const JS_C_TO_CANONICAL: Readonly<Record<string, string | undefined>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, string>, {
   toCss: "to_css",
   hex: "hex",
   oklch: "oklch",
@@ -347,12 +348,14 @@ export const JS_C_TO_CANONICAL = Object.freeze({
   red800: "red_800",
   red900: "red_900",
   red950: "red_950",
-});
+  }),
+);
 
-export const JS_VAR_TO_CANONICAL = Object.freeze({
-  __proto__: null,
+export const JS_VAR_TO_CANONICAL: Readonly<Record<string, string | undefined>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, string>, {
   colorVar: "color_var",
   lenVar: "len_var",
   colorVarName: "color_var_name",
   lenVarName: "len_var_name",
-});
+  }),
+);

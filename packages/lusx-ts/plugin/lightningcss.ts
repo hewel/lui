@@ -1,8 +1,16 @@
-import { transform as lightningTransform } from "lightningcss";
+import {
+  type CustomAtRules,
+  type Targets,
+  type TransformOptions,
+  transform as lightningTransform,
+} from "lightningcss";
+import type { LusxCssTargets, LusxLightningCssOptions } from "../src/rolldown.d.ts";
 
 const decoder = new TextDecoder();
 
-const BROWSER_MAP = {
+type BrowserKey = keyof Targets;
+
+const BROWSER_MAP: Readonly<Record<string, BrowserKey | false>> = {
   android: "android",
   chrome: "chrome",
   edge: "edge",
@@ -21,7 +29,7 @@ const BROWSER_MAP = {
   rhino: false,
 };
 
-const NAMED_TARGETS = {
+const NAMED_TARGETS: Readonly<Record<string, readonly string[]>> = {
   "baseline-widely-available": ["chrome111", "edge111", "firefox114", "safari16.4", "ios16.4"],
   modules: ["chrome87", "edge88", "firefox78", "safari14"],
   es6: ["chrome49", "edge13", "safari10", "ios10", "firefox44", "opera36"],
@@ -50,7 +58,7 @@ const VITE_INHERITED_KEYS = [
   "nonStandard",
   "pseudoClasses",
   "errorRecovery",
-];
+] as const;
 
 // Explicit options accepted on `options.lightningcss`.
 const USER_PASSTHROUGH_KEYS = [
@@ -63,23 +71,23 @@ const USER_PASSTHROUGH_KEYS = [
   "errorRecovery",
   "visitor",
   "customAtRules",
-];
+] as const;
 
-function isPlainObject(value) {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function normalizeTargets(input) {
+export function normalizeTargets(input: LusxCssTargets | null | undefined): Targets | undefined {
   if (input === undefined || input === null || input === false) return undefined;
   if (isPlainObject(input)) {
     return Object.keys(input).length > 0 ? input : undefined;
   }
   if (typeof input !== "string" && !Array.isArray(input)) {
-    throw new TypeError(`[lusx] Invalid Lightning CSS targets: ${String(input)}`);
+    throw new TypeError(`[lusx] Invalid Lightning CSS targets: ${typeof input}`);
   }
 
   const rawEntries = typeof input === "string" ? [input] : input;
-  const expanded = [];
+  const expanded: string[] = [];
   for (const raw of rawEntries) {
     if (typeof raw !== "string") {
       throw new TypeError(`[lusx] Invalid Lightning CSS target entry: ${String(raw)}`);
@@ -92,7 +100,7 @@ export function normalizeTargets(input) {
     else expanded.push(trimmed);
   }
 
-  const targets = {};
+  const targets: Targets = {};
   for (const entry of expanded) {
     const match = BROWSER_VERSION_RE.exec(entry);
     if (!match) {
@@ -109,39 +117,71 @@ export function normalizeTargets(input) {
       throw new Error(`[lusx] Unsupported Lightning CSS target "${entry}"`);
     }
     const version = ((major << 16) | (minor << 8) | patch) >>> 0;
-    if (targets[browser] === undefined || version < targets[browser]) {
+    const existing = targets[browser];
+    if (existing === undefined || version < existing) {
       targets[browser] = version;
     }
   }
   return Object.keys(targets).length > 0 ? targets : undefined;
 }
 
-export function validateLightningCssOption(option) {
+export function validateLightningCssOption(
+  option: boolean | LusxLightningCssOptions | undefined,
+): void {
   if (option === undefined || typeof option === "boolean") return;
   if (!isPlainObject(option)) {
     throw new TypeError("[lusx] `lightningcss` option must be a boolean or an options object");
   }
-  if (option.targets !== undefined) normalizeTargets(option.targets);
+  if (option.targets !== undefined) {
+    normalizeTargets(option.targets);
+  }
 }
 
-export function isRolldownMinifyEnabled(outputOptions) {
+export function isRolldownMinifyEnabled(
+  outputOptions: { readonly minify?: unknown } | undefined,
+): boolean {
   const minify = outputOptions?.minify;
   return Boolean(minify && minify !== "dce-only");
 }
 
-export function processCss(css, {
-  fileName = "lusx.css",
-  lightningcss,
-  defaultMinify = false,
-  defaultTargets,
-  viteOptions,
-  warn,
-} = {}) {
+export type WarningArg =
+  | string
+  | {
+      readonly message: string;
+      readonly loc?: { readonly file: string; readonly line: number; readonly column: number };
+    };
+
+export interface ProcessCssOptions {
+  readonly fileName?: string;
+  readonly lightningcss?: boolean | LusxLightningCssOptions;
+  readonly defaultMinify?: boolean;
+  readonly defaultTargets?: LusxCssTargets;
+  readonly viteOptions?: Record<string, unknown>;
+  readonly warn?: (warning: WarningArg) => void;
+}
+
+interface LightningErrorLike {
+  readonly message?: string;
+  readonly fileName?: string;
+  readonly loc?: { readonly line: number; readonly column?: number };
+}
+
+export function processCss(
+  css: string,
+  {
+    fileName = "lusx.css",
+    lightningcss,
+    defaultMinify = false,
+    defaultTargets,
+    viteOptions,
+    warn,
+  }: ProcessCssOptions = {},
+): string {
   validateLightningCssOption(lightningcss);
   if (!css || lightningcss === false) return css;
 
   const user = isPlainObject(lightningcss) ? lightningcss : {};
-  const transformOptions = {};
+  const transformOptions: Record<string, unknown> = {};
 
   if (isPlainObject(viteOptions)) {
     for (const key of VITE_INHERITED_KEYS) {
@@ -152,7 +192,9 @@ export function processCss(css, {
     if (user[key] !== undefined) transformOptions[key] = user[key];
   }
 
-  const rawTargets = user.targets !== undefined ? user.targets : defaultTargets;
+  const rawTargets = (user.targets !== undefined ? user.targets : defaultTargets) as
+    | LusxCssTargets
+    | undefined;
   const targets = normalizeTargets(rawTargets);
   if (targets !== undefined) transformOptions.targets = targets;
 
@@ -160,15 +202,18 @@ export function processCss(css, {
   transformOptions.code = Buffer.from(css);
   transformOptions.minify = Boolean(user.minify ?? defaultMinify);
 
-  let result;
+  let result: ReturnType<typeof lightningTransform>;
   try {
-    result = lightningTransform(transformOptions);
-  } catch (err) {
-    const locStr = err?.loc ? ` (${err.fileName ?? fileName}:${err.loc.line}:${err.loc.column})` : "";
+    result = lightningTransform(transformOptions as unknown as TransformOptions<CustomAtRules>);
+  } catch (rawErr) {
+    const err = rawErr as LightningErrorLike | undefined;
+    const locStr = err?.loc
+      ? ` (${err.fileName ?? fileName}:${err.loc.line}:${err.loc.column})`
+      : "";
     const wrapped = new Error(
-      `[lusx] Lightning CSS failed to transform ${fileName}${locStr}: ${err?.message ?? String(err)}`,
-      { cause: err },
-    );
+      `[lusx] Lightning CSS failed to transform ${fileName}${locStr}: ${err?.message ?? String(rawErr)}`,
+      { cause: rawErr },
+    ) as Error & { loc?: { file: string; line: number; column: number } };
     if (err?.loc) {
       wrapped.loc = {
         file: err.fileName ?? fileName,
@@ -188,7 +233,11 @@ export function processCss(css, {
             column: Math.max(0, (warning.loc.column ?? 1) - 1),
           }
         : undefined;
-      warn(loc ? { message: `[lusx] Lightning CSS: ${warning.message}`, loc } : `[lusx] Lightning CSS: ${warning.message}`);
+      warn(
+        loc
+          ? { message: `[lusx] Lightning CSS: ${warning.message}`, loc }
+          : `[lusx] Lightning CSS: ${warning.message}`,
+      );
     }
   }
 

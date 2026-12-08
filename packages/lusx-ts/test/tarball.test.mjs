@@ -43,9 +43,7 @@ function extractStylesheetHref(html) {
 }
 
 function extractModuleScriptSrc(html) {
-  const match = html.match(
-    /<script\b[^>]*\btype=["']module["'][^>]*\bsrc=["']([^"']+)["'][^>]*>/i,
-  );
+  const match = html.match(/<script\b[^>]*\btype=["']module["'][^>]*\bsrc=["']([^"']+)["'][^>]*>/i);
   assert.ok(match, `Expected <script type="module" src="..."> in HTML:\n${html}`);
   return match[1];
 }
@@ -82,7 +80,8 @@ async function collectTransitiveDevGraph(server, entryUrls) {
     visited.add(url);
     const result = await client.transformRequest(url);
     assert.ok(result, `Expected Vite dev transformRequest result for ${url}`);
-    const mod = (await client.moduleGraph.getModuleByUrl(url)) ?? client.moduleGraph.getModuleById(url);
+    const mod =
+      (await client.moduleGraph.getModuleByUrl(url)) ?? client.moduleGraph.getModuleById(url);
     if (!mod) continue;
     if (mod.id) ids.add(mod.id);
     for (const dep of mod.importedModules) {
@@ -111,10 +110,8 @@ describe("lusx-ts packed tarball consumer acceptance", () => {
         stdio: ["ignore", "pipe", "pipe"],
       });
 
-      const tarballs = (await fsp.readdir(packDir)).filter((f) =>
-        f.endsWith(".tgz"),
-      );
-      assert.equal(tarballs.length, 1, `Expected 1 .tgz tarball, found ${tarballs}`);
+      const tarballs = (await fsp.readdir(packDir)).filter((f) => f.endsWith(".tgz"));
+      assert.equal(tarballs.length, 1, `Expected 1 .tgz tarball, found ${tarballs.join(", ")}`);
       const tgzPath = path.join(packDir, tarballs[0]);
 
       // 2. Assert tarball contains required dist files and ZERO build/dev/javascript or .gleam files.
@@ -132,7 +129,7 @@ describe("lusx-ts packed tarball consumer acceptance", () => {
           `Tarball must not contain build/dev/javascript: ${entry}`,
         );
         assert.equal(
-          /^package\/build\//.test(entry),
+          entry.startsWith("package/build/"),
           false,
           `Tarball must not contain package/build/: ${entry}`,
         );
@@ -157,10 +154,7 @@ describe("lusx-ts packed tarball consumer acceptance", () => {
         "package/dist/_compiler.js",
         "package/dist/_uncompiled.js",
       ]) {
-        assert.ok(
-          tarListing.includes(expected),
-          `Expected ${expected} inside packed tarball`,
-        );
+        assert.ok(tarListing.includes(expected), `Expected ${expected} inside packed tarball`);
       }
 
       // 3. Copy examples/lusx-vite-ts into isolated temp dir and run a real isolated install against the .tgz.
@@ -174,13 +168,24 @@ describe("lusx-ts packed tarball consumer acceptance", () => {
 
       const appPkgPath = path.join(appDir, "package.json");
       const appPkg = JSON.parse(await fsp.readFile(appPkgPath, "utf8"));
+      const installedVitePkg = JSON.parse(
+        await fsp.readFile(path.join(pkgRoot, "node_modules/vite/package.json"), "utf8"),
+      );
       appPkg.dependencies = { ...appPkg.dependencies, "lusx-ts": `file:${tgzPath}` };
+      appPkg.devDependencies = { ...appPkg.devDependencies, vite: installedVitePkg.version };
       await fsp.writeFile(appPkgPath, `${JSON.stringify(appPkg, null, 2)}\n`);
 
       const storeDir = resolvePnpmStoreDir();
       execFileSync(
         "pnpm",
-        ["install", "--offline", "--ignore-scripts", "--no-frozen-lockfile", "--store-dir", storeDir],
+        [
+          "install",
+          "--offline",
+          "--ignore-scripts",
+          "--no-frozen-lockfile",
+          "--store-dir",
+          storeDir,
+        ],
         {
           cwd: appDir,
           encoding: "utf8",
@@ -208,9 +213,7 @@ describe("lusx-ts packed tarball consumer acceptance", () => {
       );
 
       // Verify zero "build/dev/javascript" references inside installed dist/.
-      const extractedDistFiles = await listFilesRecursive(
-        path.join(installedLusxDir, "dist"),
-      );
+      const extractedDistFiles = await listFilesRecursive(path.join(installedLusxDir, "dist"));
       for (const file of extractedDistFiles) {
         const text = await fsp.readFile(file, "utf8");
         assert.equal(
@@ -227,12 +230,7 @@ describe("lusx-ts packed tarball consumer acceptance", () => {
         stdio: ["ignore", "pipe", "pipe"],
       });
 
-      const viteEntry = path.join(
-        installedViteDir,
-        "dist",
-        "node",
-        "index.js",
-      );
+      const viteEntry = path.join(installedViteDir, "dist", "node", "index.js");
       const vite = await import(pathToFileURL(viteEntry).href);
       const viteConfigFile = path.join(appDir, "vite.config.ts");
       const viteBin = path.join(appNodeModules, ".bin", "vite");
@@ -330,10 +328,7 @@ describe("lusx-ts packed tarball consumer acceptance", () => {
             }
           };
         });
-        await fsp.writeFile(
-          tokensPath,
-          originalTokens.replace("c.blue500", "c.emerald500"),
-        );
+        await fsp.writeFile(tokensPath, originalTokens.replace("c.blue500", "c.emerald500"));
         server.watcher.emit("change", tokensPath);
         await hmrUpdateReceived;
 
@@ -370,17 +365,18 @@ describe("lusx-ts packed tarball consumer acceptance", () => {
       const html1 = await fsp.readFile(path.join(outDir1, "index.html"), "utf8");
       const cssHref1 = extractStylesheetHref(html1);
       const cssPath1 = resolveHtmlAsset(outDir1, cssHref1);
-      assert.ok(
-        fs.existsSync(cssPath1),
-        `Build 1 linked CSS does not exist on disk: ${cssHref1}`,
-      );
+      assert.ok(fs.existsSync(cssPath1), `Build 1 linked CSS does not exist on disk: ${cssHref1}`);
       assert.match(
         path.basename(cssPath1),
         /^lusx-[A-Za-z0-9_-]+\.css$/,
         `Expected content-hashed lusx CSS filename, got ${path.basename(cssPath1)}`,
       );
       const css1 = await fsp.readFile(cssPath1, "utf8");
-      assert.equal(css1.includes("\n"), false, "Expected Lightning CSS minified production stylesheet");
+      assert.equal(
+        css1.includes("\n"),
+        false,
+        "Expected Lightning CSS minified production stylesheet",
+      );
       assert.ok(css1.includes("display:flex"));
       assert.ok(css1.includes(BLUE_500_BUILT));
       assert.ok(css1.includes("var(--accent)"));
@@ -390,10 +386,7 @@ describe("lusx-ts packed tarball consumer acceptance", () => {
       assert.equal(css1.includes(EMERALD_500_BUILT), false);
 
       // 7. Edit src/tokens.ts color ONLY: c.blue500 -> c.emerald500, and run Build 2.
-      await fsp.writeFile(
-        tokensPath,
-        originalTokens.replace("c.blue500", "c.emerald500"),
-      );
+      await fsp.writeFile(tokensPath, originalTokens.replace("c.blue500", "c.emerald500"));
 
       const outDir2 = path.join(appDir, "dist-2");
       execFileSync(viteBin, ["build", "--outDir", outDir2, "--emptyOutDir"], {
@@ -405,17 +398,18 @@ describe("lusx-ts packed tarball consumer acceptance", () => {
       const html2 = await fsp.readFile(path.join(outDir2, "index.html"), "utf8");
       const cssHref2 = extractStylesheetHref(html2);
       const cssPath2 = resolveHtmlAsset(outDir2, cssHref2);
-      assert.ok(
-        fs.existsSync(cssPath2),
-        `Build 2 linked CSS does not exist on disk: ${cssHref2}`,
-      );
+      assert.ok(fs.existsSync(cssPath2), `Build 2 linked CSS does not exist on disk: ${cssHref2}`);
       assert.match(
         path.basename(cssPath2),
         /^lusx-[A-Za-z0-9_-]+\.css$/,
         `Expected content-hashed lusx CSS filename, got ${path.basename(cssPath2)}`,
       );
       const css2 = await fsp.readFile(cssPath2, "utf8");
-      assert.equal(css2.includes("\n"), false, "Expected Lightning CSS minified production stylesheet");
+      assert.equal(
+        css2.includes("\n"),
+        false,
+        "Expected Lightning CSS minified production stylesheet",
+      );
       assert.ok(css2.includes(EMERALD_500_BUILT));
       assert.equal(css2.includes(BLUE_500_BUILT), false);
 
@@ -443,9 +437,7 @@ describe("lusx-ts packed tarball consumer acceptance", () => {
         /build\/dev\/javascript/,
       ];
       for (const outDir of [outDir1, outDir2]) {
-        const jsFiles = (await listFilesRecursive(outDir)).filter((f) =>
-          f.endsWith(".js"),
-        );
+        const jsFiles = (await listFilesRecursive(outDir)).filter((f) => f.endsWith(".js"));
         assert.ok(
           jsFiles.length >= 2,
           `Expected entry + lazy JS chunks in ${outDir}, got ${jsFiles.length}`,
@@ -503,10 +495,7 @@ describe("lusx-ts packed tarball consumer acceptance", () => {
             );
           }
           for (const cls of cardClasses) {
-            assert.ok(
-              css.includes(`.${cls}`),
-              `Expected emitted CSS to contain class .${cls}`,
-            );
+            assert.ok(css.includes(`.${cls}`), `Expected emitted CSS to contain class .${cls}`);
           }
           assert.equal(card.resolved.vars.length, 4);
           assert.equal(card.cardAttrs.class, card.cardProps.className);
@@ -524,15 +513,16 @@ describe("lusx-ts packed tarball consumer acceptance", () => {
           assert.equal(typeof lazy.badge.class, "string");
           assert.equal(typeof lazy.badge.style, "string");
           const badgeVars = lazy.badge.style.split(";");
-          assert.equal(badgeVars.length, 4, "Expected 4 dynamic padding vars in LazyPanel inlineAttrs");
+          assert.equal(
+            badgeVars.length,
+            4,
+            "Expected 4 dynamic padding vars in LazyPanel inlineAttrs",
+          );
           for (const decl of badgeVars) {
             const [name, val] = decl.split(":");
             assert.match(name, /^--x-/);
             assert.equal(val, "12px");
-            assert.ok(
-              css.includes(name),
-              `Expected LazyPanel CSS var ${name} in emitted CSS`,
-            );
+            assert.ok(css.includes(name), `Expected LazyPanel CSS var ${name} in emitted CSS`);
           }
 
           return card;

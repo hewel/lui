@@ -2,12 +2,12 @@
   "name": "lusx-ts",
   "version": "0.1.0",
   "private": true,
-  "type": "module",
-  "sideEffects": false,
   "files": [
     "dist",
     "README.md"
   ],
+  "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -39,22 +39,36 @@
     }
   },
   "scripts": {
-    "gen:catalog": "node scripts/gen.mjs",
-    "check:catalog": "node scripts/gen.mjs --check",
-    "build:gleam": "pnpm --filter lusx run build",
+    "gen:catalog": "node scripts/gen.ts",
+    "check:catalog": "node scripts/gen.ts --check",
+    "typecheck": "tsrs --noEmit",
+    "lint": "oxlint --type-aware",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
     "build:dist": "rolldown -c rolldown.config.mjs",
     "verify:dist": "node scripts/verify_dist.mjs",
-    "build": "pnpm run build:gleam && pnpm run check:catalog && pnpm run build:dist && pnpm run verify:dist",
+    "build": "pnpm run check:catalog && pnpm run build:dist && pnpm run verify:dist",
+    "test:compiler": "node --test test/compiler.test.mjs",
     "test:runtime": "node --test test/runtime.test.mjs",
     "test:rolldown": "node --test test/rolldown.test.mjs",
     "test:vite": "node --test test/vite.test.mjs",
-    "test:types": "tsc -p test/types/tsconfig.exact.json && tsc -p test/types/tsconfig.loose.json",
+    "test:types": "tsrs -p test/types/tsconfig.exact.json && tsrs -p test/types/tsconfig.loose.json",
     "test:tarball": "node --test test/tarball.test.mjs",
-    "test": "pnpm run test:runtime && pnpm run test:rolldown && pnpm run test:vite && pnpm run test:types && pnpm run test:tarball"
+    "test": "pnpm run typecheck && pnpm run lint && pnpm run test:compiler && pnpm run test:runtime && pnpm run test:rolldown && pnpm run test:vite && pnpm run test:types && pnpm run test:tarball"
   },
   "dependencies": {
     "lightningcss": "^1.33.0",
     "magic-string": "^1.4.5"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
+    "preact": "^10.26.0",
+    "rolldown": "^1.4.0",
+    "tsrs": "^7.1.0-rc.1",
+    "vite": "^8.4.1"
   },
   "peerDependencies": {
     "rolldown": "^1.4.0",
@@ -67,11 +81,5 @@
     "vite": {
       "optional": true
     }
-  },
-  "devDependencies": {
-    "@types/react": "^19.0.0",
-    "preact": "^10.26.0",
-    "typescript": "^5.9.0",
-    "vite": "^8.4.1"
   }
 }
