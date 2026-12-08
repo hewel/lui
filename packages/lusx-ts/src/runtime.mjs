@@ -1,4 +1,4 @@
-// Zero-Gleam JS/TS compiled runtime for `lusx`.
+// Zero-Gleam TypeScript compiled runtime for `lusx-ts`.
 // MUST NOT import `gleam`, `ir`, `uncompiled`, `planner`, or `lui`.
 
 export {
@@ -20,7 +20,7 @@ export {
   __fmt_grid,
   __fmt_span,
   __fmt_content,
-} from "../src/lusx_runtime_ffi.mjs";
+} from "../../lusx/src/lusx_runtime_ffi.mjs";
 
 const EMPTY_SLOTS = /* @__PURE__ */ Object.freeze(
   /* @__PURE__ */ Object.create(null),

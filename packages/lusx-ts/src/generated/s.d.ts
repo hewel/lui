@@ -1,6 +1,6 @@
 // Atomic CSS declarations, conditions, theme variable setters, and `unset*`
-// tombstones for `lusx` (JS/TS).
-// GENERATED FROM `spec/lusx-catalog.json` + `spec/tailwind-tokens.json` — DO NOT EDIT BY HAND.
+// tombstones for `lusx-ts` (TypeScript).
+// GENERATED FROM `packages/lusx/spec/lusx-catalog.json` + `tailwind-tokens.json` — DO NOT EDIT BY HAND.
 import type { Color, ColorVar, Decl, LenVar } from "../types.d.ts";
 
 export declare const block: Decl;

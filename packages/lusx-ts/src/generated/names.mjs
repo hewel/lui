@@ -1,5 +1,5 @@
-// Canonical name lookup tables for JS/TS -> Gleam `lusx` extraction.
-// GENERATED FROM `spec/lusx-catalog.json` + `spec/tailwind-tokens.json` — DO NOT EDIT BY HAND.
+// Canonical name lookup tables for TypeScript -> Gleam `lusx` extraction.
+// GENERATED FROM `packages/lusx/spec/lusx-catalog.json` + `tailwind-tokens.json` — DO NOT EDIT BY HAND.
 
 export const JS_S_TO_CANONICAL = Object.freeze({
   __proto__: null,

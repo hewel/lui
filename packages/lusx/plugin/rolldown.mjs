@@ -1,6 +1,7 @@
 import { RolldownMagicString } from "rolldown";
 import { parseSync } from "rolldown/utils";
-import { createLusxEngine, renderBundleCss } from "./core.mjs";
+import { createLusxEngine, renderBundleCss } from "./engine.mjs";
+import { createGleamDialect } from "./gleam.mjs";
 
 export function lusxPlugin(options = {}) {
   const fileName = options.fileName ?? "lusx.css";
@@ -9,9 +10,7 @@ export function lusxPlugin(options = {}) {
   const engine = createLusxEngine({
     parseSync,
     createMagicString: (code) => new RolldownMagicString(code),
-    pluginUrl: import.meta.url,
-    // Preserve extraction from existing synthetic Gleam .mjs entrypoints.
-    legacyGleamVirtual: true,
+    dialect: createGleamDialect({ legacyVirtualMjs: true }),
     options,
   });
   const moduleRules = new Map();

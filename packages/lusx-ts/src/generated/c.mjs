@@ -1,5 +1,5 @@
-// Typed color palette and color constructors for `lusx` (JS/TS).
-// GENERATED FROM `spec/tailwind-tokens.json` — DO NOT EDIT BY HAND.
+// Typed color palette and color constructors for `lusx-ts` (TypeScript).
+// GENERATED FROM `packages/lusx/spec/tailwind-tokens.json` — DO NOT EDIT BY HAND.
 import { colorVarName } from "../var.mjs";
 
 function assertFiniteInt(n, name) {

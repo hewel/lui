@@ -1,6 +1,6 @@
-import { attrs, inlineAttrs, style } from "lusx";
-import * as c from "lusx/c";
-import * as s from "lusx/s";
+import { attrs, inlineAttrs, style } from "lusx-ts";
+import * as c from "lusx-ts/c";
+import * as s from "lusx-ts/s";
 
 const panelStyle = style([
   s.flex,

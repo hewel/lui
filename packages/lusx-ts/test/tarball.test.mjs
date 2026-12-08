@@ -90,7 +90,7 @@ async function collectTransitiveDevGraph(server, entryUrls) {
   return [...ids];
 }
 
-describe("lusx packed tarball consumer acceptance", () => {
+describe("lusx-ts packed tarball consumer acceptance", () => {
   test("packs cleanly without build/dev/javascript and builds/runs examples/lusx-vite-ts in isolation", async () => {
     const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), "lusx-tarball-"));
     try {
@@ -169,7 +169,7 @@ describe("lusx packed tarball consumer acceptance", () => {
 
       const appPkgPath = path.join(appDir, "package.json");
       const appPkg = JSON.parse(await fsp.readFile(appPkgPath, "utf8"));
-      appPkg.dependencies = { ...appPkg.dependencies, lusx: `file:${tgzPath}` };
+      appPkg.dependencies = { ...appPkg.dependencies, "lusx-ts": `file:${tgzPath}` };
       await fsp.writeFile(appPkgPath, `${JSON.stringify(appPkg, null, 2)}\n`);
 
       const storeDir = resolvePnpmStoreDir();
@@ -184,7 +184,7 @@ describe("lusx packed tarball consumer acceptance", () => {
       );
 
       const appNodeModules = path.join(appDir, "node_modules");
-      const installedLusxDir = await fsp.realpath(path.join(appNodeModules, "lusx"));
+      const installedLusxDir = await fsp.realpath(path.join(appNodeModules, "lusx-ts"));
       const installedViteDir = await fsp.realpath(path.join(appNodeModules, "vite"));
       const realAppDir = await fsp.realpath(appDir);
       const realRepoRoot = await fsp.realpath(repoRoot);
@@ -248,9 +248,9 @@ describe("lusx packed tarball consumer acceptance", () => {
         const mainTransformed = await server.transformRequest("/src/main.ts");
         assert.ok(mainTransformed?.code, "Expected transformed /src/main.ts in Vite dev");
         assert.equal(
-          mainTransformed.code.includes("lusx/s"),
+          mainTransformed.code.includes("lusx-ts/s"),
           false,
-          "Vite dev transform must prune eliminated lusx/s import",
+          "Vite dev transform must prune eliminated lusx-ts/s import",
         );
 
         const devCssInitial = await server.transformRequest("virtual:lusx.css");
@@ -267,7 +267,7 @@ describe("lusx packed tarball consumer acceptance", () => {
         // Transforming lazy module adds its styles to virtual:lusx.css.
         const lazyTransformed = await server.transformRequest("/src/LazyPanel.ts");
         assert.ok(lazyTransformed?.code, "Expected transformed /src/LazyPanel.ts");
-        assert.equal(lazyTransformed.code.includes("lusx/s"), false);
+        assert.equal(lazyTransformed.code.includes("lusx-ts/s"), false);
 
         const devCssWithLazy = await server.transformRequest("virtual:lusx.css");
         assert.ok(

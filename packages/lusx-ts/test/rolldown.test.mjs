@@ -10,25 +10,26 @@ import { parseSync } from "rolldown/utils";
 import { props, style } from "../dist/index.js";
 import { block } from "../dist/s.js";
 import { lusxPlugin } from "../dist/rolldown.js";
+import { lusxPlugin as gleamLusxPlugin } from "../../lusx/plugin/rolldown.mjs";
 
 const PACKAGE_ROOT = resolve(import.meta.dirname, "..");
-const GLEAM_ROOT = join(PACKAGE_ROOT, "build/dev/javascript/lusx");
+const GLEAM_ROOT = resolve(PACKAGE_ROOT, "../lusx/build/dev/javascript/lusx");
 const BLUE = "oklch(62.3% 0.214 259.815)";
 const RED = "oklch(63.7% 0.237 25.331)";
-const DSL = `import { style, props, attrs, inlineProps, inlineAttrs } from "lusx";
-import * as s from "lusx/s";`;
+const DSL = `import { style, props, attrs, inlineProps, inlineAttrs } from "lusx-ts";
+import * as s from "lusx-ts/s";`;
 
 async function fixture(t, files) {
   const root = await fs.mkdtemp(join(tmpdir(), "lusx-rolldown-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await fs.mkdir(join(root, "node_modules"));
-  await fs.symlink(PACKAGE_ROOT, join(root, "node_modules/lusx"), "junction");
+  await fs.symlink(PACKAGE_ROOT, join(root, "node_modules/lusx-ts"), "junction");
   await fs.writeFile(join(root, "package.json"), '{"type":"module"}');
   await Promise.all(Object.entries(files).map(([name, code]) => fs.writeFile(join(root, name), code)));
   return root;
 }
 
-async function bundle(input, { onUnsupported, sourcemap = false, plugins = [], external } = {}) {
+async function bundle(input, { onUnsupported, sourcemap = false, plugins = [], external, pluginFactory = lusxPlugin } = {}) {
   const warnings = [];
   const transformedById = new Map();
   const build = await rolldown({
@@ -36,7 +37,7 @@ async function bundle(input, { onUnsupported, sourcemap = false, plugins = [], e
     external,
     transform: { jsx: "react" },
     onwarn(warning) { warnings.push(warning); },
-    plugins: [...plugins, lusxPlugin({ onUnsupported }), {
+    plugins: [...plugins, pluginFactory({ onUnsupported }), {
       name: "observe-lusx-transform",
       transform(code, id) {
         transformedById.set(id, code);
@@ -72,13 +73,13 @@ test("compiles TS, TSX and MTS consumers, including value wrappers and parameter
   const root = await fixture(t, {
     "entry.mts": `export * from "./plain.ts";
 export * from "./view.tsx";
-import { inlineProps } from "lusx";
-import * as s from "lusx/s";
+import { inlineProps } from "lusx-ts";
+import * as s from "lusx-ts/s";
 export const mtsCard = inlineProps([s.grid]);`,
     "plain.ts": `${DSL}
-import type { Color, Decl, Style } from "lusx";
-import * as c from "lusx/c";
-import { colorVar } from "lusx/var";
+import type { Color, Decl, Style } from "lusx-ts";
+import * as c from "lusx-ts/c";
+import { colorVar } from "lusx-ts/var";
 const color = c.blue500;
 export const typed: Style = style(([s.p(4), s.bg(color as Color)] as const) satisfies Decl[]);
 export const typedProps = props(typed);
@@ -167,11 +168,11 @@ export const directAttrs = (a, b, c) => inlineAttrs([s.wPx(a()), s.hPx(b()), s.w
 
 test("folds imported TS constants, hoisted getters and initialized arrow getters", async (t) => {
   const root = await fixture(t, {
-    "tokens.ts": `import * as c from "lusx/c";
+    "tokens.ts": `import * as c from "lusx-ts/c";
 export const BRAND = c.blue500;
 export const PAD = 4 as const;`,
     "entry.ts": `${DSL}
-import * as c from "lusx/c";
+import * as c from "lusx-ts/c";
 import { BRAND, PAD } from "./tokens.ts";
 export const imported = props(style([s.bg(BRAND), s.p(PAD)]));
 const getPad = () => 4;
@@ -246,14 +247,14 @@ export const result = /* 日本語 🚀 */ props(style([s.flex])); export const 
 
 test("prunes unused DSL specifiers, redirects root barrel imports, and ships zero Gleam or compiler bytes", async (t) => {
   const root = await fixture(t, {
-    "tokens.ts": `import { colorVar } from "lusx";
-import * as c from "lusx/c";
+    "tokens.ts": `import { colorVar } from "lusx-ts";
+import * as c from "lusx-ts/c";
 export const BRAND = c.blue500;
 export const ACCENT = colorVar("--accent");`,
-    "helpers.ts": `import { attrs, merge, type Style } from "lusx";
+    "helpers.ts": `import { attrs, merge, type Style } from "lusx-ts";
 export const toAttrs = (a: Style, b: Style) => attrs(merge(a, b));`,
     "entry.mjs": `${DSL}
-import * as c from "lusx/c";
+import * as c from "lusx-ts/c";
 import { BRAND, ACCENT } from "./tokens.ts";
 import { toAttrs } from "./helpers.ts";
 export const stat = props(style([s.flex, s.color(c.var(ACCENT))]));
@@ -266,22 +267,22 @@ export const lazy = () => import("./lazy.mjs");`,
   const { chunks, entry, css, transformed, transformedById } = await bundle(input);
   const { program } = parseSync(input, transformed);
   const imports = program.body.filter((stmt) => stmt.type === "ImportDeclaration");
-  assert.ok(!imports.some((stmt) => stmt.source.value === "lusx/s"));
-  assert.ok(!imports.some((stmt) => stmt.source.value === "lusx"), `Expected root "lusx" barrel to be redirected:\n${transformed}`);
-  const runtimeImport = imports.find((stmt) => stmt.source.value === "lusx/runtime" && stmt.specifiers.some((s) => s.type === "ImportSpecifier"));
+  assert.ok(!imports.some((stmt) => stmt.source.value === "lusx-ts/s"));
+  assert.ok(!imports.some((stmt) => stmt.source.value === "lusx-ts"), `Expected root "lusx-ts" barrel to be redirected:\n${transformed}`);
+  const runtimeImport = imports.find((stmt) => stmt.source.value === "lusx-ts/runtime" && stmt.specifiers.some((s) => s.type === "ImportSpecifier"));
   assert.deepEqual(runtimeImport.specifiers.map((s) => s.imported.name), ["props"]);
-  assert.ok(imports.some((stmt) => stmt.source.value === "lusx/c"));
+  assert.ok(imports.some((stmt) => stmt.source.value === "lusx-ts/c"));
   assert.match(transformed, /cond\s*\?\s*BRAND\s*:\s*c\.red500/);
 
-  // Modules without extraction sites (tokens.ts, helpers.ts) must also redirect root "lusx" imports.
+  // Modules without extraction sites (tokens.ts, helpers.ts) must also redirect root "lusx-ts" imports.
   const tokensTransformed = transformedById.get(join(root, "tokens.ts"));
   assert.ok(tokensTransformed, "Expected tokens.ts to be transformed to redirect colorVar");
-  assert.match(tokensTransformed, /from\s+"lusx\/var"/);
-  assert.doesNotMatch(tokensTransformed, /from\s+"lusx"/);
+  assert.match(tokensTransformed, /from\s+"lusx-ts\/var"/);
+  assert.doesNotMatch(tokensTransformed, /from\s+"lusx-ts"/);
   const helpersTransformed = transformedById.get(join(root, "helpers.ts"));
   assert.ok(helpersTransformed, "Expected helpers.ts to be transformed to redirect runtime imports");
-  assert.match(helpersTransformed, /from\s+"lusx\/runtime"/);
-  assert.match(helpersTransformed, /import\s+type\s+\{\s*Style\s*\}\s+from\s+"lusx"/);
+  assert.match(helpersTransformed, /from\s+"lusx-ts\/runtime"/);
+  assert.match(helpersTransformed, /import\s+type\s+\{\s*Style\s*\}\s+from\s+"lusx-ts"/);
 
   const modules = chunks.flatMap((chunk) => Object.entries(chunk.modules));
   const bytes = (pattern) => modules.filter(([id]) => pattern.test(id.replaceAll("\\", "/")))
@@ -333,13 +334,13 @@ export const result = inlineProps([s.p(pad)]);`,
   }
 });
 
-test("Gleam and JS consumers emit identical classes and CSS for the same utilities", async (t) => {
+test("Gleam and TypeScript consumers emit identical classes and CSS for the same utilities", async (t) => {
   const gleamImport = (path) => JSON.stringify(join(GLEAM_ROOT, path));
   const root = await fixture(t, {
-    "js.mjs": `${DSL}
-import * as c from "lusx/c";
-import { colorVar } from "lusx/var";
-export const render = (n) => props(style([s.flex, s.p(4), s.hover([s.bg(c.blue500)]),
+    "ts.ts": `${DSL}
+import * as c from "lusx-ts/c";
+import { colorVar } from "lusx-ts/var";
+export const render = (n: number) => props(style([s.flex, s.p(4), s.hover([s.bg(c.blue500)]),
   s.setColor(colorVar("accent"), c.red500), s.wPx(n)]));`,
     "gleam.mjs": `import * as lx from ${gleamImport("lusx.mjs")};
 import * as s from ${gleamImport("lusx/s.mjs")};
@@ -348,25 +349,28 @@ import { toList } from ${gleamImport("gleam.mjs")};
 export const render = (n) => lx.to_class_string(toList([lx.style(toList([s.flex, s.p(4), s.hover(toList([s.bg(c.blue_500)])),
   s.set_color(lx.color_var("accent"), c.red_500), s.w_px(n)]))]));`,
   });
-  const [js, gleam] = await Promise.all([bundle(join(root, "js.mjs")), bundle(join(root, "gleam.mjs"))]);
-  assert.deepEqual(js.warnings, []);
+  const [ts, gleam] = await Promise.all([
+    bundle(join(root, "ts.ts")),
+    bundle(join(root, "gleam.mjs"), { pluginFactory: gleamLusxPlugin }),
+  ]);
+  assert.deepEqual(ts.warnings, []);
   assert.deepEqual(gleam.warnings, []);
-  assert.match(js.css, /:hover\{background-color:/);
-  assert.match(js.css, /width:var\(--x-/);
-  assert.equal(js.css, gleam.css);
-  assert.equal((await execute(js.entry)).render(12).className, (await execute(gleam.entry)).render(12));
+  assert.match(ts.css, /:hover\{background-color:/);
+  assert.match(ts.css, /width:var\(--x-/);
+  assert.equal(ts.css, gleam.css);
+  assert.equal((await execute(ts.entry)).render(12).className, (await execute(gleam.entry)).render(12));
 });
 
-test("validates overwritten dynamic JS utilities in source order before running later side effects", async (t) => {
+test("validates overwritten dynamic TS utilities in source order before running later side effects", async (t) => {
   const root = await fixture(t, {
-    "entry.mjs": `${DSL}
-import * as c from "lusx/c";
+    "entry.ts": `${DSL}
+import * as c from "lusx-ts/c";
 export const deadOnly = (n) => inlineAttrs([s.wPx(n), s.wFull]);
 export const deadBeforeLive = (first, second) => inlineAttrs([s.wPx(first()), s.hPx(second()), s.wFull]);
 export const reordered = (a, b, cFn) => inlineProps([s.wPx(a()), s.hPx(b()), s.wPx(cFn())]);
-export const deadAlpha = (col, pct, after) => inlineAttrs([s.bg(c.alpha(col(), pct())), s.hPx(after()), s.bg(c.blue500)]);`,
+export const deadAlpha = (col: () => any, pct: () => number, after: () => number) => inlineAttrs([s.bg(c.alpha(col(), pct())), s.hPx(after()), s.bg(c.blue500)]);`,
   });
-  const { entry, css } = await bundle(join(root, "entry.mjs"));
+  const { entry, css } = await bundle(join(root, "entry.ts"));
   const mod = await execute(entry);
 
   // Overwritten dynamic utility still validates integer domain.
@@ -529,42 +533,23 @@ export const result = inlineProps([s.p(PAD)]);`,
   for (const val of varValues) assert.equal(val, "0.5rem");
 });
 
-test("recognizes Gleam list helpers under physical node_modules while keeping JS node_modules guard", async (t) => {
+test("does not statically fold third-party constants from node_modules", async (t) => {
   const root = await fs.mkdtemp(join(tmpdir(), "lusx-phys-nm-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await fs.writeFile(join(root, "package.json"), '{"type":"module"}');
 
-  // Physically copy compiled Gleam output under node_modules/gleam-pkg (NO symlinks!).
-  const gleamJsRoot = join(PACKAGE_ROOT, "build/dev/javascript");
-  const pkgBase = join(root, "node_modules/gleam-pkg");
-  await fs.cp(gleamJsRoot, pkgBase, { recursive: true });
-
-  // Also place a physical JS constant package under node_modules to verify JS guard still holds.
-  await fs.symlink(PACKAGE_ROOT, join(root, "node_modules/lusx"), "junction");
   await fs.mkdir(join(root, "node_modules/third-party-tokens"), { recursive: true });
+  await fs.symlink(PACKAGE_ROOT, join(root, "node_modules/lusx-ts"), "junction");
   await fs.writeFile(join(root, "node_modules/third-party-tokens/package.json"), '{"name":"third-party-tokens","type":"module","exports":"./index.js"}');
   await fs.writeFile(join(root, "node_modules/third-party-tokens/index.js"), "export const PAD = 4;");
 
-  const gleamConsumer = join(pkgBase, "app/consumer.mjs");
-  await fs.mkdir(dirname(gleamConsumer), { recursive: true });
-  await fs.writeFile(gleamConsumer, `
-import * as lx from "../lusx/lusx.mjs";
-import * as s from "../lusx/lusx/s.mjs";
-import { toList } from "../lusx/gleam.mjs";
-export const card = lx.style(toList([s.flex, s.p(4)]));
-`);
-  const jsEntry = join(root, "js-entry.mjs");
-  await fs.writeFile(jsEntry, `${DSL}
+  const tsEntry = join(root, "ts-entry.ts");
+  await fs.writeFile(tsEntry, `${DSL}
 import { PAD } from "third-party-tokens";
 export const dyn = inlineProps([s.p(PAD)]);
 `);
 
-  const gleamRes = await bundle(gleamConsumer);
-  assert.deepEqual(gleamRes.warnings, []);
-  assert.match(gleamRes.css, /display:flex/);
-  assert.match(gleamRes.css, /padding-top:1rem/);
-
-  const jsRes = await bundle(jsEntry);
-  assert.doesNotMatch(jsRes.css, /padding-top:1rem/);
-  assert.match(jsRes.css, /padding-top:var\(--x-/);
+  const tsRes = await bundle(tsEntry);
+  assert.doesNotMatch(tsRes.css, /padding-top:1rem/);
+  assert.match(tsRes.css, /padding-top:var\(--x-/);
 });

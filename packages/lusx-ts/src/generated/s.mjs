@@ -1,8 +1,8 @@
 // Atomic CSS declarations, conditions, theme variable setters, and `unset*`
-// tombstones for `lusx` (JS/TS).
-// GENERATED FROM `spec/lusx-catalog.json` + `spec/tailwind-tokens.json` — DO NOT EDIT BY HAND.
-import { toList } from "../../build/dev/javascript/lusx/gleam.mjs";
-import * as $gs from "../../build/dev/javascript/lusx/lusx/s.mjs";
+// tombstones for `lusx-ts` (TypeScript).
+// GENERATED FROM `packages/lusx/spec/lusx-catalog.json` + `tailwind-tokens.json` — DO NOT EDIT BY HAND.
+import { toList } from "../../../lusx/build/dev/javascript/lusx/gleam.mjs";
+import * as $gs from "../../../lusx/build/dev/javascript/lusx/lusx/s.mjs";
 
 function assertFiniteInt(n, name) {
   if (typeof n !== "number" || !Number.isInteger(n)) {
@@ -162,7 +162,7 @@ export {
   unset_border as unsetBorder,
   unset_rounded as unsetRounded,
   unset_shadow as unsetShadow,
-} from "../../build/dev/javascript/lusx/lusx/s.mjs";
+} from "../../../lusx/build/dev/javascript/lusx/lusx/s.mjs";
 
 export function gridCols(n) {
   assertFiniteInt(n, "gridCols");

@@ -1,7 +1,8 @@
 import { posix } from "node:path";
 import MagicString from "magic-string";
 import { parseSync } from "vite";
-import { createLusxEngine, renderBundleCss, renderCss, stripQuery } from "./core.mjs";
+import { createLusxEngine, renderBundleCss, renderCss, stripQuery } from "../../lusx/plugin/engine.mjs";
+import { PACKAGE_NAME, createTsDialect } from "./ts.mjs";
 
 function fileKey(id) {
   return stripQuery(id).replace(/\\/g, "/");
@@ -136,7 +137,7 @@ export function lusx(options = {}) {
     if (!state) {
       state = {
         engine: createLusxEngine({ parseSync, createMagicString: (code) => new MagicString(code),
-          pluginUrl: import.meta.url, options }),
+          dialect: createTsDialect({ pluginUrl: import.meta.url }), options }),
         moduleRules: new Map(),
         depToOwners: new Map(),
         ownerToDeps: new Map(),
@@ -172,9 +173,9 @@ export function lusx(options = {}) {
     configEnvironment(name, { consumer = name === "client" ? "client" : "server", resolve }) {
       // Extract against the real package in dev and in server builds, where Vite
       // would otherwise resolve the import to an optimizer facade or external ID.
-      const optimizeDeps = { exclude: ["lusx"] };
+      const optimizeDeps = { exclude: [PACKAGE_NAME] };
       return consumer === "server" && resolve?.noExternal !== true
-        ? { optimizeDeps, resolve: { noExternal: ["lusx"] } } : { optimizeDeps };
+        ? { optimizeDeps, resolve: { noExternal: [PACKAGE_NAME] } } : { optimizeDeps };
     },
     configResolved(resolved) {
       config = resolved;

@@ -1,43 +1,8 @@
 import { readFile, realpath, stat } from "node:fs/promises";
-import * as nodeModule from "node:module";
-import { basename, dirname, extname, isAbsolute, relative, resolve as resolvePath } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { dirname, extname, isAbsolute, relative, resolve as resolvePath } from "node:path";
 
-const GLEAM_MODULES = new Map([
-  ["lusx.mjs", "lusx"],
-  ["lusx/s.mjs", "lusx/s"],
-  ["lusx/c.mjs", "lusx/c"],
-  ["lusx/var.mjs", "lusx/var"],
-]);
-const JS_MODULES = new Map([
-  ["dist/index.js", "lusx"], ["js/index.mjs", "lusx"],
-  ["dist/s.js", "lusx/s"], ["js/generated/s.mjs", "lusx/s"],
-  ["dist/c.js", "lusx/c"], ["js/generated/c.mjs", "lusx/c"],
-  ["dist/var.js", "lusx/var"], ["js/var.mjs", "lusx/var"],
-]);
-const JS_RUNTIME = "lusx/runtime";
-const JS_VAR = "lusx/var";
-const JS_RUNTIME_EXPORTS = new Set([
-  "empty", "merge", "props", "attrs", "resolve", "toClassString",
-  "activeSlotCount", "slotClass", "slotVar",
-]);
-const JS_VAR_EXPORTS = new Set(["colorVar", "lenVar"]);
-const DSL_IMPORTS = new Set(JS_MODULES.values());
-const LIST_HELPERS = ["toList", "prepend", "Empty", "List$Empty$const"];
-const STYLE = { kind: "CallKind$StyleCall$const", arity: 1, emission: "style" };
-const CALL_SITES = {
-  gleam: new Map([
-    ["style", STYLE],
-    ["inline", { kind: "CallKind$InlineCall$const", arity: 2, emission: "targetInline", submodule: "html" }],
-    ["part_inline", { kind: "CallKind$PartInlineCall$const", arity: 2, emission: "targetInline", submodule: "part" }],
-  ]),
-  js: new Map([
-    ["style", STYLE],
-    ["inlineProps", { kind: "CallKind$InlinePropsCall$const", arity: 1, emission: "objectInline", propKind: "props" }],
-    ["inlineAttrs", { kind: "CallKind$InlineAttrsCall$const", arity: 1, emission: "objectInline", propKind: "attrs" }],
-  ]),
-};
-const LANGUAGES = new Map([
+export const STYLE_CALL = { kind: "CallKind$StyleCall$const", arity: 1, emission: "style" };
+export const DEFAULT_LANGUAGES = new Map([
   [".js", "js"], [".mjs", "js"], [".ts", "ts"], [".mts", "ts"], [".tsx", "tsx"],
 ]);
 const TYPE_ONLY = new Set([
@@ -47,48 +12,16 @@ const TYPE_ONLY = new Set([
 const TRANSPARENT = new Set([
   "TSAsExpression", "TSSatisfiesExpression", "TSTypeAssertion", "TSNonNullExpression", "ParenthesizedExpression",
 ]);
-const DEFAULT_BINDING = Symbol("default");
-const NAMESPACE = Symbol("namespace");
-const AMBIGUOUS = Symbol("ambiguous export");
+export const DEFAULT_BINDING = Symbol("default");
+export const NAMESPACE = Symbol("namespace");
+export const AMBIGUOUS = Symbol("ambiguous export");
 
-let watchGeneration = 0;
-let watchResolverRegistered = false;
-
-function resolvePlannerWatch(specifier, context, nextResolve) {
-  const { parentURL } = context;
-  if (parentURL?.startsWith("file:") && parentURL.includes("?lusx_watch=") && specifier.startsWith(".")) {
-    const parent = new URL(parentURL);
-    const root = new URL(parent.pathname.endsWith("/gleam.mjs") ? "./" : "../../", parent);
-    const dep = new URL(specifier, parent);
-    if (dep.href.startsWith(root.href)) {
-      const path = dep.href.slice(root.href.length);
-      if (path === "lusx/internal/planner.mjs" || path === "lusx/internal/catalog.mjs" || path === "gleam.mjs") {
-        dep.search = parent.search;
-        return nextResolve(dep.href, context);
-      }
-    }
-  }
-  return nextResolve(specifier, context);
-}
-
-function registerPlannerWatchResolver() {
-  if (watchResolverRegistered) return;
-  // The planner and the emitter must use the same catalog constructors.
-  if (nodeModule.registerHooks) {
-    nodeModule.registerHooks({ resolve: resolvePlannerWatch });
-  } else {
-    const source = `${resolvePlannerWatch}\nexport { resolvePlannerWatch as resolve };`;
-    nodeModule.register(`data:text/javascript,${encodeURIComponent(source)}`);
-  }
-  watchResolverRegistered = true;
-}
-
-function memo(map, key, create) {
+export function memo(map, key, create) {
   if (!map.has(key)) map.set(key, create());
   return map.get(key);
 }
 
-async function isFile(path) {
+export async function isFile(path) {
   return (await stat(path).catch(() => null))?.isFile() === true;
 }
 
@@ -96,23 +29,23 @@ export function stripQuery(id) {
   return id.split(/[?#]/, 1)[0];
 }
 
-function scriptPath(id) {
+export function scriptPath(id, languages = DEFAULT_LANGUAGES) {
   if (!id || id.startsWith("\0") || /[?&](raw|url|worker|sharedworker|inline)(?:&|$)/.test(id.split("#", 1)[0])) return null;
   const path = stripQuery(id);
-  return LANGUAGES.has(extname(path)) ? path : null;
+  return languages.has(extname(path)) ? path : null;
 }
 
-function posix(path) {
+export function posix(path) {
   return path.replace(/\\/g, "/");
 }
 
-function toPosixRelativeImport(fromFile, toFile) {
+export function toPosixRelativeImport(fromFile, toFile) {
   let rel = posix(isAbsolute(fromFile) ? relative(dirname(fromFile), toFile) : toFile);
   if (!isAbsolute(rel) && !rel.startsWith("./") && !rel.startsWith("../")) rel = "./" + rel;
   return rel;
 }
 
-function forEachChild(node, visit) {
+export function forEachChild(node, visit) {
   for (const [key, child] of Object.entries(node)) {
     if (Array.isArray(child)) {
       for (const item of child) if (item?.type) visit(item, key);
@@ -122,7 +55,7 @@ function forEachChild(node, visit) {
   }
 }
 
-function unwrap(node) {
+export function unwrap(node) {
   while (TRANSPARENT.has(node?.type)) node = node.expression;
   return node;
 }
@@ -151,7 +84,7 @@ function forEachPatternBinding(node, visit) {
   }
 }
 
-function isShadowed(name, scope) {
+export function isShadowed(name, scope) {
   for (; scope.parent; scope = scope.parent) {
     if (scope.bindings.has(name)) return true;
   }
@@ -381,7 +314,7 @@ function indexScopes(ast, imports, collectSites = true) {
     .sort((a, b) => a.start - b.start) };
 }
 
-function importRef(node, scope, imports) {
+export function importRef(node, scope, imports) {
   node = unwrap(node);
   if (node?.type === "Identifier" && !isShadowed(node.name, scope)) {
     const binding = imports.get(node.name);
@@ -409,35 +342,6 @@ function collectImports(staticImports) {
   return imports;
 }
 
-async function projectList(outer, helper, mode, project, unsupported, { planner, toList, prepend }) {
-  const node = unwrap(outer);
-  if (mode === "gleam" && node.type === "NewExpression" && helper === "Empty") {
-    return node.arguments.length === 0 ? new planner.LitList(toList([])) : unsupported();
-  }
-  const args = node.arguments;
-  if (mode === "gleam" && node.type === "CallExpression" && helper === "prepend") {
-    if (args.length !== 2 || args[0].type === "SpreadElement") return unsupported();
-    const item = await project(args[0]);
-    if (!item) return null;
-    const rest = await project(args[1]);
-    return rest instanceof planner.LitList ? new planner.LitList(prepend(item, rest.items)) : unsupported();
-  }
-  const array = mode === "js" && node.type === "ArrayExpression" ? node
-    : mode === "gleam" && node.type === "CallExpression" && helper === "toList" ? unwrap(args[0]) : null;
-  if (!array && helper !== "toList") return null;
-  if (array?.type !== "ArrayExpression" || (mode === "gleam" && args.length > 2)) return unsupported();
-  const items = [];
-  for (const element of array.elements) {
-    if (!element || element.type === "SpreadElement") return unsupported();
-    const item = await project(element);
-    if (!item) return null;
-    items.push(item);
-  }
-  if (mode === "js" || args.length === 1) return new planner.LitList(toList(items));
-  const rest = await project(args[1]);
-  return rest instanceof planner.LitList ? new planner.LitList(toList(items, rest.items)) : unsupported();
-}
-
 function extractLiteral(outer) {
   const node = unwrap(outer);
   if (node.type === "Literal" && !node.regex) return node.value;
@@ -449,31 +353,11 @@ function extractLiteral(outer) {
   return undefined;
 }
 
-function canonicalName({ mode, kind }, name, compiler) {
-  if (mode === "gleam") return name.endsWith("$") ? name.slice(0, -1) : name;
-  if (kind === "lusx/s") return compiler.JS_S_TO_CANONICAL[name];
-  if (kind === "lusx/c") return compiler.JS_C_TO_CANONICAL[name];
-  if (kind === "lusx/var" || kind === "lusx") return compiler.JS_VAR_TO_CANONICAL[name];
-  return undefined;
-}
-
-function utilityConst(mod, exported, compiler) {
-  const name = canonicalName(mod, exported, compiler);
+function utilityConst(mod, exported, compiler, dialect) {
+  const name = dialect.canonicalName(mod, exported, compiler);
   if (!name) return null;
   if (mod.kind === "lusx/s") return new compiler.planner.LusxSConst(name);
   if (mod.kind === "lusx/c") return new compiler.planner.LusxCConst(name);
-  return null;
-}
-
-function tokenConstructor(kind, name, init, planner) {
-  if (kind !== "lusx/var" && kind !== "lusx") return null;
-  if (init) {
-    if (kind === "lusx/var" && name === "ColorVar") return planner.LusxColorVar;
-    if (kind === "lusx/var" && name === "LenVar") return planner.LusxLenVar;
-  } else {
-    if (name === "color_var" || (kind === "lusx/var" && name === "ColorVar$ColorVar")) return planner.LusxColorVar;
-    if (name === "len_var" || (kind === "lusx/var" && name === "LenVar$LenVar")) return planner.LusxLenVar;
-  }
   return null;
 }
 
@@ -503,7 +387,7 @@ function collectRuntimeDeps(ast) {
   return deps;
 }
 
-async function computePurePrefixEnd(ast, imports, resolveBinding, compiler, isCyclic) {
+async function computePurePrefixEnd(ast, imports, resolveBinding, compiler, dialect, isCyclic) {
   if (await isCyclic()) return -Infinity;
   const declared = new Set(imports.keys());
   const topScope = { parent: null, bindings: declared };
@@ -537,8 +421,8 @@ async function computePurePrefixEnd(ast, imports, resolveBinding, compiler, isCy
         if (!ref) return false;
         const mod = (await resolveBinding(ref.binding))?.mod;
         if (!mod) return false;
-        const name = canonicalName(mod, ref.name, compiler);
-        const isToken = Boolean(tokenConstructor(mod.kind, name, node.type === "NewExpression", compiler.planner));
+        const name = dialect.canonicalName(mod, ref.name, compiler);
+        const isToken = Boolean(dialect.tokenConstructor(mod.kind, name, node.type === "NewExpression", compiler.planner));
         const isColorCall = node.type === "CallExpression" && mod.kind === "lusx/c" &&
           (name === "hex" || name === "oklch" || name === "alpha" || name === "var");
         if (!isToken && !isColorCall) return false;
@@ -594,7 +478,7 @@ async function computePurePrefixEnd(ast, imports, resolveBinding, compiler, isCy
   return end;
 }
 
-function createProjector({ imports, consts, moduleScope, resolveBinding, lookupImported, listHelper, compiler, host, getPurePrefixEnd }) {
+function createProjector({ imports, consts, moduleScope, resolveBinding, lookupImported, compiler, host, dialect, getPurePrefixEnd, listHelpers }) {
   const { planner, toList } = compiler;
   const values = new Map();
   const active = new Set();
@@ -604,12 +488,12 @@ function createProjector({ imports, consts, moduleScope, resolveBinding, lookupI
     const decl = consts.get(name);
     if (!decl || Boolean(decl.getter) !== getter) return null;
     if (decl.initEnd > before) {
-      return site && getter && host.mode === "js"
+      return site && getter && dialect.rejectMutableArrayConsts
         ? new planner.UnsupportedExpr(site.start, `getter "${name}" is used before initialization`)
         : null;
     }
     // An array initializer is not immutable just because its binding is const.
-    if (host.mode === "js" && !getter && unwrap(decl.expr).type === "ArrayExpression") return null;
+    if (dialect.rejectMutableArrayConsts && !getter && unwrap(decl.expr).type === "ArrayExpression") return null;
     // Getter bodies execute at the use site; const initializers at their own position.
     const cacheable = !getter || before === Infinity;
     if (cacheable && values.has(decl)) return values.get(decl);
@@ -617,7 +501,7 @@ function createProjector({ imports, consts, moduleScope, resolveBinding, lookupI
     active.add(decl);
     try {
       const value = await project(decl.expr, moduleScope, null, getter ? before : undefined);
-      if (host.mode === "js" && !getter && value instanceof planner.LitList) return null;
+      if (dialect.rejectMutableArrayConsts && !getter && value instanceof planner.LitList) return null;
       if (cacheable) values.set(decl, value);
       return value;
     } finally {
@@ -648,7 +532,6 @@ function createProjector({ imports, consts, moduleScope, resolveBinding, lookupI
       return Number.isInteger(literal) ? new planner.LitInt(literal) : new planner.LitFloat(literal);
     }
 
-    const { mode } = host;
     const call = node.type === "CallExpression" && !node.optional;
     const init = node.type === "NewExpression";
     const subject = unwrap(call || init ? node.callee : node);
@@ -657,20 +540,14 @@ function createProjector({ imports, consts, moduleScope, resolveBinding, lookupI
     const mod = resolved?.mod;
     const projectChild = (child) => project(child, scope, site, before);
     const unsupported = (reason) => site ? new planner.UnsupportedExpr(site.start, reason) : null;
-    const list = (helper) => projectList(node, helper, mode, projectChild,
-      () => unsupported(mode === "gleam" ? "declarations are not a statically known Gleam list"
-        : "declaration arrays cannot contain holes or spreads"), compiler);
 
-    if (mode === "js" && node.type === "ArrayExpression") return list();
-    if (mode === "gleam" && resolved?.path && !resolved.external && ref && LIST_HELPERS.includes(ref.name) &&
-        await listHelper(resolved.path, ref.name)) {
-      if (!call && !init && ref.name === "List$Empty$const") return new planner.LitList(toList([]));
-      const value = await list(ref.name);
-      if (value) return value;
-    }
+    const listVal = await dialect.projectList({
+      node, call, init, ref, resolved, project: projectChild, unsupported, compiler, helpers: listHelpers,
+    });
+    if (listVal) return listVal;
 
     if (!call && !init) {
-      const constant = (matchesHost(mod) && utilityConst(mod, ref.name, compiler)) ||
+      const constant = (matchesHost(mod) && utilityConst(mod, ref.name, compiler, dialect)) ||
         await lookup(ref, resolved, node, scope, false, before);
       if (constant) return constant;
     } else {
@@ -680,8 +557,8 @@ function createProjector({ imports, consts, moduleScope, resolveBinding, lookupI
         if (value) return value;
       }
       if (matchesHost(mod)) {
-        const name = canonicalName(mod, ref.name, compiler);
-        const token = tokenConstructor(mod.kind, name, init, planner);
+        const name = dialect.canonicalName(mod, ref.name, compiler);
+        const token = dialect.tokenConstructor(mod.kind, name, init, planner);
         if (token) {
           if (args.length !== 1 || args[0].type === "SpreadElement") return unsupported(`invalid ${name} arguments`);
           const value = await project(args[0], scope, null, before);
@@ -713,7 +590,7 @@ function getterExpression(body) {
   return body.body.length === 1 && ret.type === "ReturnStatement" ? ret.argument : null;
 }
 
-function scanTopLevelConsts(ast, getReassigned, mode) {
+function scanTopLevelConsts(ast, getReassigned, arrowGetters) {
   let reassigned;
   const consts = new Map();
   for (const stmt of ast.body) {
@@ -724,7 +601,7 @@ function scanTopLevelConsts(ast, getReassigned, mode) {
       for (const d of decl.declarations) {
         if (d.id.type !== "Identifier" || !d.init) continue;
         const init = unwrap(d.init);
-        if (mode === "js" && init.type === "ArrowFunctionExpression" && !init.async && init.params.length === 0) {
+        if (arrowGetters && init.type === "ArrowFunctionExpression" && !init.async && init.params.length === 0) {
           const expr = getterExpression(init.body);
           if (expr) consts.set(d.id.name, { expr, initEnd: d.init.end, getter: true });
         } else {
@@ -740,7 +617,7 @@ function scanTopLevelConsts(ast, getReassigned, mode) {
       if (isDefault) consts.set(DEFAULT_BINDING, getter);
     } else if (isDefault) {
       const init = unwrap(decl);
-      if (mode === "js" && init.type === "ArrowFunctionExpression" && !init.async && init.params.length === 0) {
+      if (arrowGetters && init.type === "ArrowFunctionExpression" && !init.async && init.params.length === 0) {
         const expr = getterExpression(init.body);
         if (expr) consts.set(DEFAULT_BINDING, { expr, initEnd: decl.end, getter: true });
       } else {
@@ -759,7 +636,7 @@ function hasIifeHazard(node) {
   return hazard;
 }
 
-function createFormatters(catalog) {
+export function createFormatters(catalog) {
   return new Map([
     [catalog.FmtSpace, "__fmt_space"],
     [catalog.FmtPx, "__fmt_px"],
@@ -777,23 +654,8 @@ function createFormatters(catalog) {
   ]);
 }
 
-function inlineNeedsSlotSort(evalSteps, slotOrder) {
-  const order = new Map();
-  for (const step of evalSteps) {
-    for (const target of step.surviving_targets) order.set(target.slot_key, order.size);
-  }
-  let previous = -1;
-  for (const slot of slotOrder) {
-    const index = order.get(slot);
-    if (index === undefined) continue;
-    if (index < previous) return true;
-    previous = index;
-  }
-  return false;
-}
-
-function emitSite(site, runtimeExprs, slice, fresh, rt, lui, hoisted) {
-  const { plan, target, emission, propKind, compiler, host } = site;
+function emitSite(site, runtimeExprs, slice, fresh, rt, extra, hoisted, dialect) {
+  const { plan, target, emission, compiler } = site;
   const { planner, Empty, Some, formatters } = compiler;
   const { needs_iife, static_slots, eval_steps, inline_classes, slot_order } = plan;
   const statements = needs_iife ? [] : null;
@@ -812,7 +674,8 @@ function emitSite(site, runtimeExprs, slice, fresh, rt, lui, hoisted) {
   }
 
   const dyns = [];
-  const pairsBySlot = emission === "objectInline" && rt && inlineNeedsSlotSort(eval_steps, slot_order) ? new Map() : null;
+  const sortInline = emission !== "style" && rt && dialect.shouldSortInlineSlots?.(site, eval_steps, slot_order);
+  const pairsBySlot = sortInline ? new Map() : null;
   const formatParams = pairsBySlot && !needs_iife ? [] : null;
   const formatArgs = formatParams && [];
   let deadCount = 0;
@@ -820,10 +683,10 @@ function emitSite(site, runtimeExprs, slice, fresh, rt, lui, hoisted) {
   for (const { eval_expr_ids, fmt, operands, surviving_targets } of eval_steps) {
     if (surviving_targets instanceof Empty) {
       if (needs_iife) {
-        if (host.mode === "js") {
+        if (dialect.validateDeadEvalSteps) {
           const formatter = formatters.get(fmt.constructor);
           if (!formatter) throw new Error("Unknown lusx runtime formatter");
-          // Evaluate and validate overwritten JS utilities in source order; discard only the dead slot write.
+          // Evaluate and validate overwritten utilities in source order; discard only the dead slot write.
           statements.push(`${rt}.${formatter}(${Array.from(operands, operand).join(", ")});`);
         } else {
           for (const id of eval_expr_ids) {
@@ -852,8 +715,6 @@ function emitSite(site, runtimeExprs, slice, fresh, rt, lui, hoisted) {
         dyns.push(`${rt}.__dm(${JSON.stringify(specs)}, ${value})`);
       }
     } else if (pairsBySlot) {
-      // attrs serializes variables in slot order. Evaluate each formatter once,
-      // before arranging the pairs independently of source evaluation order.
       let ref = value;
       if (!needs_iife) {
         ref = fresh(`_v${valCount++}`);
@@ -889,17 +750,7 @@ function emitSite(site, runtimeExprs, slice, fresh, rt, lui, hoisted) {
   } else {
     const empty = inline_classes instanceof Empty;
     const classes = empty ? '""' : JSON.stringify(inline_classes.toArray().join(" "));
-    if (emission === "objectInline") {
-      const props = propKind === "props";
-      body = dyns.length ? `${rt}.${props ? "__inlineProps" : "__inlineAttrs"}(${classes}, [${dyns.join(", ")}])`
-        : empty ? "({})" : `({ ${props ? "className" : "class"}: ${classes} })`;
-    } else if (dyns.length) {
-      body = `${rt}.__apply_inline(${targetName}, ${classes}, [${dyns.join(", ")}], ${lui}.class$, ${lui}.style)`;
-    } else if (!empty) {
-      body = `${lui}.class$(${targetName}, ${classes})`;
-    } else {
-      body = needs_iife ? targetName : `(0, ${targetName})`;
-    }
+    body = dialect.emitInlineBody({ site, targetName, empty, classes, dyns, rt, extra, needs_iife });
   }
   if (formatParams?.length) body = `((${formatParams.join(", ")}) => ${body})(${formatArgs.join(", ")})`;
   return needs_iife ? `(() => { ${statements.join(" ")} return ${body}; })()` : body;
@@ -917,7 +768,7 @@ function nestCallSites(sites) {
   return roots;
 }
 
-function recordMemberAccess(usedMemberProps, name, memberProp) {
+export function recordMemberAccess(usedMemberProps, name, memberProp) {
   if (!usedMemberProps) return;
   if (!memberProp) {
     usedMemberProps.set(name, null);
@@ -929,7 +780,7 @@ function recordMemberAccess(usedMemberProps, name, memberProp) {
   else usedMemberProps.set(name, new Set([memberProp]));
 }
 
-function mergeMemberAccesses(target, source) {
+export function mergeMemberAccesses(target, source) {
   if (!target || !source) return;
   for (const [name, props] of source) {
     if (props === null) target.set(name, null);
@@ -937,7 +788,7 @@ function mergeMemberAccesses(target, source) {
   }
 }
 
-function retainReferences(references, start, end, used, usedMemberProps) {
+export function retainReferences(references, start, end, used, usedMemberProps) {
   let lo = 0;
   let hi = references.length;
   while (lo < hi) {
@@ -967,159 +818,6 @@ function sliceExpression(code, expr, edits, references, used, usedMemberProps) {
   text += code.slice(start, expr.end);
   retainReferences(references, start, expr.end, used, usedMemberProps);
   return expr.type === "SequenceExpression" ? `(${text})` : text;
-}
-
-function formatTypeSpecifier(code, importedNode, localNode) {
-  const importedRaw = code.slice(importedNode.start, importedNode.end);
-  const localRaw = code.slice(localNode.start, localNode.end);
-  return importedRaw === localRaw ? localRaw : `${importedRaw} as ${localRaw}`;
-}
-
-function exportName(node) {
-  return node?.type === "Identifier" ? node.name : node?.value;
-}
-
-async function rewriteImports(ast, code, ms, resolved, used, usedMemberProps, pruneUnused, resolveSubpath) {
-  let changed = false;
-  for (const stmt of ast.body) {
-    if (stmt.type === "ImportDeclaration") {
-      if (stmt.importKind === "type" || stmt.specifiers.length === 0) continue;
-      if (stmt.attributes?.length) continue;
-      const mod = resolved.get(stmt.source.value);
-      if (mod?.mode !== "js" || !DSL_IMPORTS.has(mod.kind)) continue;
-      const kept = pruneUnused
-        ? stmt.specifiers.filter((s) => s.importKind === "type" || used.has(s.local.name))
-        : stmt.specifiers;
-      if (kept.length === 0) {
-        ms.remove(stmt.start, stmt.end);
-        changed = true;
-        continue;
-      }
-      const origSource = code.slice(stmt.source.start, stmt.source.end);
-      if (mod.kind !== "lusx") {
-        if (kept.length === stmt.specifiers.length) continue;
-        const typeSpecs = [];
-        const leading = [];
-        const named = [];
-        for (const spec of kept) {
-          if (spec.importKind === "type") {
-            typeSpecs.push(formatTypeSpecifier(code, spec.imported, spec.local));
-          } else {
-            const text = code.slice(spec.start, spec.end);
-            (spec.type === "ImportSpecifier" ? named : leading).push(text);
-          }
-        }
-        const out = [];
-        if (typeSpecs.length) out.push(`import type { ${typeSpecs.join(", ")} } from ${origSource};`);
-        if (leading.length || named.length) {
-          if (named.length) leading.push(`{ ${named.join(", ")} }`);
-          out.push(`import ${leading.join(", ")} from ${origSource};`);
-        }
-        ms.overwrite(stmt.start, stmt.end, out.join("\n"));
-        changed = true;
-        continue;
-      }
-
-      // Root "lusx" barrel: redirect proven runtime-only exports to "lusx/runtime"
-      // and token constructors to "lusx/var" so native ESM dev never loads dist/_uncompiled.js.
-      const typeSpecs = [];
-      const runtimeSpecs = [];
-      const varSpecs = [];
-      const runtimeNs = [];
-      const varNs = [];
-      const rootLeading = [];
-      const rootNamed = [];
-      for (const spec of kept) {
-        if (spec.importKind === "type") {
-          typeSpecs.push(formatTypeSpecifier(code, spec.imported, spec.local));
-          continue;
-        }
-        if (spec.type === "ImportSpecifier") {
-          const imported = exportName(spec.imported);
-          const text = code.slice(spec.start, spec.end);
-          if (JS_RUNTIME_EXPORTS.has(imported)) runtimeSpecs.push(text);
-          else if (JS_VAR_EXPORTS.has(imported)) varSpecs.push(text);
-          else rootNamed.push(text);
-          continue;
-        }
-        if (spec.type === "ImportNamespaceSpecifier") {
-          const props = usedMemberProps?.get(spec.local.name);
-          const text = code.slice(spec.start, spec.end);
-          if (props instanceof Set && props.size > 0) {
-            if ([...props].every((p) => JS_RUNTIME_EXPORTS.has(p))) {
-              runtimeNs.push(text);
-              continue;
-            }
-            if ([...props].every((p) => JS_VAR_EXPORTS.has(p))) {
-              varNs.push(text);
-              continue;
-            }
-          }
-          rootLeading.push(text);
-          continue;
-        }
-        rootLeading.push(code.slice(spec.start, spec.end));
-      }
-
-      const redirected = runtimeSpecs.length > 0 || varSpecs.length > 0 || runtimeNs.length > 0 || varNs.length > 0;
-      const onlyTypesLeft = typeSpecs.length > 0 && rootLeading.length === 0 && rootNamed.length === 0;
-      if (!redirected && kept.length === stmt.specifiers.length && !onlyTypesLeft) continue;
-
-      const out = [];
-      if (typeSpecs.length) out.push(`import type { ${typeSpecs.join(", ")} } from ${origSource};`);
-      if (runtimeNs.length || runtimeSpecs.length) {
-        const rtSpec = JSON.stringify(await resolveSubpath(mod, JS_RUNTIME, "dist/runtime.js", "js/runtime.mjs"));
-        for (const ns of runtimeNs) out.push(`import ${ns} from ${rtSpec};`);
-        if (runtimeSpecs.length) out.push(`import { ${runtimeSpecs.join(", ")} } from ${rtSpec};`);
-      }
-      if (varNs.length || varSpecs.length) {
-        const varSpec = JSON.stringify(await resolveSubpath(mod, JS_VAR, "dist/var.js", "js/var.mjs"));
-        for (const ns of varNs) out.push(`import ${ns} from ${varSpec};`);
-        if (varSpecs.length) out.push(`import { ${varSpecs.join(", ")} } from ${varSpec};`);
-      }
-      if (rootLeading.length || rootNamed.length) {
-        const parts = [...rootLeading, ...(rootNamed.length ? [`{ ${rootNamed.join(", ")} }`] : [])];
-        out.push(`import ${parts.join(", ")} from ${origSource};`);
-      }
-      ms.overwrite(stmt.start, stmt.end, out.join("\n"));
-      changed = true;
-    } else if (stmt.type === "ExportNamedDeclaration" && stmt.source && stmt.exportKind !== "type" && stmt.specifiers.length > 0) {
-      if (stmt.attributes?.length) continue;
-      const mod = resolved.get(stmt.source.value);
-      if (mod?.mode !== "js" || mod.kind !== "lusx") continue;
-      const origSource = code.slice(stmt.source.start, stmt.source.end);
-      const typeSpecs = [];
-      const runtimeSpecs = [];
-      const varSpecs = [];
-      const rootSpecs = [];
-      for (const spec of stmt.specifiers) {
-        if (spec.exportKind === "type") {
-          typeSpecs.push(formatTypeSpecifier(code, spec.local, spec.exported));
-          continue;
-        }
-        const imported = exportName(spec.local);
-        const text = code.slice(spec.start, spec.end);
-        if (JS_RUNTIME_EXPORTS.has(imported)) runtimeSpecs.push(text);
-        else if (JS_VAR_EXPORTS.has(imported)) varSpecs.push(text);
-        else rootSpecs.push(text);
-      }
-      if (!runtimeSpecs.length && !varSpecs.length) continue;
-      const out = [];
-      if (typeSpecs.length) out.push(`export type { ${typeSpecs.join(", ")} } from ${origSource};`);
-      if (runtimeSpecs.length) {
-        const rtSpec = JSON.stringify(await resolveSubpath(mod, JS_RUNTIME, "dist/runtime.js", "js/runtime.mjs"));
-        out.push(`export { ${runtimeSpecs.join(", ")} } from ${rtSpec};`);
-      }
-      if (varSpecs.length) {
-        const varSpec = JSON.stringify(await resolveSubpath(mod, JS_VAR, "dist/var.js", "js/var.mjs"));
-        out.push(`export { ${varSpecs.join(", ")} } from ${varSpec};`);
-      }
-      if (rootSpecs.length) out.push(`export { ${rootSpecs.join(", ")} } from ${origSource};`);
-      ms.overwrite(stmt.start, stmt.end, out.join("\n"));
-      changed = true;
-    }
-  }
-  return changed;
 }
 
 function injectionPoint(ast, code) {
@@ -1163,19 +861,12 @@ export function renderBundleCss(moduleRules, bundle) {
   return renderCss(included.values());
 }
 
-export function createLusxEngine({ parseSync, createMagicString, pluginUrl = import.meta.url,
-  legacyGleamVirtual = false, options = {} }) {
+export function createLusxEngine({ parseSync, createMagicString, dialect, options = {} }) {
+  const languages = dialect.languages ?? DEFAULT_LANGUAGES;
   const resolutionCache = new Map();
-  const gleamRoots = new Map();
-  const containingRoots = new Map();
-  const packageNames = new Map();
   const realPaths = new Map();
   const classifications = new Map();
   const moduleCache = new Map();
-  const gleamCache = new Map();
-  const plannerCache = new Map();
-  let plannerGeneration = 0;
-  let hostCompiler;
 
   function compilerConfig(planner, catalog) {
     const mode = options.darkMode;
@@ -1184,99 +875,25 @@ export function createLusxEngine({ parseSync, createMagicString, pluginUrl = imp
     return { planner, darkMode, formatters: createFormatters(catalog) };
   }
 
-  async function loadHostCompiler() {
-    for (const path of ["./_compiler.js", "../dist/_compiler.js", "../js/compiler.mjs"]) {
-      const candidate = new URL(path, pluginUrl);
-      if (!await isFile(fileURLToPath(candidate))) continue;
-      const abi = await import(candidate);
-      const { planner, catalog, gleam: { Empty, prepend, toList }, option: { Some } } = abi;
-      return { ...abi, ...compilerConfig(planner, catalog), Empty, prepend, toList, Some, watched: [] };
-    }
-    throw new Error("[lusx] Cannot find the host compiler; build the lusx package first.");
-  }
-
-  function getHostCompiler() {
-    return hostCompiler ??= loadHostCompiler().catch((err) => {
-      hostCompiler = undefined;
-      throw err;
-    });
-  }
-
-  function loadCompiler({ mode, root }) {
-    if (mode === "js") return getHostCompiler();
-    return memo(plannerCache, root, async () => {
-      if (!await isFile(resolvePath(root, "lusx/internal/planner.mjs"))) return getHostCompiler();
-      const generation = plannerGeneration;
-      const base = pathToFileURL(root + "/");
-      const urls = ["lusx/internal/planner.mjs", "lusx/internal/catalog.mjs", "gleam.mjs"].map((path) => new URL(path, base));
-      if (generation > 0) {
-        registerPlannerWatchResolver();
-        for (const url of urls) url.searchParams.set("lusx_watch", generation);
-      }
-      const [planner, catalog, { Empty, prepend, toList }, { Some }] = await Promise.all([
-        ...urls.map((url) => import(url)),
-        import(new URL("../gleam_stdlib/gleam/option.mjs", base)),
-      ]);
-      return { ...compilerConfig(planner, catalog), Empty, prepend, toList, Some, watched: urls.map(fileURLToPath) };
-    });
-  }
-
   function resetScanCaches() {
-    for (const cache of [resolutionCache, gleamRoots, containingRoots, packageNames, realPaths,
-      classifications, moduleCache, gleamCache, plannerCache]) cache.clear();
+    for (const cache of [resolutionCache, realPaths, classifications, moduleCache]) cache.clear();
+    dialect.resetCaches?.();
   }
 
   function watchChange() {
-    plannerGeneration = ++watchGeneration;
+    dialect.watchChange?.();
     resetScanCaches();
   }
 
-  function resolvePackageExportTarget(entry) {
-    if (typeof entry === "string") return entry;
-    if (entry && typeof entry === "object") {
-      for (const key of ["import", "default", "module"]) {
-        const target = resolvePackageExportTarget(entry[key]);
-        if (target) return target;
-      }
-    }
-    return null;
+  function physicalPath(path) {
+    return memo(realPaths, path, () => realpath(path).catch(() => resolvePath(path)));
   }
 
-  async function resolveExternalLusx(id, spec, resolvedId) {
-    if (resolvedId && isAbsolute(resolvedId)) return resolvedId;
-    const raw = stripQuery(spec);
-    if (!raw || raw.startsWith(".") || raw.startsWith("/") || raw.startsWith("\0") || raw.includes(":")) return null;
-    const parts = raw.split("/");
-    const pkgName = raw.startsWith("@") ? (parts.length >= 2 ? `${parts[0]}/${parts[1]}` : null) : parts[0];
-    if (!pkgName) return null;
-    const subParts = parts.slice(raw.startsWith("@") ? 2 : 1);
-    const subpath = subParts.length ? `./${subParts.join("/")}` : ".";
-    const fromPath = stripQuery(id.startsWith("\0") ? id.slice(1) : id);
-    if (!isAbsolute(fromPath)) return null;
-    let dir = dirname(fromPath);
-    while (true) {
-      const pkgDir = resolvePath(dir, "node_modules", pkgName);
-      const src = await readFile(resolvePath(pkgDir, "package.json"), "utf8").catch(() => null);
-      if (src !== null) {
-        let pkg;
-        try { pkg = JSON.parse(src); } catch { return null; }
-        if (pkg?.name !== "lusx") return null;
-        const exportsField = pkg.exports;
-        const entry = typeof exportsField === "string"
-          ? (subpath === "." ? exportsField : null)
-          : exportsField?.[subpath];
-        const target = resolvePackageExportTarget(entry);
-        if (target) {
-          const full = resolvePath(pkgDir, target);
-          if (await isFile(full)) return full;
-        }
-        return null;
-      }
-      const parent = dirname(dir);
-      if (parent === dir) break;
-      dir = parent;
-    }
-    return null;
+  const dialectHelpers = { isFile, readFile, physicalPath };
+
+  function classifyModule(id) {
+    const path = stripQuery(id);
+    return memo(classifications, path, () => dialect.classifyModule(path, dialectHelpers));
   }
 
   function resolveImportWithMeta(ctx, id, spec) {
@@ -1284,11 +901,11 @@ export function createLusxEngine({ parseSync, createMagicString, pluginUrl = imp
       const res = await ctx.resolve(spec, id);
       if (!res) return null;
       if (!res.external && isAbsolute(res.id)) return { path: res.id, external: false };
-      if (res.external) {
-        const lusxPath = await resolveExternalLusx(id, spec, res.id);
-        return { path: lusxPath, external: true };
+      if (res.external && dialect.resolveExternal) {
+        const resolved = await dialect.resolveExternal(id, spec, res.id, dialectHelpers);
+        return { path: resolved, external: true };
       }
-      return null;
+      return res.external ? { path: null, external: true } : null;
     });
   }
 
@@ -1297,75 +914,23 @@ export function createLusxEngine({ parseSync, createMagicString, pluginUrl = imp
     return res && !res.external ? res.path : null;
   }
 
-  function isLusxRoot(root) {
-    return memo(gleamRoots, root, async () =>
-      await isFile(resolvePath(root, "lusx.mjs")) &&
-      await isFile(resolvePath(root, "lusx/s.mjs")) &&
-      await isFile(resolvePath(root, "lusx_runtime_ffi.mjs")));
-  }
-
-  function containingLusxRoot(dir) {
-    return memo(containingRoots, dir, async () => {
-      if (await isLusxRoot(dir)) return dir;
-      const parent = dirname(dir);
-      return parent === dir ? null : containingLusxRoot(parent);
-    });
-  }
-
-  function physicalPath(path) {
-    return memo(realPaths, path, () => realpath(path).catch(() => resolvePath(path)));
-  }
-
-  function classifyLusx(id) {
-    const path = stripQuery(id);
-    return memo(classifications, path, async () => {
-      const dir = dirname(path);
-      const root = basename(path) === "lusx.mjs" ? dir : dirname(dir);
-      const gleamKind = GLEAM_MODULES.get(posix(relative(root, path)));
-      if (gleamKind && await isLusxRoot(root)) return { mode: "gleam", root, kind: gleamKind };
-
-      const real = await physicalPath(path);
-      const parents = [];
-      let parent = dirname(real);
-      for (let depth = 0; depth < 3; depth++) {
-        parents.push(parent);
-        const next = dirname(parent);
-        if (next === parent) break;
-        parent = next;
-      }
-      if (!parents.some((dir) => /^(dist|js)\//.test(posix(relative(dir, real))))) return null;
-      for (const dir of parents) {
-        const pkg = await memo(packageNames, dir, async () => {
-          const src = await readFile(resolvePath(dir, "package.json"), "utf8").catch(() => null);
-          if (src === null) return null;
-          try { return { name: JSON.parse(src).name }; } catch { return {}; }
-        });
-        if (!pkg) continue;
-        const rel = posix(relative(dir, real));
-        return pkg.name === "lusx" && /^(dist|js)\//.test(rel)
-          ? { mode: "js", root: dir, kind: JS_MODULES.get(rel) ?? "internal" } : null;
-      }
-      return null;
-    });
-  }
-
   async function resolveBinding(ctx, id, { source }) {
     const res = await resolveImportWithMeta(ctx, id, source);
     if (!res) return null;
-    const mod = res.path && scriptPath(res.path) ? await classifyLusx(res.path) : null;
+    const mod = res.path && scriptPath(res.path, languages) ? await classifyModule(res.path) : null;
     if (res.external) return { path: mod ? res.path : null, mod, external: true };
     return res.path ? { path: res.path, mod, external: false } : null;
   }
 
   function parse(path, code) {
-    return parseSync(path, code, { sourceType: "module", preserveParens: false, lang: LANGUAGES.get(extname(path)) ?? "js" });
+    return parseSync(path, code, { sourceType: "module", preserveParens: false, lang: languages.get(extname(path)) ?? "js" });
   }
 
   function readModule(id) {
     return memo(moduleCache, id, async () => {
       // Do not fold from disk when a query/hash variant may be transformed by another loader.
       if (id !== stripQuery(id)) return null;
-      const path = scriptPath(id) ?? (extname(id) === "" ? id : null);
+      const path = scriptPath(id, languages) ?? (extname(id) === "" ? id : null);
       if (!path) return null;
       const src = await readFile(path, "utf8").catch(() => null);
       if (src === null) return null;
@@ -1393,9 +958,11 @@ export function createLusxEngine({ parseSync, createMagicString, pluginUrl = imp
         }
       }
       const getReassigned = () => indexScopes(parsed.program, imports, false).reassigned;
-      const consts = new Map();
-      return { ast: parsed.program, imports, deps, explicit, stars, consts: (mode) => memo(consts, mode,
-        () => scanTopLevelConsts(parsed.program, getReassigned, mode)) };
+      let consts;
+      return {
+        ast: parsed.program, imports, deps, explicit, stars,
+        consts: () => consts ??= scanTopLevelConsts(parsed.program, getReassigned, Boolean(dialect.arrowGetters)),
+      };
     });
   }
 
@@ -1409,12 +976,12 @@ export function createLusxEngine({ parseSync, createMagicString, pluginUrl = imp
       if (currentPhys === targetPhys) return true;
       if (visited.has(currentPhys)) return false;
       visited.add(currentPhys);
-      const mod = scriptPath(currentId) && await classifyLusx(currentId);
+      const mod = scriptPath(currentId, languages) && await classifyModule(currentId);
       if (mod) return false;
       if (posix(currentPhys).includes("/node_modules/")) return false;
       // Query-qualified local modules have unknown semantics; assume a cycle is possible.
       if (currentId !== currentPath) return true;
-      if (!scriptPath(currentId) && extname(currentPath) !== "") return false;
+      if (!scriptPath(currentId, languages) && extname(currentPath) !== "") return false;
       used?.add(currentPath);
       const parsed = await readModule(currentId);
       if (!parsed) return true;
@@ -1436,8 +1003,8 @@ export function createLusxEngine({ parseSync, createMagicString, pluginUrl = imp
     active.add(name);
     try {
       const path = stripQuery(id);
-      const mod = scriptPath(id) && await classifyLusx(id);
-      if (mod?.mode === "js" && DSL_IMPORTS.has(mod.kind)) {
+      const mod = scriptPath(id, languages) && await classifyModule(id);
+      if (mod && dialect.isOpaqueBarrel?.(mod)) {
         // Read this package's export table, not the implementation behind it.
         const entry = await readModule(path);
         return entry ? (entry.explicit.has(name) ? { id: path, name } : null) : AMBIGUOUS;
@@ -1454,7 +1021,7 @@ export function createLusxEngine({ parseSync, createMagicString, pluginUrl = imp
         if (!source) return { id, name: entry.name };
         const res = await resolveImportWithMeta(ctx, id, source);
         const dep = res && (!res.external ? res.path
-          : (res.path && (await classifyLusx(res.path))?.mode === "js" ? res.path : null));
+          : (res.path && await classifyModule(res.path) ? res.path : null));
         if (!dep) return null;
         const importedName = entry.source ? entry.name : imported.imported;
         return importedName === NAMESPACE ? { id: dep, name: NAMESPACE }
@@ -1465,7 +1032,7 @@ export function createLusxEngine({ parseSync, createMagicString, pluginUrl = imp
       for (const source of module.stars) {
         const res = await resolveImportWithMeta(ctx, id, source);
         const dep = res && (!res.external ? res.path
-          : (res.path && (await classifyLusx(res.path))?.mode === "js" ? res.path : null));
+          : (res.path && await classifyModule(res.path) ? res.path : null));
         if (!dep) return AMBIGUOUS;
         const candidate = await resolveExport(ctx, dep, name, used, activeStack, allowedNodeModules);
         if (candidate === AMBIGUOUS) return AMBIGUOUS;
@@ -1479,29 +1046,12 @@ export function createLusxEngine({ parseSync, createMagicString, pluginUrl = imp
     }
   }
 
-  function verifyGleam(ctx, id) {
-    return memo(gleamCache, id, async () => {
-      const prelude = await resolveImport(ctx, id, "../prelude.mjs");
-      if (!prelude || basename(stripQuery(prelude)) !== "prelude.mjs") return null;
-      const watched = new Set();
-      const helpers = new Set();
-      // Allow only these two explicitly resolved Gleam helper files under node_modules.
-      const allowed = new Set([id, prelude]);
-      for (const name of LIST_HELPERS) {
-        const binding = await resolveExport(ctx, id, name, watched, new Map(), allowed);
-        const expected = await resolveExport(ctx, prelude, name, watched, new Map(), allowed);
-        if (binding && expected && binding !== AMBIGUOUS && expected !== AMBIGUOUS &&
-            binding.id === expected.id && binding.name === expected.name) helpers.add(name);
-      }
-      return helpers.has("toList") && helpers.has("prepend") && helpers.has("Empty") ? { helpers, watched } : null;
-    });
-  }
-
   function moduleProjector(ctx, ownerId, ownerAst, ownerDeps, imports, consts, moduleScope, host, compiler, watch, usedDependencies, findBinding) {
     const readers = new Map();
     const exports = new Map();
     const reachCache = new Map();
     const purePrefixCache = new Map();
+    const listHelpers = { ctx, resolveImport, resolveExport, watch };
 
     function checkCycle(fromId, targetId) {
       return memo(memo(reachCache, fromId, () => new Map()), targetId,
@@ -1520,70 +1070,40 @@ export function createLusxEngine({ parseSync, createMagicString, pluginUrl = imp
     function projector(id, ast, deps, imports, consts, moduleScope) {
       const bindResolver = id === ownerId ? findBinding : (binding) => resolveBinding(ctx, id, binding);
       const getPurePrefixEnd = () => memo(purePrefixCache, id,
-        () => computePurePrefixEnd(ast, imports, bindResolver, compiler, () => hasIncomingCycle(id, deps)));
+        () => computePurePrefixEnd(ast, imports, bindResolver, compiler, dialect, () => hasIncomingCycle(id, deps)));
 
       async function lookupImported(path, name, getter) {
         const binding = await memo(memo(exports, path, () => new Map()), name,
           () => resolveExport(ctx, path, name, usedDependencies));
         if (!binding || binding === AMBIGUOUS || binding.name === NAMESPACE || binding.id === id) return null;
-        const mod = await classifyLusx(binding.id);
-        if (mod?.root === host.root && mod.mode === host.mode) return getter ? null : utilityConst(mod, binding.name, compiler);
+        const mod = await classifyModule(binding.id);
+        if (mod?.root === host.root && mod.mode === host.mode) return getter ? null : utilityConst(mod, binding.name, compiler, dialect);
         if (mod) return null;
         const cyclic = await checkCycle(binding.id, id);
         const reader = await memo(readers, binding.id, async () => {
           const remote = await readModule(binding.id);
-          return remote && projector(binding.id, remote.ast, remote.deps, remote.imports, remote.consts(host.mode),
+          return remote && projector(binding.id, remote.ast, remote.deps, remote.imports, remote.consts(),
             { parent: null, moduleEvaluation: true, hoisted: false, earliestExec: null });
         });
         // Across an ESM cycle, binding.id may not have evaluated its top-level consts yet.
         return reader?.lookupLocal(binding.name, cyclic ? -Infinity : Infinity, getter);
       }
 
-      return createProjector({ imports, consts, moduleScope, host, compiler, lookupImported,
-        resolveBinding: bindResolver, getPurePrefixEnd,
-        async listHelper(path, name) {
-          if (basename(stripQuery(path)) !== "gleam.mjs") return false;
-          const verified = await verifyGleam(ctx, path);
-          if (!verified) return false;
-          watch(verified.watched);
-          return verified.helpers.has(name);
-        },
+      return createProjector({
+        imports, consts, moduleScope, host, compiler, dialect, lookupImported,
+        resolveBinding: bindResolver, getPurePrefixEnd, listHelpers,
       });
     }
     return projector(ownerId, ownerAst, ownerDeps, imports, consts, moduleScope);
   }
 
-  async function resolveJsSubpath(ctx, moduleId, filePath, host, subpath, distFile, jsFile) {
-    const bare = await ctx.resolve(subpath, moduleId).catch(() => null);
-    if (bare) {
-      if (bare.external) return subpath;
-      if (isAbsolute(bare.id) && (await classifyLusx(bare.id))?.root === host.root) return subpath;
-    }
-    const distPath = resolvePath(host.root, distFile);
-    const target = await isFile(distPath) ? distPath : resolvePath(host.root, jsFile);
-    return toPosixRelativeImport(filePath, target);
-  }
-
-  function looksLikeJsBarrel(source, names) {
-    const path = posix(stripQuery(source));
-    if (DSL_IMPORTS.has(path) || [...JS_MODULES.keys()].some((entry) => path.endsWith(`/${entry}`))) return true;
-    if (path === JS_RUNTIME || path === JS_VAR) return false;
-    return names.some((name) => JS_RUNTIME_EXPORTS.has(name) || JS_VAR_EXPORTS.has(name));
-  }
-
   async function transform(ctx, code, moduleId) {
     const virtual = moduleId?.startsWith("\0");
-    const legacyVirtual = virtual && legacyGleamVirtual && extname(stripQuery(moduleId)) === ".mjs";
-    const filePath = scriptPath(legacyVirtual ? moduleId.slice(1) : moduleId);
+    const legacyVirtual = virtual && Boolean(dialect.allowLegacyVirtualMjs) && extname(stripQuery(moduleId)) === ".mjs";
+    const filePath = scriptPath(legacyVirtual ? moduleId.slice(1) : moduleId, languages);
     if (!filePath) return null;
-    if (isAbsolute(filePath)) {
-      const mod = await classifyLusx(filePath);
-      if (mod?.mode === "js") return null;
-      const root = await containingLusxRoot(dirname(filePath));
-      if (root) {
-        const rel = posix(relative(root, filePath));
-        if (!rel.startsWith("fixtures/") && !rel.endsWith("_test.mjs")) return null;
-      }
+    if (isAbsolute(filePath) && dialect.shouldSkipFile) {
+      if (await dialect.shouldSkipFile(filePath, { ...dialectHelpers, classifyModule })) return null;
     }
 
     const parsed = parse(filePath, code);
@@ -1599,67 +1119,32 @@ export function createLusxEngine({ parseSync, createMagicString, pluginUrl = imp
     const groups = new Map();
     const resolved = new Map();
     const findBinding = (binding) => memo(resolved, binding.source, () => resolveBinding(ctx, moduleId, binding));
-    const resolveSubpath = (host, subpath, distFile, jsFile) =>
-      resolveJsSubpath(ctx, moduleId, filePath, host, subpath, distFile, jsFile);
 
     for (const { node, scope } of calls) {
       const ref = importRef(node.callee, scope, bindings);
-      if (!ref || (!CALL_SITES.js.has(ref.name) && !CALL_SITES.gleam.has(ref.name))) continue;
+      if (!ref || !dialect.callSites.has(ref.name)) continue;
       const bound = await findBinding(ref.binding);
       const mod = bound?.mod;
-      if (!mod && bound?.external && !legacyVirtual &&
-          stripQuery(ref.binding.source) === "lusx" && CALL_SITES.js.has(ref.name)) {
-        const policy = options.onUnsupported ?? "error";
-        const msg = `[lusx] Cannot extract ${ref.name} from externalized "lusx" import because the lusx package could not be resolved for analysis.`;
-        if (policy === "error") ctx.error(msg, node.start);
-        else ctx.warn(msg, node.start);
+      if (!mod && bound?.external && !legacyVirtual && dialect.onUnresolvedExternalCall) {
+        dialect.onUnresolvedExternalCall(ctx, ref, node, options);
         continue;
       }
-      if (legacyVirtual && mod?.mode !== "gleam") continue;
-      const call = mod?.kind === "lusx" && CALL_SITES[mod.mode].get(ref.name);
+      const call = mod?.kind === "lusx" && dialect.callSites.get(ref.name);
       if (!call) continue;
       const site = { ...call, id: sites.length, node, scope, host: mod, children: [] };
       sites.push(site);
       memo(groups, mod, () => []).push(site);
     }
 
-    async function collectRewritableImports(pruneAll) {
-      const candidates = new Set();
-      for (const stmt of ast.body) {
-        if (stmt.type === "ImportDeclaration" && stmt.importKind !== "type" && stmt.specifiers.length > 0) {
-          const src = stmt.source.value;
-          const names = stmt.specifiers
-            .filter((s) => s.importKind !== "type" && s.type === "ImportSpecifier")
-            .map((s) => exportName(s.imported));
-          if (resolved.has(src) || (pruneAll && looksLikeJsBarrel(src, names)) ||
-              (!pruneAll && looksLikeJsBarrel(src, names) && !src.endsWith("/s") && src !== "lusx/s" && src !== "lusx/c")) {
-            candidates.add(src);
-          }
-        } else if (stmt.type === "ExportNamedDeclaration" && stmt.source && stmt.exportKind !== "type" && stmt.specifiers.length > 0) {
-          const src = stmt.source.value;
-          const names = stmt.specifiers
-            .filter((s) => s.exportKind !== "type")
-            .map((s) => exportName(s.local));
-          if (resolved.has(src) || looksLikeJsBarrel(src, names)) candidates.add(src);
-        }
-      }
-      const map = new Map();
-      for (const src of candidates) {
-        const mod = (await findBinding({ source: src }))?.mod;
-        if (mod?.mode === "js" && DSL_IMPORTS.has(mod.kind)) map.set(src, mod);
-      }
-      return map;
-    }
+    const rewriteHelpers = {
+      ctx, moduleId, filePath, ast, code, references, resolved, findBinding,
+      classifyModule, isFile, toPosixRelativeImport,
+    };
 
     if (sites.length === 0) {
-      if (legacyVirtual) return null;
-      const rewritable = await collectRewritableImports(false);
-      if (rewritable.size === 0) return null;
-      const used = new Set();
-      const usedMemberProps = new Map();
-      retainReferences(references, 0, code.length, used, usedMemberProps);
+      if (legacyVirtual || !dialect.rewriteZeroSiteModule) return null;
       const ms = createMagicString(code);
-      const changed = await rewriteImports(ast, code, ms, rewritable, used, usedMemberProps, false, resolveSubpath);
+      const changed = await dialect.rewriteZeroSiteModule({ ...rewriteHelpers, ms });
       if (!changed) return null;
       return {
         result: { code: ms.toString(), map: ms.generateMap({ source: filePath, hires: true }) },
@@ -1678,18 +1163,16 @@ export function createLusxEngine({ parseSync, createMagicString, pluginUrl = imp
         ctx.addWatchFile?.(path);
       }
     };
-    const localConsts = new Map();
+    const localConsts = scanTopLevelConsts(ast, () => reassigned, Boolean(dialect.arrowGetters));
     const runtimeExprs = [];
     const ruleLists = [];
     let ruleCompiler;
     let hasPlans = false;
-    let prune = false;
     for (const [host, rootSites] of groups) {
-      const compiler = await loadCompiler(host);
+      const compiler = await dialect.loadCompiler(host, compilerConfig);
       watch(compiler.watched);
       const { planner, darkMode, toList, Empty } = compiler;
-      const consts = memo(localConsts, host.mode, () => scanTopLevelConsts(ast, () => reassigned, host.mode));
-      const { project } = moduleProjector(ctx, moduleId, ast, ownerDeps, bindings, consts, moduleScope, host, compiler,
+      const { project } = moduleProjector(ctx, moduleId, ast, ownerDeps, bindings, localConsts, moduleScope, host, compiler,
         watch, usedDependencies, findBinding);
       function runtime(node) {
         const id = runtimeExprs.length;
@@ -1698,7 +1181,7 @@ export function createLusxEngine({ parseSync, createMagicString, pluginUrl = imp
       }
       const inputs = [];
       for (const site of rootSites) {
-        const { node, scope, kind, arity, emission, submodule } = site;
+        const { node, scope, kind, arity, emission } = site;
         const { start, arguments: args } = node;
         const callKind = planner[kind];
         const unsupported = (reason) => new planner.UnsupportedExpr(start, reason);
@@ -1706,17 +1189,15 @@ export function createLusxEngine({ parseSync, createMagicString, pluginUrl = imp
         let decls;
         if (node.optional || args.length !== arity || args.some((arg) => arg.type === "SpreadElement")) {
           decls = unsupported("unsupported argument list");
-        } else if (target) {
-          const path = resolvePath(dirname(host.root), "lui", "lui", `${submodule}.mjs`);
-          if (await resolveImport(ctx, moduleId, path) !== path) decls = unsupported(`cannot resolve sibling lui/${submodule}`);
-          else site.lui = path;
+        } else if (dialect.prepareCallSite) {
+          decls = await dialect.prepareCallSite(ctx, moduleId, site, { resolveImport, unsupported });
         }
         site.target = target;
         decls ??= await project(args[arity - 1], scope, { start, runtime });
         inputs.push(new planner.CallSiteInput(site.id, callKind, start, !!target && hasIifeHazard(target), decls));
       }
       const plan = planner.plan_module(toList(inputs), darkMode);
-      const policy = options.onUnsupported ?? (host.mode === "js" ? "error" : "warn");
+      const policy = options.onUnsupported ?? dialect.defaultOnUnsupported;
       for (const diag of plan.diagnostics) {
         if (policy === "error") ctx.error(diag.message, diag.start);
         else ctx.warn(diag.message, diag.start);
@@ -1724,7 +1205,6 @@ export function createLusxEngine({ parseSync, createMagicString, pluginUrl = imp
       for (const sitePlan of plan.sites) {
         Object.assign(sites[sitePlan.site_id], { plan: sitePlan, compiler });
         hasPlans = true;
-        if (host.mode === "js") prune = true;
       }
       if (!(plan.rules instanceof Empty)) {
         ruleCompiler ??= compiler;
@@ -1737,15 +1217,13 @@ export function createLusxEngine({ parseSync, createMagicString, pluginUrl = imp
     const ms = createMagicString(code);
     const imports = new Map();
     const hoisted = [];
-    const jsRuntimeByHost = new Map();
-    for (const host of groups.keys()) {
-      if (host.mode !== "js") continue;
-      jsRuntimeByHost.set(host, await resolveSubpath(host, JS_RUNTIME, "dist/runtime.js", "js/runtime.mjs"));
-    }
+    const hostState = dialect.prepareHosts
+      ? await dialect.prepareHosts(ctx, moduleId, filePath, groups.keys(), { classifyModule, isFile, toPosixRelativeImport })
+      : null;
     const helperImport = (spec, base) => memo(imports, spec, () => fresh(base));
     const rewriteSite = (site) => {
       const edits = site.children.flatMap(rewriteSite);
-      const { plan, emission, node, compiler, host } = site;
+      const { plan, node, compiler } = site;
       if (!plan) return edits;
       const { Empty } = compiler;
       let dynamic = false;
@@ -1755,38 +1233,24 @@ export function createLusxEngine({ parseSync, createMagicString, pluginUrl = imp
           break;
         }
       }
-      const hasJsEvalSteps = host.mode === "js" && !(plan.eval_steps instanceof Empty);
-      const lui = emission === "targetInline" && (dynamic || !(plan.inline_classes instanceof Empty))
-        ? helperImport(toPosixRelativeImport(filePath, site.lui), `$${site.submodule}`) : null;
-      const rt = emission === "style" || dynamic || hasJsEvalSteps
-        ? helperImport(host.mode === "js" ? jsRuntimeByHost.get(host)
-          : toPosixRelativeImport(filePath, resolvePath(host.root, "lusx_runtime_ffi.mjs")), "$lusx_rt")
-        : null;
+      const hasEvalSteps = !(plan.eval_steps instanceof Empty);
+      const { rt, extra } = dialect.resolveSiteHelpers(site, {
+        dynamic, hasEvalSteps, filePath, hostState, helperImport, toPosixRelativeImport,
+      });
       const { start, end } = node;
       const used = new Set();
       const usedMemberProps = new Map();
       let text = emitSite(site, runtimeExprs,
         (expr) => sliceExpression(code, expr, edits, references, used, usedMemberProps),
-        fresh, rt, lui, hoisted);
+        fresh, rt, extra, hoisted, dialect);
       if (text.startsWith("(") && statementStarts.has(start)) text = ";" + text;
       return [{ start, end, text, used, usedMemberProps }];
     };
 
     const edits = nestCallSites(sites).flatMap(rewriteSite);
     for (const { start, end, text } of edits) ms.overwrite(start, end, text);
-    if (prune) {
-      const used = new Set();
-      const usedMemberProps = new Map();
-      let start = 0;
-      for (const edit of edits) {
-        retainReferences(references, start, edit.start, used, usedMemberProps);
-        for (const name of edit.used) used.add(name);
-        mergeMemberAccesses(usedMemberProps, edit.usedMemberProps);
-        start = edit.end;
-      }
-      retainReferences(references, start, code.length, used, usedMemberProps);
-      const rewritable = await collectRewritableImports(true);
-      await rewriteImports(ast, code, ms, rewritable, used, usedMemberProps, true, resolveSubpath);
+    if (dialect.rewriteModuleImports) {
+      await dialect.rewriteModuleImports({ ...rewriteHelpers, ms, edits });
     }
     if (imports.size || hoisted.length) {
       const lines = Array.from(imports, ([spec, name]) =>

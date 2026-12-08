@@ -11,28 +11,28 @@ const PACKAGE_ROOT = resolve(import.meta.dirname, "..");
 const CSS_ID = "virtual:lusx.css";
 const BLUE = "oklch(62.3% 0.214 259.815)";
 const RED = "oklch(63.7% 0.237 25.331)";
-const tokens = (color) => `import { colorVar } from "lusx";\nimport * as c from "lusx/c";\nexport const BRAND = c.${color};\nexport const ACCENT = colorVar("--accent");`;
-const APP = `import { inlineProps, props, style, type Color } from "lusx";
-import * as s from "lusx/s";
+const tokens = (color) => `import { colorVar } from "lusx-ts";\nimport * as c from "lusx-ts/c";\nexport const BRAND = c.${color};\nexport const ACCENT = colorVar("--accent");`;
+const APP = `import { inlineProps, props, style, type Color } from "lusx-ts";
+import * as s from "lusx-ts/s";
 import { BRAND } from "./tokens.ts";
 export const stat = inlineProps([s.bg(BRAND), s.hover([s.bg(BRAND)])]);
 export const dynamic = (n: number, brand: Color) => props(style([s.p(n), s.bg(brand)]));
 if (import.meta.hot) import.meta.hot.accept();`;
-const LAZY = `import { props, style } from "lusx";
-import * as s from "lusx/s";
-import { colorVar } from "lusx/var";
+const LAZY = `import { props, style } from "lusx-ts";
+import * as s from "lusx-ts/s";
+import { colorVar } from "lusx-ts/var";
 import { BRAND } from "./tokens.ts";
 export const lazyProps = props(style([s.setColor(colorVar("lazy-accent"), BRAND), s.md([s.grid])]));
 if (import.meta.hot) import.meta.hot.accept();`;
-const SERVER_ONLY = `import { inlineProps } from "lusx";
-import * as s from "lusx/s";
+const SERVER_ONLY = `import { inlineProps } from "lusx-ts";
+import * as s from "lusx-ts/s";
 export const serverOnly = inlineProps([s.z(92)]);`;
 
 async function fixture(t, files = {}) {
   const root = await mkdtemp(join(tmpdir(), "lusx-vite-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(join(root, "node_modules"));
-  await symlink(PACKAGE_ROOT, join(root, "node_modules/lusx"), "junction");
+  await symlink(PACKAGE_ROOT, join(root, "node_modules/lusx-ts"), "junction");
   await Promise.all(Object.entries({
     "package.json": '{"type":"module","sideEffects":false}',
     "tokens.ts": tokens("blue500"),
@@ -88,8 +88,8 @@ window.addEventListener("resize", () => Object.assign(document.body.style, dynam
 document.body.onclick = () => import("./lazy.ts").then(({ lazyProps }) => document.body.className = lazyProps.className!);
 if (import.meta.env.DEV) console.log(dead);`,
     "lazy.ts": LAZY,
-    "dead.ts": `import { inlineProps } from "lusx";
-import * as s from "lusx/s";
+    "dead.ts": `import { inlineProps } from "lusx-ts";
+import * as s from "lusx-ts/s";
 export const dead = inlineProps([s.z(91)]);`,
     "ssr.ts": `import "virtual:lusx.css";
 export { stat, dynamic } from "./App.ts";
@@ -152,14 +152,14 @@ test("Vite library mode emits a standalone CSS asset when bundled", async (t) =>
   assert.ok(lib.stat.className.split(" ").includes(ruleClass(css.text, `background-color:${BLUE}`)));
 });
 
-test("Vite library mode extracts when lusx is externalized and honors custom assetFileNames", async (t) => {
+test("Vite library mode extracts when lusx-ts is externalized and honors custom assetFileNames", async (t) => {
   const config = await fixture(t, {
     "lib.ts": `import "virtual:lusx.css";\nexport { stat, dynamic } from "./App.ts";`,
   });
   const output = await buildOutput({ ...config, plugins: [lusx()] }, {
     lib: { entry: join(config.root, "lib.ts"), formats: ["es"], fileName: "components" },
     rollupOptions: {
-      external: [/^lusx(\/|$)/],
+      external: [/^lusx-ts(\/|$)/],
       output: { assetFileNames: "styles/[name]-[hash][extname]" },
     },
   });
@@ -168,11 +168,11 @@ test("Vite library mode extracts when lusx is externalized and honors custom ass
   assert.ok(css.text.includes(`background-color:${BLUE}`), `Expected extracted CSS in externalized library build:\n${css.text}`);
   const entry = output.find((item) => item.type === "chunk" && item.isEntry);
   assert.ok(entry);
-  assert.doesNotMatch(entry.code, /from\s*["']lusx(?:\/s)?["']/, `Externalized library should not import root "lusx" or "lusx/s":\n${entry.code}`);
-  assert.match(entry.code, /from\s*["']lusx\/runtime["']/, `Expected externalized library to import "lusx/runtime":\n${entry.code}`);
-  // Rewrite bare "lusx/runtime" to the real dist/runtime.js to execute the built externalized library bundle.
+  assert.doesNotMatch(entry.code, /from\s*["']lusx-ts(?:\/s)?["']/, `Externalized library should not import root "lusx-ts" or "lusx-ts/s":\n${entry.code}`);
+  assert.match(entry.code, /from\s*["']lusx-ts\/runtime["']/, `Expected externalized library to import "lusx-ts/runtime":\n${entry.code}`);
+  // Rewrite bare "lusx-ts/runtime" to the real dist/runtime.js to execute the built externalized library bundle.
   const runtimeUrl = new URL("../dist/runtime.js", import.meta.url).href;
-  const runnable = entry.code.replaceAll('"lusx/runtime"', JSON.stringify(runtimeUrl));
+  const runnable = entry.code.replaceAll('"lusx-ts/runtime"', JSON.stringify(runtimeUrl));
   const lib = await import(`data:text/javascript;base64,${Buffer.from(runnable).toString("base64")}`);
   assert.ok(lib.stat.className.split(" ").includes(ruleClass(css.text, `background-color:${BLUE}`)));
 });
@@ -212,8 +212,8 @@ test("Vite HTML injection skips script, style, comment, title, and attribute </h
 test("Vite dev does not commit stale CSS when a token changes during an owner's first transform", async (t) => {
   const config = await fixture(t, {
     "pad.ts": "export const PAD = 4;",
-    "App.ts": `import { inlineProps } from "lusx";
-import * as s from "lusx/s";
+    "App.ts": `import { inlineProps } from "lusx-ts";
+import * as s from "lusx-ts/s";
 import { BRAND } from "./tokens.ts";
 import { PAD } from "./pad.ts";
 export const stat = inlineProps([s.bg(BRAND), s.p(PAD)]);
@@ -317,7 +317,7 @@ test("Vite dev refreshes early virtual CSS, invalidates remote token owners, and
     const empty = await transformed(CSS_ID);
     assert.doesNotMatch(empty, /\.x[a-z0-9]+\{/);
     const app = await transformed("/App.ts");
-    assert.doesNotMatch(app, /["']lusx\/s["']|\/dist\/s\.js\b/);
+    assert.doesNotMatch(app, /["']lusx-ts\/s["']|\/dist\/s\.js\b/);
     const appCss = await transformed(CSS_ID);
     const oldClass = ruleClass(appCss, `background-color:${BLUE}`);
     assert.ok(app.includes(oldClass));

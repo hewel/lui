@@ -20,6 +20,7 @@ import {
 import * as rt from "../dist/runtime.js";
 import * as s from "../dist/s.js";
 import * as v from "../dist/var.js";
+import { snakeToCamel, validateSpecsForTs } from "../scripts/gen.mjs";
 
 describe("lusx JS runtime and uncompiled fallback", () => {
   test("uncompiled style produces deterministic atomic classes matching Gleam lusx hashes", async () => {
@@ -39,10 +40,10 @@ describe("lusx JS runtime and uncompiled fallback", () => {
     assert.equal(activeSlotCount(first), 8);
 
     // Direct cross-check against Gleam's compiled uncompiled runtime.
-    const gleamMod = await import("../build/dev/javascript/lusx/gleam.mjs");
-    const gleamLusx = await import("../build/dev/javascript/lusx/lusx.mjs");
-    const gleamS = await import("../build/dev/javascript/lusx/lusx/s.mjs");
-    const gleamC = await import("../build/dev/javascript/lusx/lusx/c.mjs");
+    const gleamMod = await import("../../lusx/build/dev/javascript/lusx/gleam.mjs");
+    const gleamLusx = await import("../../lusx/build/dev/javascript/lusx/lusx.mjs");
+    const gleamS = await import("../../lusx/build/dev/javascript/lusx/lusx/s.mjs");
+    const gleamC = await import("../../lusx/build/dev/javascript/lusx/lusx/c.mjs");
 
     const gleamStyle = gleamLusx.style(
       gleamMod.toList([
@@ -449,6 +450,53 @@ describe("lusx JS runtime and uncompiled fallback", () => {
     assert.equal(
       attrs(dynPad, staticPt).style,
       "--x-pr:1rem;--x-pb:1rem;--x-pl:1rem",
+    );
+  });
+
+  test("gen.mjs snakeToCamel conversion and TS identifier validation", () => {
+    assert.equal(snakeToCamel("flex_col"), "flexCol");
+    assert.equal(snakeToCamel("text_2xl"), "text2xl");
+    assert.equal(snakeToCamel("blue_500"), "blue500");
+    assert.equal(snakeToCamel("aria_expanded"), "ariaExpanded");
+
+    const baseTokens = {
+      colors: {
+        keywords: { white: "#fff" },
+        palettes: { blue: { 500: "#00f" } },
+      },
+    };
+    const baseCatalog = {
+      static_consts: [{ name: "flex_col" }],
+      param_utils: [],
+      var_setters: [],
+      unsets: [],
+      conditions: [],
+    };
+    assert.doesNotThrow(() => validateSpecsForTs(baseTokens, baseCatalog));
+
+    assert.throws(
+      () =>
+        validateSpecsForTs(baseTokens, {
+          ...baseCatalog,
+          static_consts: [{ name: "static" }],
+        }),
+      /Reserved JS keyword/,
+    );
+    assert.throws(
+      () =>
+        validateSpecsForTs(baseTokens, {
+          ...baseCatalog,
+          static_consts: [{ name: "flex_col" }, { name: "flex__col" }],
+        }),
+      /Duplicate JS export name/,
+    );
+    assert.throws(
+      () =>
+        validateSpecsForTs(
+          { colors: { keywords: { var: "#000" }, palettes: {} } },
+          baseCatalog,
+        ),
+      /Duplicate JS export name/,
     );
   });
 });

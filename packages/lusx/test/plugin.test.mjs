@@ -1549,3 +1549,29 @@ test("regression: watch-mode catalog.mjs reload invalidates plannerCache and emi
   assert.ok(b2.css.includes("background-color:#123456"), "reloaded catalog.mjs emits updated CSS rule");
   assert.ok(!b2.css.includes("54.6% 0.245 262.881"), "stale plannerCache CSS rule must not remain");
 });
+
+test("regression: recognizes Gleam list helpers under physical node_modules", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "lusx-phys-nm-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, "package.json"), '{"type":"module"}');
+
+  // Physically copy compiled Gleam output under node_modules/gleam-pkg (NO symlinks).
+  const gleamJsRoot = resolve(TEST_DIR, "../build/dev/javascript");
+  const pkgBase = join(dir, "node_modules/gleam-pkg");
+  await cp(gleamJsRoot, pkgBase, { recursive: true });
+
+  const consumerPath = join(pkgBase, "app/consumer.mjs");
+  const { mkdir } = await import("node:fs/promises");
+  await mkdir(dirname(consumerPath), { recursive: true });
+  await writeFile(consumerPath, `
+    import * as lx from "../lusx/lusx.mjs";
+    import * as s from "../lusx/lusx/s.mjs";
+    import { toList } from "../lusx/gleam.mjs";
+    export const card = lx.style(toList([s.flex, s.p(4)]));
+  `);
+
+  const res = await bundleEntry(consumerPath);
+  assert.deepEqual(res.warnings, []);
+  assert.match(res.css, /display:flex/);
+  assert.match(res.css, /padding-top:1rem/);
+});

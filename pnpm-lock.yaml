@@ -14,6 +14,12 @@ importers:
 
   packages/lusx:
     dependencies:
+      rolldown:
+        specifier: ^1.4.0
+        version: 1.4.0
+
+  packages/lusx-ts:
+    dependencies:
       magic-string:
         specifier: ^1.4.5
         version: 1.4.5

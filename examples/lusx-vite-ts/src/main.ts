@@ -1,7 +1,7 @@
 import "virtual:lusx.css";
-import { attrs, inlineProps, props, resolve, style } from "lusx";
-import * as c from "lusx/c";
-import * as s from "lusx/s";
+import { attrs, inlineProps, props, resolve, style } from "lusx-ts";
+import * as c from "lusx-ts/c";
+import * as s from "lusx-ts/s";
 import { accentVar, brand } from "./tokens";
 
 export const headerProps = inlineProps([

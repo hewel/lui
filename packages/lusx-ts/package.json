@@ -1,0 +1,76 @@
+{
+  "name": "lusx-ts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./s": {
+      "types": "./dist/s.d.ts",
+      "import": "./dist/s.js"
+    },
+    "./c": {
+      "types": "./dist/c.d.ts",
+      "import": "./dist/c.js"
+    },
+    "./var": {
+      "types": "./dist/var.d.ts",
+      "import": "./dist/var.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime.d.ts",
+      "import": "./dist/runtime.js"
+    },
+    "./rolldown": {
+      "types": "./dist/rolldown.d.ts",
+      "import": "./dist/rolldown.js"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "import": "./dist/vite.js"
+    }
+  },
+  "scripts": {
+    "gen:catalog": "node scripts/gen.mjs",
+    "check:catalog": "node scripts/gen.mjs --check",
+    "build:gleam": "pnpm --filter lusx run build",
+    "build:dist": "rolldown -c rolldown.config.mjs",
+    "verify:dist": "node scripts/verify_dist.mjs",
+    "build": "pnpm run build:gleam && pnpm run check:catalog && pnpm run build:dist && pnpm run verify:dist",
+    "test:runtime": "node --test test/runtime.test.mjs",
+    "test:rolldown": "node --test test/rolldown.test.mjs",
+    "test:vite": "node --test test/vite.test.mjs",
+    "test:types": "tsc -p test/types/tsconfig.exact.json && tsc -p test/types/tsconfig.loose.json",
+    "test:tarball": "node --test test/tarball.test.mjs",
+    "test": "pnpm run test:runtime && pnpm run test:rolldown && pnpm run test:vite && pnpm run test:types && pnpm run test:tarball"
+  },
+  "dependencies": {
+    "magic-string": "^1.4.5"
+  },
+  "peerDependencies": {
+    "rolldown": "^1.4.0",
+    "vite": "^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "rolldown": {
+      "optional": true
+    },
+    "vite": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "preact": "^10.26.0",
+    "typescript": "^5.9.0",
+    "vite": "^8.4.1"
+  }
+}

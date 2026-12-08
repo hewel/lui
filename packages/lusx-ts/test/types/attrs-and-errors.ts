@@ -14,10 +14,10 @@ import {
   toClassString,
   type LusxAttrs,
   type ResolvedStyle,
-} from "lusx";
-import * as c from "lusx/c";
-import * as s from "lusx/s";
-import { colorVarName, lenVarName } from "lusx/var";
+} from "lusx-ts";
+import * as c from "lusx-ts/c";
+import * as s from "lusx-ts/s";
+import { colorVarName, lenVarName } from "lusx-ts/var";
 
 const accent = colorVar("--x");
 const widthTok = lenVar("--w");

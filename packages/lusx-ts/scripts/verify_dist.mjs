@@ -472,16 +472,16 @@ assert(
   const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "lusx-verify-dist-"));
   try {
     await fsp.mkdir(path.join(tmpDir, "node_modules"), { recursive: true });
-    await fsp.symlink(pkgRoot, path.join(tmpDir, "node_modules", "lusx"), "dir");
+    await fsp.symlink(pkgRoot, path.join(tmpDir, "node_modules", "lusx-ts"), "dir");
     await fsp.writeFile(
       path.join(tmpDir, "package.json"),
       JSON.stringify({ type: "module" }),
     );
     await fsp.writeFile(
       path.join(tmpDir, "entry.ts"),
-      `import { style, props, inlineProps, inlineAttrs, colorVar } from "lusx";
-import * as s from "lusx/s";
-import * as c from "lusx/c";
+      `import { style, props, inlineProps, inlineAttrs, colorVar } from "lusx-ts";
+import * as s from "lusx-ts/s";
+import * as c from "lusx-ts/c";
 const accent = colorVar("accent");
 export const box = style([s.flex, s.bg(c.blue500), s.color(c.var(accent)), s.hover([s.bg(c.emerald500)])]);
 export function render(pad: number) {
@@ -594,7 +594,7 @@ export function render(pad: number) {
       await relBundle.close();
       assert(
         relCss.includes("display:flex") && !hasForbiddenRendered(relOut.output),
-        "dist/rolldown.js failed relative-import runtime fallback without node_modules/lusx",
+        "dist/rolldown.js failed relative-import runtime fallback without node_modules/lusx-ts",
       );
     } finally {
       await fsp.rm(relDir, { recursive: true, force: true });
@@ -611,5 +611,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `Verified all ${Object.keys(pkg.exports ?? {}).length} lusx package.json exports, closure isolation, zero build/dev/javascript leaks, and live runtime + compiler + rolldown/vite plugin smoke tests.`,
+  `Verified all ${Object.keys(pkg.exports ?? {}).length} lusx-ts package.json exports, closure isolation, zero build/dev/javascript leaks, and live runtime + compiler + rolldown/vite plugin smoke tests.`,
 );

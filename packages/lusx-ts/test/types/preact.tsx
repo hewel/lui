@@ -10,9 +10,9 @@ import {
   style,
   type LusxCssVars,
   type LusxProps,
-} from "lusx";
-import * as c from "lusx/c";
-import * as s from "lusx/s";
+} from "lusx-ts";
+import * as c from "lusx-ts/c";
+import * as s from "lusx-ts/s";
 
 const card = style([s.flex, s.flexCol, s.p(4), s.bg(c.blue500)]);
 const active = style([s.bg(c.blue600)]);

@@ -1,0 +1,104 @@
+# `lusx-ts`
+
+Compile-time, type-safe atomic CSS for **TypeScript** (Vite 8+ & Rolldown), built on the shared [`lusx`](../lusx/README.md) Tailwind CSS v4 spec and pure Gleam compiler core with **zero Gleam toolchain requirement for consumers**.
+
+> **Supported authoring language:** **TypeScript** (`.ts` / `.tsx` / `.mts`). Untyped JavaScript/JSX authoring is intentionally out of scope because compile-time type safety (`Color` vs `string`, `ColorVar` vs `LenVar`, `Decl` vs `Style`) is the core contract. For Gleam + `lui`, see [`packages/lusx/`](../lusx/README.md).
+
+- **Self-contained npm package (`dist/`):** Prebuilt ESM + `.d.ts` artifacts and bundled host compiler (`dist/_compiler.js`), zero runtime dependency on `packages/lusx` or Gleam.
+- **Zero-byte browser compiler:** Static `style([...])` folds to hoisted `/* @__PURE__ */` tables; static `inlineProps([...])` / `inlineAttrs([...])` collapses directly to parenthesized object literals; `lusx-ts/s`, fallback chunks, and compiler code tree-shake to `0` bytes in production and are pruned/redirected out of Vite dev module graphs.
+- **Framework-agnostic + batteries included:** `props()` (`{ className?, style?: LusxCssVars }`) for React/Preact, `attrs()` (`{ class?, style?: string }`) for Vue/Solid/Svelte/HTML, and `resolve()` (`{ className, vars }`) for CSSOM / custom renderers.
+- **Vite 8+ first-class DX:** Dev `virtual:lusx.css` with per-environment HMR and token reverse-dependency invalidation; production builds emit a globally sorted, content-hashed CSS asset from its final bytes and link it cleanly into HTML entries.
+
+---
+
+## Quick Start
+
+### 1. Configure Vite 8 (`lusx-ts/vite`)
+
+```ts
+// vite.config.ts
+import { defineConfig } from "vite";
+import { lusx } from "lusx-ts/vite";
+
+export default defineConfig({
+  plugins: [lusx()],
+});
+```
+
+Or wire `lusxPlugin` from `"lusx-ts/rolldown"` for standalone Rolldown builds.
+
+### 2. Import Virtual CSS & Author Typed Atomic Styles
+
+```tsx
+// src/main.tsx
+import "virtual:lusx.css";
+import { attrs, colorVar, inlineProps, merge, props, resolve, style } from "lusx-ts";
+import * as c from "lusx-ts/c";
+import * as s from "lusx-ts/s";
+
+export const accent = colorVar("--brand-accent");
+
+const card = style([
+  s.flex,
+  s.flexCol,
+  s.p(4),
+  s.roundedLg,
+  s.bg(c.slate50),
+  s.dark([s.bg(c.slate900)]),
+  s.hover([s.bg(c.alpha(c.blue500, 12))]),
+]);
+
+const compact = style([s.unsetP, s.px(2), s.py(1)]);
+
+// React / Preact: { className?, style?: LusxCssVars }
+export function Card({ dense, width }: { dense?: boolean; width: number }) {
+  const dyn = style([s.wPx(width), s.color(c.var(accent))]);
+  return (
+    <div {...props(card, dense && compact, dyn)}>
+      <span {...inlineProps([s.textSm, s.fontSemibold, s.color(c.slate700)])}>
+        Title
+      </span>
+    </div>
+  );
+}
+
+// Vue / Solid / Svelte / HTML: { class?, style?: string }
+export const htmlAttrs = attrs(merge(card, compact));
+
+// Vanilla DOM / CSSOM / custom renderers: { className, vars }
+export const resolved = resolve(card);
+```
+
+See the runnable TypeScript + Vite 8 example in [`examples/lusx-vite-ts/`](../../examples/lusx-vite-ts/).
+
+---
+
+## Package Exports
+
+| Subpath | Purpose |
+| :--- | :--- |
+| `lusx-ts` | `style`, `merge`, `props`, `attrs`, `inlineProps`, `inlineAttrs`, `resolve`, `toClassString`, `empty`, `colorVar`, `lenVar`, inspection helpers, and branded types |
+| `lusx-ts/s` | Generated `camelCase` atomic utilities, shorthands, conditions, CSS var setters, and `unset*` tombstones |
+| `lusx-ts/c` | Generated Tailwind v4 color tokens (`slate50`..`red950`, keywords) + `hex`, `oklch`, `alpha`, `var`, `toCss` |
+| `lusx-ts/var` | `colorVar`, `lenVar`, `colorVarName`, `lenVarName` |
+| `lusx-ts/vite` | Vite 8+ plugin (`lusx`, `lusxVite`, default) with dev `virtual:lusx.css` HMR and content-hashed production CSS |
+| `lusx-ts/rolldown` | Rolldown plugin (`lusxPlugin`) for TypeScript builds |
+| `lusx-ts/runtime` | Minimal compiler-injected runtime (zero fallback/compiler/Gleam deps) |
+
+---
+
+## Commands
+
+Run from repository root or inside `packages/lusx-ts/`:
+
+```sh
+# Generate / verify TS catalog from packages/lusx/spec/*.json
+pnpm --filter lusx-ts run gen:catalog
+pnpm --filter lusx-ts run check:catalog
+
+# Build Gleam core + dist/ + closure & smoke verification
+pnpm --filter lusx-ts run build
+
+# Run full test suite (runtime, Rolldown TS, Vite 8, tsc exact/loose, real tarball install)
+pnpm --filter lusx-ts run test
+```

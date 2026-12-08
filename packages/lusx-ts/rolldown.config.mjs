@@ -6,14 +6,14 @@ const pkgRoot = import.meta.dirname;
 const distDir = path.resolve(pkgRoot, "dist");
 
 const DTS_FILES = [
-  { src: "js/types.d.ts", dest: "types.d.ts" },
-  { src: "js/index.d.ts", dest: "index.d.ts" },
-  { src: "js/var.d.ts", dest: "var.d.ts" },
-  { src: "js/runtime.d.ts", dest: "runtime.d.ts" },
-  { src: "js/rolldown.d.ts", dest: "rolldown.d.ts" },
-  { src: "js/vite.d.ts", dest: "vite.d.ts" },
-  { src: "js/generated/s.d.ts", dest: "s.d.ts" },
-  { src: "js/generated/c.d.ts", dest: "c.d.ts" },
+  { src: "src/types.d.ts", dest: "types.d.ts" },
+  { src: "src/index.d.ts", dest: "index.d.ts" },
+  { src: "src/var.d.ts", dest: "var.d.ts" },
+  { src: "src/runtime.d.ts", dest: "runtime.d.ts" },
+  { src: "src/rolldown.d.ts", dest: "rolldown.d.ts" },
+  { src: "src/vite.d.ts", dest: "vite.d.ts" },
+  { src: "src/generated/s.d.ts", dest: "s.d.ts" },
+  { src: "src/generated/c.d.ts", dest: "c.d.ts" },
 ];
 
 function normalizeDtsImports(source) {
@@ -55,12 +55,12 @@ export default defineConfig([
   // Config 1: Browser-safe ESM entries + shared physical IR/prelude chunk for `s` and `_uncompiled`.
   {
     input: {
-      index: path.resolve(pkgRoot, "js/index.mjs"),
-      s: path.resolve(pkgRoot, "js/generated/s.mjs"),
-      c: path.resolve(pkgRoot, "js/generated/c.mjs"),
-      var: path.resolve(pkgRoot, "js/var.mjs"),
-      runtime: path.resolve(pkgRoot, "js/runtime.mjs"),
-      _uncompiled: path.resolve(pkgRoot, "js/uncompiled.mjs"),
+      index: path.resolve(pkgRoot, "src/index.mjs"),
+      s: path.resolve(pkgRoot, "src/generated/s.mjs"),
+      c: path.resolve(pkgRoot, "src/generated/c.mjs"),
+      var: path.resolve(pkgRoot, "src/var.mjs"),
+      runtime: path.resolve(pkgRoot, "src/runtime.mjs"),
+      _uncompiled: path.resolve(pkgRoot, "src/uncompiled.mjs"),
     },
     platform: "neutral",
     treeshake: { moduleSideEffects: false },
@@ -80,7 +80,7 @@ export default defineConfig([
   // directly to `dist/_compiler.js`.
   {
     input: {
-      _compiler: path.resolve(pkgRoot, "js/compiler.mjs"),
+      _compiler: path.resolve(pkgRoot, "src/compiler.mjs"),
       rolldown: path.resolve(pkgRoot, "plugin/rolldown.mjs"),
       vite: path.resolve(pkgRoot, "plugin/vite.mjs"),
     },

@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "lusx": "^0.1.0"
+    "lusx-ts": "^0.1.0"
   },
   "devDependencies": {
     "typescript": "^5.9.0",

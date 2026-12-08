@@ -1,5 +1,5 @@
-import { colorVar } from "lusx";
-import * as c from "lusx/c";
+import { colorVar } from "lusx-ts";
+import * as c from "lusx-ts/c";
 
 export const brand = c.blue500;
 export const accentVar = colorVar("--accent");
