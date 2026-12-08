@@ -2412,6 +2412,214 @@ export function history_listen(onPop) {
   });
 }
 
+function findAnchorFromEvent(ev) {
+  const path =
+    typeof ev.composedPath === "function" ? ev.composedPath() : null;
+  if (Array.isArray(path) && path.length > 0) {
+    for (let i = 0; i < path.length; i++) {
+      const node = path[i];
+      if (
+        node &&
+        node.nodeType === 1 &&
+        typeof node.tagName === "string" &&
+        node.tagName.toUpperCase() === "A" &&
+        typeof node.getAttribute === "function" &&
+        node.getAttribute("href") !== null
+      ) {
+        return node;
+      }
+    }
+    return null;
+  }
+  let cur = ev.target;
+  while (cur && cur.nodeType !== 9) {
+    if (
+      cur.nodeType === 1 &&
+      typeof cur.tagName === "string" &&
+      cur.tagName.toUpperCase() === "A" &&
+      typeof cur.getAttribute === "function" &&
+      cur.getAttribute("href") !== null
+    ) {
+      return cur;
+    }
+    cur = cur.parentNode;
+  }
+  return null;
+}
+
+function resolveSameDocumentHashHref(rawHref) {
+  if (typeof rawHref !== "string" || !rawHref.includes("#")) return null;
+  if (is_blocked_url(rawHref)) return null;
+  if (typeof window === "undefined" || !window.location) return null;
+  const loc = window.location;
+  const currentUrl = currentFullHistoryUrl();
+  const hasRealOrigin =
+    typeof loc.href === "string" &&
+    loc.href.length > 0 &&
+    typeof loc.origin === "string" &&
+    loc.origin !== "null" &&
+    loc.origin.length > 0;
+  const currentAbsolute = hasRealOrigin
+    ? loc.href
+    : "https://lui.invalid" + currentUrl;
+  const baseHref =
+    hasRealOrigin &&
+    typeof document !== "undefined" &&
+    typeof document.baseURI === "string" &&
+    document.baseURI.length > 0
+      ? document.baseURI
+      : currentAbsolute;
+  let currentParsed;
+  let targetParsed;
+  try {
+    currentParsed = new URL(currentAbsolute);
+    targetParsed = new URL(rawHref, baseHref);
+  } catch (_) {
+    return null;
+  }
+  if (
+    targetParsed.origin !== currentParsed.origin ||
+    targetParsed.pathname !== currentParsed.pathname ||
+    targetParsed.search !== currentParsed.search
+  ) {
+    return null;
+  }
+  const urlHash = targetParsed.hash;
+  const targetHash =
+    urlHash.length > 0 ? urlHash : rawHref.endsWith("#") ? "#" : "";
+  if (targetHash.length === 0) return null;
+  const resolvedHref = targetParsed.pathname + targetParsed.search + urlHash;
+  return [resolvedHref, targetHash];
+}
+
+export function listen_same_document_hash_clicks(onHashClick) {
+  if (
+    typeof document === "undefined" ||
+    typeof document.addEventListener !== "function" ||
+    typeof document.removeEventListener !== "function"
+  ) {
+    return () => undefined;
+  }
+  let active = true;
+  const listener = (ev) => {
+    if (!active || !ev || ev.defaultPrevented) return;
+    if (typeof ev.button === "number" && ev.button !== 0) return;
+    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+    const anchor = findAnchorFromEvent(ev);
+    if (!anchor) return;
+    if (
+      typeof anchor.hasAttribute === "function" &&
+      anchor.hasAttribute("download")
+    ) {
+      return;
+    }
+    const targetAttr = anchor.getAttribute("target");
+    if (
+      typeof targetAttr === "string" &&
+      targetAttr.length > 0 &&
+      targetAttr.toLowerCase() !== "_self"
+    ) {
+      return;
+    }
+    const rawHref = anchor.getAttribute("href");
+    const resolved = resolveSameDocumentHashHref(rawHref);
+    if (resolved === null) return;
+    let handled = false;
+    try {
+      handled = Boolean(onHashClick(resolved[0], resolved[1]));
+    } catch (_) {
+      handled = false;
+    }
+    if (handled && typeof ev.preventDefault === "function") {
+      ev.preventDefault();
+    }
+  };
+  document.addEventListener("click", listener, false);
+  return () => {
+    if (!active) return undefined;
+    active = false;
+    document.removeEventListener("click", listener, false);
+    return undefined;
+  };
+}
+
+export function scroll_to_top() {
+  if (typeof window !== "undefined" && typeof window.scrollTo === "function") {
+    try {
+      window.scrollTo(0, 0);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+  return false;
+}
+
+function findNamedAnchor(name) {
+  if (typeof document === "undefined" || typeof document.getElementsByName !== "function") {
+    return null;
+  }
+  const named = document.getElementsByName(name);
+  if (!named || named.length === 0) return null;
+  for (let i = 0; i < named.length; i++) {
+    const el = named[i];
+    if (
+      el &&
+      el.nodeType === 1 &&
+      typeof el.tagName === "string" &&
+      el.tagName.toUpperCase() === "A"
+    ) {
+      return el;
+    }
+  }
+  return null;
+}
+
+function findHashTarget(fragment) {
+  if (typeof document === "undefined") return null;
+  let decoded = fragment;
+  try {
+    decoded = decodeURIComponent(fragment);
+  } catch (_) {
+    decoded = fragment;
+  }
+  if (typeof document.getElementById === "function") {
+    const byDecoded = document.getElementById(decoded);
+    if (byDecoded) return byDecoded;
+    if (decoded !== fragment) {
+      const byRaw = document.getElementById(fragment);
+      if (byRaw) return byRaw;
+    }
+  }
+  const namedDecoded = findNamedAnchor(decoded);
+  if (namedDecoded) return namedDecoded;
+  if (decoded !== fragment) {
+    return findNamedAnchor(fragment);
+  }
+  return null;
+}
+
+export function scroll_to_hash(hash) {
+  if (typeof hash !== "string" || hash.length === 0) return false;
+  const fragment = hash.startsWith("#") ? hash.slice(1) : hash;
+  if (fragment.length === 0) {
+    return scroll_to_top();
+  }
+  const target = findHashTarget(fragment);
+  if (target && typeof target.scrollIntoView === "function") {
+    try {
+      target.scrollIntoView();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+  if (fragment.toLowerCase() === "top") {
+    return scroll_to_top();
+  }
+  return false;
+}
+
 export function set_title(title) {
   if (typeof document !== "undefined") {
     document.title = title;

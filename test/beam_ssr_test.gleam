@@ -643,11 +643,39 @@ pub fn portable_route_router_static_and_stack_test() {
   let popped = router.stack_pop(stack)
   router.stack_depth(popped) |> should.equal(1)
 
-  // Shared component referencing router.subscription + push_noop compiles & renders on both targets
+  // stack_follow on BEAM keeps the active screen alive across same-path #hash indices
+  let followed_hash =
+    router.stack_follow(
+      routes,
+      stack,
+      router.Location(
+        route: User(id: 7, tab: "posts"),
+        url: "/users/7?tab=posts",
+        hash: "#section-2",
+        action: router.NavPush,
+        seq: 2,
+        index: 2,
+      ),
+    )
+  router.stack_depth(followed_hash) |> should.equal(2)
+  router.stack_top(followed_hash)
+  |> should.equal(
+    Some(router.StackEntry(id: 1, route: User(id: 7, tab: "posts"))),
+  )
+
+  // Scroll helpers compile & stay no-op on BEAM SSR
+  router.scroll_to_hash("#bio") |> should.be_false
+
+  // Shared component referencing router.subscription, route_subscription, scroll commands & push_noop compiles & renders on both targets
   let page =
     component.logic(
       name: "RoutedPage",
-      init: fn(rt: router.Router(AppRoute)) { step.stay(router.current(rt)) },
+      init: fn(rt: router.Router(AppRoute)) {
+        let initial = router.current(rt)
+        step.stay(initial)
+        |> step.run(router.scroll_to_hash_cmd(initial.hash))
+        |> step.run(router.scroll_to_location_cmd(initial))
+      },
       update: fn(_ctx, loc_state, msg: AppRoute) {
         case msg {
           Home ->
@@ -658,7 +686,10 @@ pub fn portable_route_router_static_and_stack_test() {
       },
     )
     |> component.with_subscriptions(fn(_, rt) {
-      router.subscription(rt, fn(l) { l.route })
+      subscription.batch([
+        router.subscription(rt, fn(l) { l.route }),
+        router.route_subscription(rt, fn(rt_val) { rt_val }),
+      ])
     })
     |> component.with_view(fn(_, loc_state, _) {
       case loc_state.route {

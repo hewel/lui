@@ -91,6 +91,10 @@ fn same_node(a: DomNode, b: DomNode) -> Bool
 fn click(node: DomNode) -> Bool
 
 @target(javascript)
+@external(javascript, "./dom_shim_ffi.mjs", "dispatch_ctrl_click")
+fn ctrl_click(node: DomNode) -> Bool
+
+@target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "dispatch_input")
 fn input(node: DomNode, value: String) -> Bool
 
@@ -133,6 +137,26 @@ fn namespace_uri(node: DomNode) -> String
 @target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "install_history")
 fn install_history() -> Nil
+
+@target(javascript)
+@external(javascript, "./dom_shim_ffi.mjs", "install_history_at")
+fn install_history_at(initial_url: String) -> Nil
+
+@target(javascript)
+@external(javascript, "./dom_shim_ffi.mjs", "history_push_native_pop")
+fn history_push_native_pop(url: String) -> Nil
+
+@target(javascript)
+@external(javascript, "./dom_shim_ffi.mjs", "scroll_log")
+fn scroll_log() -> String
+
+@target(javascript)
+@external(javascript, "./dom_shim_ffi.mjs", "clear_scroll_log")
+fn clear_scroll_log() -> Nil
+
+@target(javascript)
+@external(javascript, "./dom_shim_ffi.mjs", "document_click_listener_count")
+fn document_click_listener_count() -> Int
 
 @target(javascript)
 @external(javascript, "./dom_shim_ffi.mjs", "history_turn")
@@ -2908,6 +2932,426 @@ pub fn layer1_single_pass_mount_hydrate_and_patch_reuse_test() {
     "<div class=\"box2\"><span aria-hidden=\"false\">a2</span><p>updated</p></div>",
   )
   renderer.dispose(root2)
+}
+
+@target(javascript)
+type HashSubMsg {
+  AnyLoc(router.Location(Page))
+  RouteChanged(Page)
+  PopRouteChanged(Page)
+  PopUrlChanged(String)
+}
+
+@target(javascript)
+pub fn router_hash_anchor_click_preserves_stamp_blocker_and_route_subscriptions_test() {
+  let container = install_document("", "", "", "")
+  install_history()
+  let assert Ok(r) = router.browser(routes(), Unroutable)
+  document_click_listener_count() |> should.equal(1)
+
+  let assert Ok(router.Navigated) = router.push(r, Detail(1))
+  let stamp_before = history_state_stamp()
+  let assert Ok(#(lineage_before, _)) = string.split_once(stamp_before, on: "|")
+  string.ends_with(stamp_before, "|1") |> should.be_true
+
+  let any_locs = ffi.vec_new()
+  let route_changes = ffi.vec_new()
+  let pop_routes = ffi.vec_new()
+  let pop_urls = ffi.vec_new()
+
+  let app =
+    component.logic(
+      name: "HashAnchorApp",
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(_, model, msg) {
+        case msg {
+          AnyLoc(loc) -> {
+            ffi.vec_push(any_locs, #(loc.action, loc.url, loc.hash, loc.index))
+            step.stay(model)
+          }
+          RouteChanged(page) -> {
+            ffi.vec_push(route_changes, page)
+            step.stay(model)
+          }
+          PopRouteChanged(page) -> {
+            ffi.vec_push(pop_routes, page)
+            step.stay(model)
+          }
+          PopUrlChanged(url) -> {
+            ffi.vec_push(pop_urls, url)
+            step.stay(model)
+          }
+        }
+      },
+    )
+    |> component.with_subscriptions(fn(_, _) {
+      subscription.batch([
+        router.subscription(r, AnyLoc),
+        router.route_subscription(r, RouteChanged),
+        router.browser_route_subscription(r, PopRouteChanged),
+        router.browser_location_subscription(r, PopUrlChanged),
+      ])
+    })
+    |> component.with_view(fn(_, _, _) {
+      html.div([
+        html.a([html.span([html.text("Subpaths")]) |> html.id("toc-label")])
+          |> html.id("toc-subpaths")
+          |> html.href("#subpaths"),
+        html.a([html.text("Top")])
+          |> html.id("toc-top")
+          |> html.href("#"),
+        html.a([html.text("Blank")])
+          |> html.id("ext-blank")
+          |> html.href("#subpaths")
+          |> html.attr("target", "_blank"),
+        html.a([html.text("Other")])
+          |> html.id("cross-page")
+          |> html.href("/items/2#subpaths"),
+        html.h2([html.text("Subpaths")]) |> html.id("subpaths"),
+      ])
+    })
+
+  let root = lui.mount(app, Nil, container)
+  lui.flush_sync(root)
+
+  // Active unsaved-form blocker must NOT fire on same-page #hash clicks or back to same page,
+  // and MUST still block leaving /items/1 for /.
+  let attempts = ffi.vec_new()
+  let unblock =
+    router.block(r, "unsaved", fn(attempt) { ffi.vec_push(attempts, attempt) })
+
+  // 1. Clicking child <span> inside <a href="#subpaths"> intercepts, preserves lineage, scrolls,
+  //    skips blocker, and does NOT emit route_subscription / browser_route_subscription.
+  click(by_id("toc-label")) |> should.be_true
+  let loc1 = router.current(r)
+  loc1.route |> should.equal(Detail(1))
+  loc1.url |> should.equal("/items/1")
+  loc1.hash |> should.equal("#subpaths")
+  loc1.action |> should.equal(router.NavPush)
+  loc1.index |> should.equal(2)
+  let stamp_after_hash = history_state_stamp()
+  let assert Ok(#(lineage_after, _)) =
+    string.split_once(stamp_after_hash, on: "|")
+  lineage_after |> should.equal(lineage_before)
+  string.ends_with(stamp_after_hash, "|2") |> should.be_true
+  ffi.vec_to_list(attempts) |> should.equal([])
+  ffi.vec_to_list(route_changes) |> should.equal([])
+  ffi.vec_to_list(pop_routes) |> should.equal([])
+  ffi.vec_to_list(pop_urls) |> should.equal([])
+  ffi.vec_to_list(any_locs)
+  |> should.equal([#(router.NavPush, "/items/1", "#subpaths", 2)])
+  scroll_log() |> should.equal("id:subpaths")
+
+  // 2. Clicking the already-active #subpaths anchor again re-scrolls without pushing history or notifying.
+  clear_scroll_log()
+  click(by_id("toc-subpaths")) |> should.be_true
+  router.current(r).seq |> should.equal(loc1.seq)
+  router.current(r).index |> should.equal(2)
+  scroll_log() |> should.equal("id:subpaths")
+  ffi.vec_length(any_locs) |> should.equal(1)
+
+  // 3. Ctrl-click, target="_blank", and cross-page hrefs are not intercepted.
+  clear_scroll_log()
+  ctrl_click(by_id("toc-subpaths")) |> should.be_false
+  click(by_id("ext-blank")) |> should.be_false
+  click(by_id("cross-page")) |> should.be_false
+  scroll_log() |> should.equal("")
+
+  // 4. Clicking <a href="#"> from #subpaths clears hash, keeps lineage at index 3, and scrolls to top.
+  click(by_id("toc-top")) |> should.be_true
+  router.current(r).hash |> should.equal("")
+  router.current(r).index |> should.equal(3)
+  scroll_log() |> should.equal("top:0,0")
+  ffi.vec_to_list(route_changes) |> should.equal([])
+
+  // 5. Back from index 3 (/items/1) -> index 2 (/items/1#subpaths) -> index 1 (/items/1):
+  //    same page => blocker is NOT triggered, browser_route_subscription / route_subscription stay silent,
+  //    while browser_location_subscription observes the popped URLs.
+  let assert Ok(router.Requested) = router.back(r)
+  history_turn() |> should.be_true
+  let assert Ok(router.Requested) = router.back(r)
+  history_turn() |> should.be_true
+  router.current(r).index |> should.equal(1)
+  router.current(r).hash |> should.equal("")
+  ffi.vec_to_list(attempts) |> should.equal([])
+  ffi.vec_to_list(route_changes) |> should.equal([])
+  ffi.vec_to_list(pop_routes) |> should.equal([])
+  ffi.vec_to_list(pop_urls) |> should.equal(["/items/1#subpaths", "/items/1"])
+
+  // 6. Back from /items/1 (index 1) -> / (index 0): crosses route => blocker MUST fire and compensate!
+  let assert Ok(router.Requested) = router.back(r)
+  history_turn() |> should.be_true
+  ffi.vec_to_list(attempts) |> should.equal([router.AttemptGo(0)])
+  router.current(r).route |> should.equal(Detail(1))
+  // Compensation pop restores /items/1 silently.
+  history_turn() |> should.be_true
+  router.current_browser_url() |> should.equal("/items/1")
+
+  // 7. Release blocker and navigate back to /: both route subscriptions now fire Home once.
+  unblock()
+  let assert Ok(router.Requested) = router.back(r)
+  history_turn() |> should.be_true
+  router.current(r).route |> should.equal(Home)
+  ffi.vec_to_list(route_changes) |> should.equal([Home])
+  ffi.vec_to_list(pop_routes) |> should.equal([Home])
+
+  lui.dispose(root)
+  router.dispose(r)
+  document_click_listener_count() |> should.equal(0)
+}
+
+@target(javascript)
+pub fn router_hash_base_does_not_intercept_hash_route_clicks_test() {
+  let container = install_document("", "", "", "")
+  install_history_at("#/")
+  let hash_routes = routes() |> route.set_base("#")
+  let assert Ok(r) = router.browser(hash_routes, Unroutable)
+  document_click_listener_count() |> should.equal(0)
+
+  let emitted = ffi.vec_new()
+  let app =
+    component.logic(
+      name: "HashBaseApp",
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(_, model, route_val: Page) {
+        ffi.vec_push(emitted, route_val)
+        step.stay(model)
+      },
+    )
+    |> component.with_subscriptions(fn(_, _) {
+      router.route_subscription(r, fn(p) { p })
+    })
+    |> component.with_view(fn(_, _, _) {
+      html.a([html.text("Item 1")])
+      |> html.id("hash-route-link")
+      |> html.href("#/items/1")
+    })
+
+  let root = lui.mount(app, Nil, container)
+  lui.flush_sync(root)
+
+  click(by_id("hash-route-link")) |> should.be_false
+  let assert Ok(router.Navigated) = router.push(r, Detail(1))
+  router.current(r).url |> should.equal("/#/items/1")
+  router.current(r).hash |> should.equal("")
+  ffi.vec_to_list(emitted) |> should.equal([Detail(1)])
+
+  lui.dispose(root)
+  router.dispose(r)
+}
+
+@target(javascript)
+pub fn router_stack_follow_preserves_screen_across_hash_clicks_native_pop_and_replace_test() {
+  let container = install_document("", "", "", "")
+  install_history()
+  let r_table = routes()
+  let assert Ok(r) = router.browser(r_table, Unroutable)
+
+  let screen =
+    component.new(
+      name: "HashStackScreen",
+      init: fn(_page: Page) { step.stay(0) },
+      update: fn(count, _msg: Nil, _) { step.stay(count + 1) },
+      view: fn(_, count, page) {
+        let label = case page {
+          Home -> "home"
+          Detail(id) -> int.to_string(id)
+          Unroutable -> "unroutable"
+        }
+        html.div([
+          html.button([html.text(label <> ":" <> int.to_string(count))])
+            |> html.id("inc-btn")
+            |> html.on_click(Nil),
+          html.a([html.text("Sec 1")])
+            |> html.id("link-sec1")
+            |> html.href("#sec-1"),
+          html.a([html.text("Sec 2")])
+            |> html.id("link-sec2")
+            |> html.href("#sec-2"),
+          html.div([html.text("Section 1")]) |> html.id("sec-1"),
+          html.div([html.text("Section 2")]) |> html.id("sec-2"),
+        ])
+      },
+    )
+
+  let stack_ref = ffi.new_ref(router.stack_init(Home))
+  let app =
+    component.logic(
+      name: "HashStackRoot",
+      init: fn(_: Nil) {
+        let initial = router.stack_init(router.current(r).route)
+        ffi.set_ref(stack_ref, initial)
+        step.stay(initial)
+      },
+      update: fn(_, stack, location) {
+        let next = router.stack_follow(r_table, stack, location)
+        ffi.set_ref(stack_ref, next)
+        step.stay(next)
+      },
+    )
+    |> component.with_subscriptions(fn(_, _) {
+      router.subscription(r, fn(loc) { loc })
+    })
+    |> component.with_view(fn(_, stack, _) {
+      router.render_stack(stack, fn(entry) {
+        component.child_plain(screen, int.to_string(entry.id), entry.route)
+      })
+    })
+
+  let root = lui.mount(app, Nil, container)
+  let _ = click(by_id("inc-btn"))
+  lui.flush_sync(root)
+  browser_host.text_content(by_id("inc-btn")) |> should.equal("home:1")
+
+  // Push Detail(1) and increment its local state.
+  let assert Ok(router.Navigated) = router.push(r, Detail(1))
+  lui.flush_sync(root)
+  let detail1_btn = by_id("inc-btn")
+  let _ = click(detail1_btn)
+  lui.flush_sync(root)
+  browser_host.text_content(by_id("inc-btn")) |> should.equal("1:1")
+  router.stack_depth(ffi.get_ref(stack_ref)) |> should.equal(2)
+
+  // Click two #hash links on Detail(1): stack depth stays 2, Detail(1) is NEVER remounted!
+  click(by_id("link-sec1")) |> should.be_true
+  lui.flush_sync(root)
+  click(by_id("link-sec2")) |> should.be_true
+  lui.flush_sync(root)
+  router.current(r).index |> should.equal(3)
+  router.stack_depth(ffi.get_ref(stack_ref)) |> should.equal(2)
+  same_node(detail1_btn, by_id("inc-btn")) |> should.be_true
+  browser_host.text_content(by_id("inc-btn")) |> should.equal("1:1")
+
+  // Push Detail(2) at index 4 -> depth 3, then Back twice -> Detail(2) evicted, Detail(1) intact!
+  let assert Ok(router.Navigated) = router.push(r, Detail(2))
+  lui.flush_sync(root)
+  router.stack_depth(ffi.get_ref(stack_ref)) |> should.equal(3)
+  let assert Ok(router.Requested) = router.back(r)
+  history_turn() |> should.be_true
+  lui.flush_sync(root)
+  let assert Ok(router.Requested) = router.back(r)
+  history_turn() |> should.be_true
+  lui.flush_sync(root)
+  router.current(r).index |> should.equal(2)
+  router.stack_depth(ffi.get_ref(stack_ref)) |> should.equal(2)
+  same_node(detail1_btn, by_id("inc-btn")) |> should.be_true
+  browser_host.text_content(by_id("inc-btn")) |> should.equal("1:1")
+
+  // Replace slot 2 (/items/1#sec-1) with Detail(3) while slot 1 is still /items/1:
+  // must keep Detail(1) alive underneath so Back restores Detail(1) (1:1).
+  let assert Ok(router.Navigated) = router.replace(r, Detail(3))
+  lui.flush_sync(root)
+  router.stack_depth(ffi.get_ref(stack_ref)) |> should.equal(3)
+  let assert Ok(router.Requested) = router.back(r)
+  history_turn() |> should.be_true
+  lui.flush_sync(root)
+  router.current(r).index |> should.equal(1)
+  router.stack_depth(ffi.get_ref(stack_ref)) |> should.equal(2)
+  same_node(detail1_btn, by_id("inc-btn")) |> should.be_true
+  browser_host.text_content(by_id("inc-btn")) |> should.equal("1:1")
+
+  // Native unstamped same-page hash pop (e.g. location.hash = "#raw") must NOT reset
+  // location.index to 0 or truncate RouteStack, while preserving strict foreign-lineage push safety.
+  let stamp_before_native = history_state_stamp()
+  let assert Ok(#(lin_before_native, _)) =
+    string.split_once(stamp_before_native, on: "|")
+  history_push_native_pop("/items/1#raw")
+  lui.flush_sync(root)
+  router.current(r).hash |> should.equal("#raw")
+  router.current(r).index |> should.equal(1)
+  router.stack_depth(ffi.get_ref(stack_ref)) |> should.equal(2)
+  same_node(detail1_btn, by_id("inc-btn")) |> should.be_true
+  browser_host.text_content(by_id("inc-btn")) |> should.equal("1:1")
+
+  // Subsequent push from an unstamped native entry still starts a fresh lineage at index 0.
+  let assert Ok(router.Navigated) = router.push(r, Detail(4))
+  let stamp_after_native = history_state_stamp()
+  let assert Ok(#(lin_after_native, _)) =
+    string.split_once(stamp_after_native, on: "|")
+  { lin_after_native != lin_before_native } |> should.be_true
+  string.ends_with(stamp_after_native, "|0") |> should.be_true
+
+  lui.dispose(root)
+  router.dispose(r)
+}
+
+@target(javascript)
+pub fn router_scroll_on_commit_handles_initial_mount_cross_route_back_and_encoded_hash_test() {
+  let container = install_document("", "", "", "")
+  install_history_at("/items/1#%E4%B8%AD%E6%96%87")
+  let assert Ok(r) = router.browser(routes(), Unroutable)
+
+  let app =
+    component.logic(
+      name: "ScrollApp",
+      init: fn(_: Nil) {
+        let initial = router.current(r)
+        step.stay(initial) |> step.run(router.scroll_to_location_cmd(initial))
+      },
+      update: fn(_, _model, loc: router.Location(Page)) {
+        step.stay(loc) |> step.run(router.scroll_to_location_cmd(loc))
+      },
+    )
+    |> component.with_subscriptions(fn(_, _) {
+      router.subscription(r, fn(loc) { loc })
+    })
+    |> component.with_view(fn(_, loc, _) {
+      case loc.route {
+        Home -> html.div([html.h1([html.text("Home")])])
+        Detail(1) ->
+          html.div([
+            html.h2([html.text("中文标题")]) |> html.id("中文"),
+            html.a([html.text("Legacy")]) |> html.attr("name", "legacy-sec"),
+          ])
+        Detail(n) ->
+          html.div([html.h1([html.text("Item " <> int.to_string(n))])])
+        Unroutable -> html.div([html.text("404")])
+      }
+    })
+
+  // 1. Direct load of /items/1#%E4%B8%AD%E6%96%87 scrolls to decoded id="中文" after commit!
+  let root = lui.mount(app, Nil, container)
+  lui.flush_sync(root)
+  scroll_log() |> should.equal("id:中文")
+
+  // 2. Push Detail(2) without hash -> scrolls to top after commit.
+  clear_scroll_log()
+  let assert Ok(router.Navigated) = router.push(r, Detail(2))
+  lui.flush_sync(root)
+  scroll_log() |> should.equal("top:0,0")
+
+  // 3. Push Home without hash, then Back to Detail(2) (NavPop without hash):
+  //    must NOT force scrollTo(0, 0) so browser Back scroll restoration is preserved!
+  clear_scroll_log()
+  let assert Ok(router.Navigated) = router.push(r, Home)
+  lui.flush_sync(root)
+  scroll_log() |> should.equal("top:0,0")
+  clear_scroll_log()
+  let assert Ok(router.Requested) = router.back(r)
+  history_turn() |> should.be_true
+  lui.flush_sync(root)
+  scroll_log() |> should.equal("")
+
+  // 4. Back again to /items/1#%E4%B8%AD%E6%96%87 (NavPop WITH hash):
+  //    scrolls to #中文 AFTER Detail(1)'s DOM commits!
+  clear_scroll_log()
+  let assert Ok(router.Requested) = router.back(r)
+  history_turn() |> should.be_true
+  lui.flush_sync(root)
+  scroll_log() |> should.equal("id:中文")
+
+  // 5. Direct scroll_to_hash edge cases: <a name>, "#", "#top", malformed "%ZZ", missing ID.
+  clear_scroll_log()
+  router.scroll_to_hash("#legacy-sec") |> should.be_true
+  router.scroll_to_hash("#") |> should.be_true
+  router.scroll_to_hash("#top") |> should.be_true
+  router.scroll_to_hash("#bad%ZZ") |> should.be_false
+  router.scroll_to_hash("#does-not-exist") |> should.be_false
+  router.scroll_to_hash("") |> should.be_false
+  scroll_log() |> should.equal("name:legacy-sec|top:0,0|top:0,0")
+
+  lui.dispose(root)
+  router.dispose(r)
 }
 
 @internal

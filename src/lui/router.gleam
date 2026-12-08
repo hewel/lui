@@ -49,6 +49,20 @@ fn history_listen(
   on_pop: fn(ObservedEntry) -> Nil,
 ) -> Result(fn() -> Nil, String)
 
+@target(javascript)
+@external(javascript, "../lui_dom_ffi.mjs", "listen_same_document_hash_clicks")
+fn listen_same_document_hash_clicks(
+  on_hash_click: fn(String, String) -> Bool,
+) -> fn() -> Nil
+
+@target(javascript)
+@external(javascript, "../lui_dom_ffi.mjs", "scroll_to_hash")
+fn ffi_scroll_to_hash(hash: String) -> Bool
+
+@target(javascript)
+@external(javascript, "../lui_dom_ffi.mjs", "scroll_to_top")
+fn ffi_scroll_to_top() -> Bool
+
 // --- Core Router Types ---
 
 /// Cause of the latest `Location` transition.
@@ -203,11 +217,15 @@ pub type StackEntry(a) {
   StackEntry(id: Int, route: a)
 }
 
+type StackItem(a) {
+  StackItem(entry: StackEntry(a), min_index: Int, max_index: Int)
+}
+
 @target(javascript)
 /// Non-empty keep-alive screen stack preserving covered screens underneath the active route.
 pub opaque type RouteStack(a) {
   RouteStack(
-    entries: List(StackEntry(a)),
+    items: List(StackItem(a)),
     next_id: Int,
     alive_keys: Ref(List(String)),
   )
@@ -216,7 +234,7 @@ pub opaque type RouteStack(a) {
 @target(erlang)
 /// Non-empty keep-alive screen stack preserving covered screens underneath the active route.
 pub opaque type RouteStack(a) {
-  RouteStack(entries: List(StackEntry(a)), next_id: Int)
+  RouteStack(items: List(StackItem(a)), next_id: Int)
 }
 
 // --- History Backends ---
@@ -529,11 +547,31 @@ pub fn make(
 
 @target(javascript)
 /// Create a browser-backed `Router(a)` synced with `window.location` and `popstate`.
+///
+/// For path-based routes (`route.base(routes) != "#"`), unmodified primary clicks on
+/// same-document `#hash` anchors that are not already prevented by a handler are
+/// intercepted to keep `__lui_history` entry stamps intact, bypass `router.block`,
+/// and scroll the target fragment into view.
 pub fn browser(
   routes: Route(a),
   fallback: a,
 ) -> Result(Router(a), NavigationError) {
-  make(routes, browser_history(), fallback)
+  use router <- result.try(make(routes, browser_history(), fallback))
+  case route.base(routes) == "#" {
+    True -> Ok(router)
+    False -> {
+      let unlisten_clicks =
+        listen_same_document_hash_clicks(fn(href, target_hash) {
+          handle_hash_click(router, href, target_hash)
+        })
+      let prev_unlisten = ffi.get_ref(router.unlisten)
+      ffi.set_ref(router.unlisten, fn() {
+        unlisten_clicks()
+        prev_unlisten()
+      })
+      Ok(router)
+    }
+  }
 }
 
 @target(javascript)
@@ -950,6 +988,16 @@ pub fn subscription(
   |> subscription.map(to_msg)
 }
 
+/// Subscribe to typed route changes across all navigation actions (`NavPush`, `NavReplace`, `NavPop`),
+/// ignoring same-route `#hash`-only transitions.
+pub fn route_subscription(
+  router: Router(a),
+  to_msg: fn(a) -> msg,
+) -> Subscription(msg) {
+  route_change_subscription(router, "lui/router:route", False)
+  |> subscription.map(fn(location) { to_msg(location.route) })
+}
+
 /// Subscribe to accepted pop transitions, emitting `pathname + search + hash`.
 pub fn browser_location_subscription(
   router: Router(a),
@@ -959,12 +1007,13 @@ pub fn browser_location_subscription(
   |> subscription.map(fn(location) { to_msg(location.url <> location.hash) })
 }
 
-/// Subscribe to the typed route of accepted pop transitions.
+/// Subscribe to typed route changes on accepted pop transitions (`NavPop`),
+/// ignoring same-route `#hash`-only pops.
 pub fn browser_route_subscription(
   router: Router(a),
   to_msg: fn(a) -> msg,
 ) -> Subscription(msg) {
-  pop_subscription(router, "lui/router:browser-route")
+  route_change_subscription(router, "lui/router:browser-route", True)
   |> subscription.map(fn(location) { to_msg(location.route) })
 }
 
@@ -978,6 +1027,36 @@ fn pop_subscription(
       case location.action {
         NavPop -> dispatch(location)
         NavInitial | NavPush | NavReplace -> Nil
+      }
+    })
+  })
+}
+
+@target(javascript)
+fn route_change_subscription(
+  router: Router(a),
+  name: String,
+  pop_only: Bool,
+) -> Subscription(Location(a)) {
+  subscription.make_keyed_as(router.sub_key, name, router.id, fn(dispatch) {
+    let last_route = ffi.new_ref(current(router).route)
+    listen(router, fn(location) {
+      let prev = ffi.get_ref(last_route)
+      let route_changed = location.route != prev
+      case route_changed {
+        True -> ffi.set_ref(last_route, location.route)
+        False -> Nil
+      }
+      case route_changed, pop_only, location.action {
+        True, False, NavPush | True, False, NavReplace | True, False, NavPop ->
+          dispatch(location)
+        True, True, NavPop -> dispatch(location)
+        False, _, _
+        | True, False, NavInitial
+        | True, True, NavInitial
+        | True, True, NavPush
+        | True, True, NavReplace
+        -> Nil
       }
     })
   })
@@ -1114,6 +1193,68 @@ pub fn patch_search_noop(
   |> command.on_work
 }
 
+// --- Fragment & Location Scroll Helpers ---
+
+@target(javascript)
+/// Scroll the element matching `hash` (percent-decoded `id` or `<a name>`) into view.
+///
+/// Scrolls to `(0, 0)` for `"#"` or `"#top"` (when no `#top` target exists).
+/// Returns `True` if a scroll action was performed, `False` otherwise.
+pub fn scroll_to_hash(hash: String) -> Bool {
+  ffi_scroll_to_hash(hash)
+}
+
+@target(erlang)
+/// No-op on BEAM SSR; always returns `False`.
+pub fn scroll_to_hash(_hash: String) -> Bool {
+  False
+}
+
+@target(javascript)
+fn scroll_to_top() -> Bool {
+  ffi_scroll_to_top()
+}
+
+@target(erlang)
+fn scroll_to_top() -> Bool {
+  False
+}
+
+/// `OnCommit` command scrolling to `hash` after DOM commit (e.g. initial mount on
+/// `/guide#subpaths`, cross-route navigation, or after async/lazy content loads).
+pub fn scroll_to_hash_cmd(hash: String) -> Command(msg) {
+  command.noop_task("router:scroll-to-hash", fn() {
+    let _ = scroll_to_hash(hash)
+    Nil
+  })
+  |> command.on_commit
+}
+
+/// `OnCommit` command scrolling to `location.hash` after DOM commit when present,
+/// or to `(0, 0)` on `NavPush` / `NavReplace` without a hash.
+///
+/// Leaves scroll untouched on `NavInitial` / `NavPop` without a hash so native
+/// reload and Back/Forward scroll restoration are preserved.
+pub fn scroll_to_location_cmd(location: Location(a)) -> Command(msg) {
+  command.noop_task("router:scroll-to-location", fn() {
+    case location.hash {
+      "" ->
+        case location.action {
+          NavPush | NavReplace -> {
+            let _ = scroll_to_top()
+            Nil
+          }
+          NavInitial | NavPop -> Nil
+        }
+      hash -> {
+        let _ = scroll_to_hash(hash)
+        Nil
+      }
+    }
+  })
+  |> command.on_commit
+}
+
 // --- Link Click Interception Helpers ---
 
 /// Print a safe `href` URL string for an anchor element targeting `target`.
@@ -1194,9 +1335,9 @@ pub fn link(
 @target(javascript)
 /// Initialize a `RouteStack` with a single root screen (`id: 0`).
 pub fn stack_init(initial_route: a) -> RouteStack(a) {
-  let entries = [StackEntry(id: 0, route: initial_route)]
+  let items = [StackItem(StackEntry(id: 0, route: initial_route), 0, 0)]
   RouteStack(
-    entries: entries,
+    items: items,
     next_id: 1,
     alive_keys: ffi.new_ref([stack_keep_key(0)]),
   )
@@ -1204,36 +1345,32 @@ pub fn stack_init(initial_route: a) -> RouteStack(a) {
 
 /// Return all currently active stack entries in bottom-to-top order.
 pub fn stack_entries(stack: RouteStack(a)) -> List(StackEntry(a)) {
-  stack.entries
+  list.map(stack.items, fn(item) { item.entry })
 }
 
 /// Return the topmost (visible) screen entry in the stack.
 pub fn stack_top(stack: RouteStack(a)) -> Option(StackEntry(a)) {
-  case list.last(stack.entries) {
-    Ok(top) -> Some(top)
+  case list.last(stack.items) {
+    Ok(top) -> Some(top.entry)
     Error(Nil) -> None
   }
 }
 
 /// Return the number of mounted/kept screens in `stack`.
 pub fn stack_depth(stack: RouteStack(a)) -> Int {
-  list.length(stack.entries)
+  list.length(stack.items)
 }
 
 /// Return `True` if a screen with keep-alive `id` is currently present in `stack`.
 pub fn stack_contains_id(stack: RouteStack(a), id: Int) -> Bool {
-  list.any(stack.entries, fn(entry) { entry.id == id })
+  list.any(stack.items, fn(item) { item.entry.id == id })
 }
 
 @target(javascript)
 /// Push a new screen onto the top of `stack`, keeping covered screens parked alive.
 pub fn stack_push(stack: RouteStack(a), target: a) -> RouteStack(a) {
-  let entry = StackEntry(id: stack.next_id, route: target)
-  update_stack(
-    list.append(stack.entries, [entry]),
-    stack.next_id + 1,
-    stack.alive_keys,
-  )
+  let #(items, next_id) = push_stack_item(stack.items, stack.next_id, target)
+  update_stack(items, next_id, stack.alive_keys)
 }
 
 @target(javascript)
@@ -1243,32 +1380,12 @@ pub fn stack_replace(
   routes: Route(a),
   target: a,
 ) -> RouteStack(a) {
-  let depth = list.length(stack.entries)
-  case depth {
-    0 -> stack_init(target)
-    _ -> {
-      let prefix = list.take(from: stack.entries, up_to: depth - 1)
-      case list.last(stack.entries) {
-        Ok(top) -> {
-          case same_path(routes, top.route, target) {
-            True ->
-              update_stack(
-                list.append(prefix, [StackEntry(id: top.id, route: target)]),
-                stack.next_id,
-                stack.alive_keys,
-              )
-            False ->
-              update_stack(
-                list.append(prefix, [
-                  StackEntry(id: stack.next_id, route: target),
-                ]),
-                stack.next_id + 1,
-                stack.alive_keys,
-              )
-          }
-        }
-        Error(Nil) -> stack_init(target)
-      }
+  case stack.items {
+    [] -> stack_init(target)
+    items -> {
+      let #(next_items, next_id) =
+        replace_top_item(routes, items, stack.next_id, target)
+      update_stack(next_items, next_id, stack.alive_keys)
     }
   }
 }
@@ -1276,12 +1393,12 @@ pub fn stack_replace(
 @target(javascript)
 /// Pop the top screen from `stack` (never pops below the root screen).
 pub fn stack_pop(stack: RouteStack(a)) -> RouteStack(a) {
-  let depth = list.length(stack.entries)
+  let depth = list.length(stack.items)
   case depth <= 1 {
     True -> stack
     False ->
       update_stack(
-        list.take(from: stack.entries, up_to: depth - 1),
+        list.take(from: stack.items, up_to: depth - 1),
         stack.next_id,
         stack.alive_keys,
       )
@@ -1291,45 +1408,24 @@ pub fn stack_pop(stack: RouteStack(a)) -> RouteStack(a) {
 @target(javascript)
 /// Synchronize a `RouteStack` with a `Router` `Location(a)` transition (ported from `RouterStack.follow`).
 ///
-/// Truncates entries above `location.index` and reuses the existing screen's keep-alive `id`
-/// whenever the entry at `location.index` shares the same printed path.
+/// Truncates entries starting above `location.index`, keeps the active screen alive across
+/// same-path `#hash` / query transitions, and reuses the existing screen's keep-alive `id`
+/// whenever the target screen shares the same printed path.
 pub fn stack_follow(
   routes: Route(a),
   stack: RouteStack(a),
   location: Location(a),
 ) -> RouteStack(a) {
   let index = int.max(0, location.index)
-  let prefix = list.take(from: stack.entries, up_to: index)
-  case list_at(stack.entries, index) {
-    Some(existing) -> {
-      case same_path(routes, existing.route, location.route) {
-        True ->
-          update_stack(
-            list.append(prefix, [
-              StackEntry(id: existing.id, route: location.route),
-            ]),
-            stack.next_id,
-            stack.alive_keys,
-          )
-        False ->
-          update_stack(
-            list.append(prefix, [
-              StackEntry(id: stack.next_id, route: location.route),
-            ]),
-            stack.next_id + 1,
-            stack.alive_keys,
-          )
-      }
-    }
-    None ->
-      update_stack(
-        list.append(prefix, [
-          StackEntry(id: stack.next_id, route: location.route),
-        ]),
-        stack.next_id + 1,
-        stack.alive_keys,
-      )
-  }
+  let #(items, next_id) =
+    follow_stack_items(
+      routes,
+      stack.items,
+      stack.next_id,
+      index,
+      location.route,
+    )
+  update_stack(items, next_id, stack.alive_keys)
 }
 
 @target(javascript)
@@ -1340,7 +1436,7 @@ pub fn render_stack(
   render_screen: fn(StackEntry(a)) -> Node(msg),
 ) -> Node(msg) {
   let current_keys =
-    list.map(stack.entries, fn(entry) { stack_keep_key(entry.id) })
+    list.map(stack.items, fn(item) { stack_keep_key(item.entry.id) })
   ffi.set_ref(stack.alive_keys, current_keys)
   case stack_top(stack) {
     None -> view.empty()
@@ -1355,15 +1451,135 @@ pub fn render_stack(
 
 @target(javascript)
 fn update_stack(
-  entries: List(StackEntry(a)),
+  items: List(StackItem(a)),
   next_id: Int,
   alive_keys: Ref(List(String)),
 ) -> RouteStack(a) {
   ffi.set_ref(
     alive_keys,
-    list.map(entries, fn(entry) { stack_keep_key(entry.id) }),
+    list.map(items, fn(item) { stack_keep_key(item.entry.id) }),
   )
-  RouteStack(entries: entries, next_id: next_id, alive_keys: alive_keys)
+  RouteStack(items: items, next_id: next_id, alive_keys: alive_keys)
+}
+
+fn push_stack_item(
+  items: List(StackItem(a)),
+  next_id: Int,
+  target: a,
+) -> #(List(StackItem(a)), Int) {
+  let hist_index = case list.last(items) {
+    Ok(top) -> top.max_index + 1
+    Error(Nil) -> 0
+  }
+  let created =
+    StackItem(
+      entry: StackEntry(id: next_id, route: target),
+      min_index: hist_index,
+      max_index: hist_index,
+    )
+  #(list.append(items, [created]), next_id + 1)
+}
+
+fn replace_top_item(
+  routes: Route(a),
+  items: List(StackItem(a)),
+  next_id: Int,
+  target: a,
+) -> #(List(StackItem(a)), Int) {
+  case split_last(items) {
+    None -> #(
+      [StackItem(StackEntry(id: next_id, route: target), 0, 0)],
+      next_id + 1,
+    )
+    Some(#(prefix, top)) ->
+      case same_path(routes, top.entry.route, target) {
+        True -> #(
+          list.append(prefix, [
+            StackItem(..top, entry: StackEntry(id: top.entry.id, route: target)),
+          ]),
+          next_id,
+        )
+        False -> #(
+          list.append(prefix, [
+            StackItem(..top, entry: StackEntry(id: next_id, route: target)),
+          ]),
+          next_id + 1,
+        )
+      }
+  }
+}
+
+fn follow_stack_items(
+  routes: Route(a),
+  items: List(StackItem(a)),
+  next_id: Int,
+  index: Int,
+  target: a,
+) -> #(List(StackItem(a)), Int) {
+  let kept = list.filter(items, fn(item) { item.min_index <= index })
+  case split_last(kept) {
+    None -> #(
+      [StackItem(StackEntry(id: next_id, route: target), index, index)],
+      next_id + 1,
+    )
+    Some(#(prefix, top)) ->
+      case same_path(routes, top.entry.route, target) {
+        True -> {
+          // Same path: keep screen alive and align its upper index to `index` so
+          // a subsequent push at `index + 1` opens a fresh screen cleanly.
+          let updated =
+            StackItem(
+              entry: StackEntry(id: top.entry.id, route: target),
+              min_index: top.min_index,
+              max_index: index,
+            )
+          #(list.append(prefix, [updated]), next_id)
+        }
+        False ->
+          case index > top.min_index {
+            True -> {
+              // Either pushing after `top`, or replacing a later slot inside `top`'s
+              // hash/query span while earlier slots (`top.min_index .. index - 1`) remain `top`.
+              let clamped_top =
+                StackItem(..top, max_index: int.min(top.max_index, index - 1))
+              let created =
+                StackItem(
+                  entry: StackEntry(id: next_id, route: target),
+                  min_index: index,
+                  max_index: index,
+                )
+              #(list.append(prefix, [clamped_top, created]), next_id + 1)
+            }
+            False -> {
+              let created =
+                StackItem(
+                  entry: StackEntry(id: next_id, route: target),
+                  min_index: index,
+                  max_index: index,
+                )
+              #(list.append(prefix, [created]), next_id + 1)
+            }
+          }
+      }
+  }
+}
+
+fn split_last(items: List(a)) -> Option(#(List(a), a)) {
+  case items {
+    [] -> None
+    _ -> split_last_loop(items, [])
+  }
+}
+
+fn split_last_loop(
+  items: List(a),
+  rev_prefix: List(a),
+) -> Option(#(List(a), a)) {
+  case items {
+    [] -> None
+    [last] -> Some(#(list.reverse(rev_prefix), last))
+    [head, ..tail] -> split_last_loop(tail, [head, ..rev_prefix])
+  }
 }
 
 fn stack_keep_key(id: Int) -> String {
@@ -1486,36 +1702,117 @@ fn write_history(
 }
 
 @target(javascript)
+fn handle_hash_click(
+  router: Router(a),
+  href: String,
+  target_hash: String,
+) -> Bool {
+  case can_navigate(router) {
+    False -> False
+    True -> {
+      let before = current(router)
+      let next_url_full = normalize_url_string(href)
+      let #(next_url, next_hash) =
+        split_url_and_hash_for(router.routes, next_url_full)
+      case next_url == before.url && next_hash == before.hash {
+        True -> {
+          let _ = scroll_to_hash(target_hash)
+          True
+        }
+        False ->
+          case router.history.push(next_url_full) {
+            Error(_) -> False
+            Ok(entry) -> {
+              let #(entry_url, _) =
+                split_url_and_hash_for(router.routes, entry.url)
+              let target = case entry_url == before.url {
+                True -> Some(before.route)
+                False -> None
+              }
+              let accepted = case
+                can_navigate(router) && current(router).seq == before.seq
+              {
+                True ->
+                  accept_location(
+                    router,
+                    entry,
+                    target,
+                    NavPush,
+                    before.index + 1,
+                  )
+                False -> False
+              }
+              case accepted && current(router).seq == before.seq + 1 {
+                True -> {
+                  let _ = scroll_to_hash(target_hash)
+                  Nil
+                }
+                False -> Nil
+              }
+              True
+            }
+          }
+      }
+    }
+  }
+}
+
+@target(javascript)
 fn handle_pop(router: Router(a), entry: HistoryEntry) -> Bool {
   case can_navigate(router) {
     False -> False
     True -> {
+      let before = current(router)
+      let #(url, hash) = split_url_and_hash_for(router.routes, entry.url)
+      let target =
+        option.unwrap(
+          route.parse_url(router.routes, entry.url),
+          router.fallback,
+        )
+      let same_page = url == before.url && target == before.route
       let previous = ffi.get_ref(router.entry_id)
-      let blockable = case previous, entry.id {
-        Some(from), Some(to) ->
-          from.lineage == to.lineage && from.index != to.index
-        Some(_), None | None, Some(_) | None, None -> False
-      }
-      let index = index_of(entry, 0)
-      // Unknown or foreign entries have no reversible delta relative to the router.
-      case blockable, ffi.get_ref(router.blocks) {
-        True, [newest, ..] -> {
-          let accepted_ref = ffi.new_ref(False)
-          let pending =
-            PendingPop(
-              entry: entry,
-              target_index: index,
-              seq: current(router).seq,
-              accepted: accepted_ref,
-              blocker_id: newest.id,
-            )
-          ffi.set_ref(router.pending_pop, Some(pending))
-          let _ = ffi.try_call(fn() { newest.on_attempt(AttemptGo(index)) })
+      // Pure no-op pop (identical entry identity, URL, hash, and route): accept silently.
+      case same_page && hash == before.hash && entry.id == previous {
+        True -> {
           ffi.set_ref(router.pending_pop, None)
-          ffi.get_ref(accepted_ref)
+          True
         }
-        False, _ | True, [] ->
-          accept_location(router, entry, None, NavPop, index)
+        False -> {
+          // Staying on the same URL + route (only `#hash` changed) does not leave
+          // the page, so active navigation blockers are not triggered.
+          let blockable = case same_page, previous, entry.id {
+            True, _, _ -> False
+            False, Some(from), Some(to) ->
+              from.lineage == to.lineage && from.index != to.index
+            False, Some(_), None | False, None, Some(_) | False, None, None ->
+              False
+          }
+          let fallback_index = case same_page {
+            True -> before.index
+            False -> 0
+          }
+          let index = index_of(entry, fallback_index)
+          // Unknown or foreign entries have no reversible delta relative to the router.
+          case blockable, ffi.get_ref(router.blocks) {
+            True, [newest, ..] -> {
+              let accepted_ref = ffi.new_ref(False)
+              let pending =
+                PendingPop(
+                  entry: entry,
+                  target_index: index,
+                  seq: before.seq,
+                  accepted: accepted_ref,
+                  blocker_id: newest.id,
+                )
+              ffi.set_ref(router.pending_pop, Some(pending))
+              let _ = ffi.try_call(fn() { newest.on_attempt(AttemptGo(index)) })
+              ffi.set_ref(router.pending_pop, None)
+              ffi.get_ref(accepted_ref)
+            }
+            False, _ | True, [] ->
+              accept_location(router, entry, Some(target), NavPop, index)
+          }
+        }
       }
     }
   }
@@ -1633,21 +1930,6 @@ fn split_url_and_hash_for(routes: Route(a), raw: String) -> #(String, String) {
   }
 }
 
-fn list_at(items: List(a), index: Int) -> Option(a) {
-  case index < 0 {
-    True -> None
-    False -> list_at_loop(items, index)
-  }
-}
-
-fn list_at_loop(items: List(a), remaining: Int) -> Option(a) {
-  case items, remaining {
-    [], _ -> None
-    [head, ..], 0 -> Some(head)
-    [_, ..tail], remaining -> list_at_loop(tail, remaining - 1)
-  }
-}
-
 // --- Immutable BEAM router and screen stack ---
 
 @target(erlang)
@@ -1733,6 +2015,15 @@ fn pop_subscription(
 }
 
 @target(erlang)
+fn route_change_subscription(
+  router: Router(a),
+  name: String,
+  _pop_only: Bool,
+) -> Subscription(Location(a)) {
+  pop_subscription(router, name)
+}
+
+@target(erlang)
 pub fn push_cmd(
   _router: Router(a),
   _target: a,
@@ -1787,13 +2078,16 @@ pub fn patch_search_command(
 
 @target(erlang)
 pub fn stack_init(initial_route: a) -> RouteStack(a) {
-  RouteStack(entries: [StackEntry(id: 0, route: initial_route)], next_id: 1)
+  RouteStack(
+    items: [StackItem(StackEntry(id: 0, route: initial_route), 0, 0)],
+    next_id: 1,
+  )
 }
 
 @target(erlang)
 pub fn stack_push(stack: RouteStack(a), target: a) -> RouteStack(a) {
-  let entry = StackEntry(id: stack.next_id, route: target)
-  RouteStack(list.append(stack.entries, [entry]), stack.next_id + 1)
+  let #(items, next_id) = push_stack_item(stack.items, stack.next_id, target)
+  RouteStack(items, next_id)
 }
 
 @target(erlang)
@@ -1802,7 +2096,14 @@ pub fn stack_replace(
   routes: Route(a),
   target: a,
 ) -> RouteStack(a) {
-  stack_set_at(routes, stack, stack_depth(stack) - 1, target)
+  case stack.items {
+    [] -> stack_init(target)
+    items -> {
+      let #(next_items, next_id) =
+        replace_top_item(routes, items, stack.next_id, target)
+      RouteStack(next_items, next_id)
+    }
+  }
 }
 
 @target(erlang)
@@ -1811,7 +2112,7 @@ pub fn stack_pop(stack: RouteStack(a)) -> RouteStack(a) {
   case depth <= 1 {
     True -> stack
     False ->
-      RouteStack(..stack, entries: list.take(stack.entries, up_to: depth - 1))
+      RouteStack(..stack, items: list.take(stack.items, up_to: depth - 1))
   }
 }
 
@@ -1821,30 +2122,16 @@ pub fn stack_follow(
   stack: RouteStack(a),
   location: Location(a),
 ) -> RouteStack(a) {
-  stack_set_at(routes, stack, int.max(0, location.index), location.route)
-}
-
-@target(erlang)
-fn stack_set_at(
-  routes: Route(a),
-  stack: RouteStack(a),
-  index: Int,
-  target: a,
-) -> RouteStack(a) {
-  let prefix = list.take(stack.entries, up_to: index)
-  let reused = case list_at(stack.entries, index) {
-    Some(existing) ->
-      case same_path(routes, existing.route, target) {
-        True -> Some(existing.id)
-        False -> None
-      }
-    None -> None
-  }
-  let #(id, next_id) = case reused {
-    Some(id) -> #(id, stack.next_id)
-    None -> #(stack.next_id, stack.next_id + 1)
-  }
-  RouteStack(list.append(prefix, [StackEntry(id:, route: target)]), next_id)
+  let index = int.max(0, location.index)
+  let #(items, next_id) =
+    follow_stack_items(
+      routes,
+      stack.items,
+      stack.next_id,
+      index,
+      location.route,
+    )
+  RouteStack(items, next_id)
 }
 
 @target(erlang)
@@ -1855,7 +2142,8 @@ pub fn render_stack(
   case stack_top(stack) {
     None -> view.empty()
     Some(top) -> {
-      let keys = list.map(stack.entries, fn(entry) { stack_keep_key(entry.id) })
+      let keys =
+        list.map(stack.items, fn(item) { stack_keep_key(item.entry.id) })
       view.keep_alive_when(
         stack_keep_key(top.id),
         fn(key) { list.contains(keys, key) },

@@ -545,6 +545,16 @@ class ShimElement extends ShimNode {
     const all = this.querySelectorAll(selector);
     return all.length > 0 ? all[0] : null;
   }
+
+  scrollIntoView() {
+    if (Array.isArray(globalThis.__lui_scroll_log)) {
+      const id = this.getAttribute("id");
+      const name = this.getAttribute("name");
+      if (id) globalThis.__lui_scroll_log.push(`id:${id}`);
+      else if (name) globalThis.__lui_scroll_log.push(`name:${name}`);
+      else globalThis.__lui_scroll_log.push(`tag:${this.localName}`);
+    }
+  }
 }
 
 function compileSelector(sel) {
@@ -699,6 +709,19 @@ class ShimDocument extends ShimNode {
   querySelector(selector) { return this.documentElement.querySelector(selector); }
   querySelectorAll(selector) { return this.documentElement.querySelectorAll(selector); }
   getElementById(id) { return this.documentElement.querySelector(`#${id}`); }
+  getElementsByName(name) {
+    const results = [];
+    const walk = (node) => {
+      for (const child of node.childNodes) {
+        if (child.nodeType === 1) {
+          if (child.getAttribute("name") === name) results.push(child);
+          walk(child);
+        }
+      }
+    };
+    walk(this.documentElement);
+    return results;
+  }
 }
 
 // --- Test Harness Exports ---
@@ -727,6 +750,7 @@ export function install_fresh_document(htmlAttrs, bodyAttrs, headHtml, bodyHtml)
   container.innerHTML = bodyHtml || "";
   doc.body.appendChild(container);
 
+  globalThis.__lui_scroll_log = [];
   globalThis.document = doc;
   globalThis.window = {
     document: doc,
@@ -734,6 +758,9 @@ export function install_fresh_document(htmlAttrs, bodyAttrs, headHtml, bodyHtml)
     history: {
       pushState(_s, _t, url) { this._url = url; },
       replaceState(_s, _t, url) { this._url = url; },
+    },
+    scrollTo(x, y) {
+      globalThis.__lui_scroll_log.push(`top:${x},${y}`);
     },
     addEventListener() {},
     removeEventListener() {},
@@ -882,8 +909,12 @@ export function listener_count(el, type) {
 // Opt-in history fixture. A traversal is requested synchronously, then the test
 // advances one browser turn (including popstate) explicitly.
 export function install_history() {
+  return install_history_at("/");
+}
+
+export function install_history_at(initialUrl) {
   const target = new ShimNode(0);
-  const entries = [{ state: null, url: "/" }];
+  const entries = [{ state: null, url: initialUrl || "/" }];
   const pending = [];
   let index = 0;
   let failNextGo = false;
@@ -892,6 +923,7 @@ export function install_history() {
     const { pathname, search, hash } = new URL(entries[index].url, "https://example.test");
     Object.assign(location, { pathname, search, hash });
   };
+  syncLocation();
   window.addEventListener = target.addEventListener.bind(target);
   window.removeEventListener = target.removeEventListener.bind(target);
   window.history = {
@@ -903,6 +935,13 @@ export function install_history() {
     replaceState(state, _title, url) {
       entries[index] = { state, url };
       syncLocation();
+    },
+    pushNativePop(url) {
+      entries.splice(++index, entries.length, { state: null, url });
+      syncLocation();
+      const event = new ShimEvent("popstate", { bubbles: false });
+      event.state = null;
+      target.dispatchEvent(event);
     },
     go(delta) {
       if (failNextGo) {
@@ -924,6 +963,25 @@ export function install_history() {
       return true;
     },
   };
+}
+
+export function history_push_native_pop(url) {
+  window.history.pushNativePop(url);
+}
+
+export function scroll_log() {
+  return Array.isArray(globalThis.__lui_scroll_log)
+    ? globalThis.__lui_scroll_log.join("|")
+    : "";
+}
+
+export function clear_scroll_log() {
+  globalThis.__lui_scroll_log = [];
+  return undefined;
+}
+
+export function document_click_listener_count() {
+  return globalThis.document ? listener_count(globalThis.document, "click") : 0;
 }
 
 export function history_turn() {
