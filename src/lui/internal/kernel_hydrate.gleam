@@ -338,7 +338,7 @@ fn hydrate_element(
   anchor: Option(host_node),
   cursor: HydrationCursor(host_node),
   tag: String,
-  key: Option(String),
+  key: view.ElementKey,
   class_name: String,
   attrs: List(Attr),
   styles: List(#(String, String)),
@@ -347,6 +347,96 @@ fn hydrate_element(
   children: List(Node(Erased)),
 ) -> MountedNode(host_node) {
   let el_ns = path_ns.resolve_element_namespace(scope.namespace, tag)
+  let adapter = cursor.adapter
+  let cursor_parent = cursor.parent_dom
+  let preserve_foreign = cursor.preserve_foreign
+  case preserve_foreign, adapter.adopt_next_element {
+    False, Some(adopt_next) -> {
+      let adopted_dom =
+        adopt_next(
+          cursor.current,
+          cursor_parent,
+          el_ns,
+          tag,
+          class_name,
+          attrs,
+          styles,
+        )
+      case ffi.identical(adopted_dom, cursor_parent) {
+        False ->
+          hydrate_element_children_and_finish(
+            scope,
+            adapter,
+            parent_dom,
+            anchor,
+            adopted_dom,
+            True,
+            False,
+            tag,
+            el_ns,
+            key,
+            class_name,
+            attrs,
+            styles,
+            events,
+            mounts,
+            [],
+            False,
+            children,
+          )
+        True ->
+          hydrate_element_canonical(
+            scope,
+            parent_dom,
+            anchor,
+            cursor,
+            tag,
+            el_ns,
+            key,
+            class_name,
+            attrs,
+            styles,
+            events,
+            mounts,
+            children,
+          )
+      }
+    }
+    _, _ ->
+      hydrate_element_canonical(
+        scope,
+        parent_dom,
+        anchor,
+        cursor,
+        tag,
+        el_ns,
+        key,
+        class_name,
+        attrs,
+        styles,
+        events,
+        mounts,
+        children,
+      )
+  }
+}
+
+@target(javascript)
+fn hydrate_element_canonical(
+  scope: RenderScope(host_node),
+  parent_dom: host_node,
+  anchor: Option(host_node),
+  cursor: HydrationCursor(host_node),
+  tag: String,
+  el_ns: Namespace,
+  key: view.ElementKey,
+  class_name: String,
+  attrs: List(Attr),
+  styles: List(#(String, String)),
+  events: List(EventHandler(Erased)),
+  mounts: List(MountHook(Erased)),
+  children: List(Node(Erased)),
+) -> MountedNode(host_node) {
   case attribute.valid_tag_name(el_ns, tag) {
     False -> {
       scope.tree.hooks.fail_instance(
@@ -497,64 +587,14 @@ fn hydrate_element(
         }
       }
 
-      let child_ns = path_ns.child_namespace_for(el_ns, tag)
-      let child_scope = case path_ns.same_namespace(child_ns, scope.namespace) {
-        True -> scope
-        False -> RenderScope(..scope, namespace: child_ns)
-      }
-
-      let #(children_vec, child_live) = case children {
-        [] -> {
-          // Preserve extra widget-owned light-DOM children on HTML custom elements.
-          case adopted && !is_custom_el {
-            True -> drain_dom_children(host, adapter, dom)
-            False -> Nil
-          }
-          #(ffi.empty_vec(), 0)
-        }
-        [single] ->
-          case kernel.is_fast_single_child(single) {
-            True ->
-              case adopted {
-                True -> {
-                  let cc =
-                    kernel.make_hydration_cursor(adapter, dom, is_custom_el)
-                  let m = hydrate_node(child_scope, single, dom, None, cc)
-                  case is_custom_el {
-                    False -> kernel.drain_remaining_cursor(host, cc)
-                    True -> Nil
-                  }
-                  #(ffi.vec_of1(m), kernel.mounted_live(m))
-                }
-                False -> {
-                  let m = kernel.mount_node(child_scope, single, dom, None)
-                  #(ffi.vec_of1(m), kernel.mounted_live(m))
-                }
-              }
-            False ->
-              hydrate_normalized_children(
-                child_scope,
-                adapter,
-                dom,
-                children,
-                adopted,
-                is_custom_el,
-              )
-          }
-        _ ->
-          hydrate_normalized_children(
-            child_scope,
-            adapter,
-            dom,
-            children,
-            adopted,
-            is_custom_el,
-          )
-      }
-
-      kernel.finish_mount_element(
+      hydrate_element_children_and_finish(
         scope,
+        adapter,
+        parent_dom,
+        anchor,
         dom,
+        adopted,
+        is_custom_el,
         tag,
         el_ns,
         key,
@@ -565,12 +605,344 @@ fn hydrate_element(
         mounts,
         refs,
         has_prop,
-        children_vec,
-        child_live,
-        False,
-        parent_dom,
-        anchor,
+        children,
       )
+    }
+  }
+}
+
+@target(javascript)
+fn hydrate_element_children_and_finish(
+  scope: RenderScope(host_node),
+  adapter: AdoptionAdapter(host_node),
+  parent_dom: host_node,
+  anchor: Option(host_node),
+  dom: host_node,
+  adopted: Bool,
+  is_custom_el: Bool,
+  tag: String,
+  el_ns: Namespace,
+  key: view.ElementKey,
+  class_name: String,
+  attrs: List(Attr),
+  styles: List(#(String, String)),
+  events: List(EventHandler(Erased)),
+  mounts: List(MountHook(Erased)),
+  refs: List(String),
+  has_prop: Bool,
+  children: List(Node(Erased)),
+) -> MountedNode(host_node) {
+  let host = scope.tree.host
+  let child_ns = path_ns.child_namespace_for(el_ns, tag)
+  let child_scope = case path_ns.same_namespace(child_ns, scope.namespace) {
+    True -> scope
+    False -> RenderScope(..scope, namespace: child_ns)
+  }
+
+  let #(children_vec, child_live) = case children {
+    [] -> {
+      // Preserve extra widget-owned light-DOM children on HTML custom elements.
+      case adopted && !is_custom_el {
+        True -> drain_dom_children(host, adapter, dom)
+        False -> Nil
+      }
+      #(ffi.empty_vec(), 0)
+    }
+    [single] -> {
+      let ckind = view.node_kind(single)
+      case ckind {
+        TextKind -> {
+          let content = view.text_content(single)
+          case content == "" {
+            True -> {
+              case adopted && !is_custom_el {
+                True -> drain_dom_children(host, adapter, dom)
+                False -> Nil
+              }
+              #(ffi.empty_vec(), 0)
+            }
+            False ->
+              case adopted {
+                False -> {
+                  let tdom = host.create_text(content)
+                  host.append_child(dom, tdom)
+                  #(ffi.vec_of1(MountedText(dom: tdom, content: content)), 0)
+                }
+                True ->
+                  case !is_custom_el, adapter.adopt_single_text {
+                    True, Some(adopt_text) -> {
+                      let tdom = adopt_text(dom, content)
+                      case ffi.identical(tdom, dom) {
+                        False -> #(
+                          ffi.vec_of1(MountedText(dom: tdom, content: content)),
+                          0,
+                        )
+                        True -> {
+                          let cc =
+                            kernel.make_hydration_cursor(adapter, dom, False)
+                          let m =
+                            hydrate_node_tagged(
+                              child_scope,
+                              single,
+                              TextKind,
+                              dom,
+                              None,
+                              cc,
+                            )
+                          kernel.drain_remaining_cursor(host, cc)
+                          #(ffi.vec_of1(m), 0)
+                        }
+                      }
+                    }
+                    _, _ -> {
+                      let cc =
+                        kernel.make_hydration_cursor(adapter, dom, is_custom_el)
+                      let m =
+                        hydrate_node_tagged(
+                          child_scope,
+                          single,
+                          TextKind,
+                          dom,
+                          None,
+                          cc,
+                        )
+                      case is_custom_el {
+                        False -> kernel.drain_remaining_cursor(host, cc)
+                        True -> Nil
+                      }
+                      #(ffi.vec_of1(m), 0)
+                    }
+                  }
+              }
+          }
+        }
+        EmptyKind -> {
+          case adopted && !is_custom_el {
+            True -> drain_dom_children(host, adapter, dom)
+            False -> Nil
+          }
+          #(ffi.empty_vec(), 0)
+        }
+        FragmentKind ->
+          hydrate_normalized_children(
+            child_scope,
+            adapter,
+            dom,
+            children,
+            adopted,
+            is_custom_el,
+          )
+        ElementKind
+        | ChildKindNode
+        | HeadlessKind
+        | LazyKind
+        | KeepAliveKind
+        | SlotKind ->
+          case adopted {
+            True -> {
+              let cc = kernel.make_hydration_cursor(adapter, dom, is_custom_el)
+              let m =
+                hydrate_node_tagged(child_scope, single, ckind, dom, None, cc)
+              case is_custom_el {
+                False -> kernel.drain_remaining_cursor(host, cc)
+                True -> Nil
+              }
+              #(ffi.vec_of1(m), kernel.mounted_live(m))
+            }
+            False -> {
+              let m = kernel.mount_node(child_scope, single, dom, None)
+              #(ffi.vec_of1(m), kernel.mounted_live(m))
+            }
+          }
+      }
+    }
+    _ ->
+      hydrate_direct_children(
+        child_scope,
+        adapter,
+        dom,
+        children,
+        adopted,
+        is_custom_el,
+      )
+  }
+
+  kernel.finish_mount_element(
+    scope,
+    dom,
+    tag,
+    el_ns,
+    key,
+    class_name,
+    attrs,
+    styles,
+    events,
+    mounts,
+    refs,
+    has_prop,
+    children_vec,
+    child_live,
+    False,
+    parent_dom,
+    anchor,
+  )
+}
+
+@target(javascript)
+fn next_could_coalesce_text(rest: List(Node(Erased))) -> Bool {
+  case rest {
+    [] -> False
+    [next, ..] ->
+      case view.node_kind(next) {
+        TextKind | EmptyKind | FragmentKind -> True
+        _ -> False
+      }
+  }
+}
+
+@target(javascript)
+/// Single-pass child hydration avoiding `view.normalize_children` / `is_already_normalized`
+/// double traversal for ordinary lists, falling back seamlessly for `Fragment` or adjacent `Text`.
+fn hydrate_direct_children(
+  scope: RenderScope(host_node),
+  adapter: AdoptionAdapter(host_node),
+  dom: host_node,
+  children: List(Node(Erased)),
+  adopted: Bool,
+  is_custom_el: Bool,
+) -> #(Vec(MountedNode(host_node)), Int) {
+  case adopted {
+    False ->
+      hydrate_normalized_children(
+        scope,
+        adapter,
+        dom,
+        children,
+        False,
+        is_custom_el,
+      )
+    True -> {
+      let host = scope.tree.host
+      let out = ffi.vec_new()
+      let cc = kernel.make_hydration_cursor(adapter, dom, is_custom_el)
+      let live =
+        hydrate_children_direct_loop(scope, children, dom, None, cc, out, 0)
+      case is_custom_el {
+        False -> kernel.drain_remaining_cursor(host, cc)
+        True -> Nil
+      }
+      case ffi.vec_length(out) == 0 {
+        True -> #(ffi.empty_vec(), 0)
+        False -> #(out, live)
+      }
+    }
+  }
+}
+
+@target(javascript)
+fn hydrate_children_direct_loop(
+  scope: RenderScope(host_node),
+  nodes: List(Node(Erased)),
+  parent_dom: host_node,
+  anchor: Option(host_node),
+  cursor: HydrationCursor(host_node),
+  out: Vec(MountedNode(host_node)),
+  live_acc: Int,
+) -> Int {
+  case nodes {
+    [] -> live_acc
+    [n, ..rest] -> {
+      let kind = view.node_kind(n)
+      case kind {
+        EmptyKind ->
+          hydrate_children_direct_loop(
+            scope,
+            rest,
+            parent_dom,
+            anchor,
+            cursor,
+            out,
+            live_acc,
+          )
+        FragmentKind ->
+          hydrate_children_list(
+            scope,
+            view.normalize_children(nodes),
+            parent_dom,
+            anchor,
+            cursor,
+            out,
+            live_acc,
+          )
+        TextKind -> {
+          let content = view.text_content(n)
+          case content == "" {
+            True ->
+              hydrate_children_direct_loop(
+                scope,
+                rest,
+                parent_dom,
+                anchor,
+                cursor,
+                out,
+                live_acc,
+              )
+            False ->
+              case next_could_coalesce_text(rest) {
+                True ->
+                  hydrate_children_list(
+                    scope,
+                    view.normalize_children(nodes),
+                    parent_dom,
+                    anchor,
+                    cursor,
+                    out,
+                    live_acc,
+                  )
+                False -> {
+                  let m =
+                    hydrate_node_tagged(
+                      scope,
+                      n,
+                      TextKind,
+                      parent_dom,
+                      anchor,
+                      cursor,
+                    )
+                  ffi.vec_push(out, m)
+                  hydrate_children_direct_loop(
+                    scope,
+                    rest,
+                    parent_dom,
+                    anchor,
+                    cursor,
+                    out,
+                    live_acc,
+                  )
+                }
+              }
+          }
+        }
+        ElementKind
+        | ChildKindNode
+        | HeadlessKind
+        | LazyKind
+        | KeepAliveKind
+        | SlotKind -> {
+          let m =
+            hydrate_node_tagged(scope, n, kind, parent_dom, anchor, cursor)
+          ffi.vec_push(out, m)
+          hydrate_children_direct_loop(
+            scope,
+            rest,
+            parent_dom,
+            anchor,
+            cursor,
+            out,
+            live_acc + kernel.mounted_live(m),
+          )
+        }
+      }
     }
   }
 }

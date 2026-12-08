@@ -2634,5 +2634,281 @@ pub fn lazy_loading_fallback_sync_dispose_does_not_leak_subscription_test() {
   play.text(p) |> should.equal("")
 }
 
+@target(javascript)
+@external(javascript, "./dom_shim_ffi.mjs", "nan_float")
+fn nan_float() -> Float
+
+@target(javascript)
+@external(javascript, "./dom_shim_ffi.mjs", "neg_zero_float")
+fn neg_zero_float() -> Float
+
+@target(javascript)
+@external(javascript, "./dom_shim_ffi.mjs", "make_custom_equals_box")
+fn make_custom_equals_box(tag: Int, allow_equal: Bool) -> ffi.Erased
+
+@target(javascript)
+@external(javascript, "./dom_shim_ffi.mjs", "make_private_field_box")
+fn make_private_field_box(secret: Int) -> ffi.Erased
+
+@target(javascript)
+type Layer1Inner {
+  Layer1Inner(n: Int)
+}
+
+@target(javascript)
+type Layer1FloatProp {
+  Layer1FloatProp(value: Float)
+}
+
+@target(javascript)
+type Layer1NestedProp {
+  Layer1NestedProp(inner: Layer1Inner, flag: Bool)
+}
+
+@target(javascript)
+type Layer1VariantProp {
+  Layer1EmptyVariant
+  Layer1VariantA(x: Int)
+  Layer1VariantB(x: Int)
+}
+
+@target(javascript)
+pub fn layer1_shallow_record_equal_option_a_boundaries_test() {
+  // NaN in record field must NEVER compare equal (matches Gleam `NaN == NaN` -> False)
+  let nan1 = Layer1FloatProp(nan_float())
+  let nan2 = Layer1FloatProp(nan_float())
+  ffi.shallow_record_equal(nan1, nan2) |> should.be_false
+  ffi.fast_equal(nan1, nan2) |> should.be_false
+
+  // -0.0 vs +0.0 in record field must compare equal (matches Gleam `-0.0 == 0.0` -> True)
+  let nz = Layer1FloatProp(neg_zero_float())
+  let pz = Layer1FloatProp(0.0)
+  ffi.shallow_record_equal(nz, pz) |> should.be_true
+  ffi.fast_equal(nz, pz) |> should.be_true
+
+  // Nested distinct-ref records: shallow_record_equal returns False, fast_equal falls back to `==`
+  let n1 = Layer1NestedProp(Layer1Inner(7), True)
+  let n2 = Layer1NestedProp(Layer1Inner(7), True)
+  let n3 = Layer1NestedProp(Layer1Inner(8), True)
+  ffi.shallow_record_equal(n1, n2) |> should.be_false
+  ffi.fast_equal(n1, n2) |> should.be_true
+  ffi.fast_equal(n1, n3) |> should.be_false
+
+  // Multi-variant ADTs (different constructor & 0-key nullary)
+  ffi.shallow_record_equal(Layer1VariantA(1), Layer1VariantB(1))
+  |> should.be_false
+  ffi.shallow_record_equal(Layer1VariantA(1), Layer1VariantA(1))
+  |> should.be_true
+  ffi.shallow_record_equal(Layer1EmptyVariant, Layer1EmptyVariant)
+  |> should.be_true
+
+  // BitArray & Dict: shallow_record_equal must bail out (custom `.equals` / HAMT), fast_equal matches `==`
+  let b1 = <<1, 2, 3>>
+  let b2 = <<1, 2, 3>>
+  let b3 = <<1, 2, 4>>
+  ffi.shallow_record_equal(b1, b2) |> should.be_false
+  ffi.fast_equal(b1, b2) |> should.be_true
+  ffi.fast_equal(b1, b3) |> should.be_false
+
+  let d1 = dict.from_list([#("a", 1), #("b", 2)])
+  let d2 = dict.from_list([#("b", 2), #("a", 1)])
+  let d3 = dict.from_list([#("a", 1), #("b", 3)])
+  ffi.fast_equal(d1, d2) |> should.be_true
+  ffi.fast_equal(d1, d3) |> should.be_false
+
+  // Custom JS prototype `.equals()` returning false must NOT be bypassed by own-key equality
+  let ce1 = make_custom_equals_box(1, False)
+  let ce2 = make_custom_equals_box(1, False)
+  ffi.shallow_record_equal(ce1, ce2) |> should.be_false
+  ffi.fast_equal(ce1, ce2) |> should.be_false
+
+  // 0-enumerable-key JS class with `#private` field must bail out of shallow_record_equal
+  let pf1 = make_private_field_box(1)
+  let pf2 = make_private_field_box(2)
+  ffi.shallow_record_equal(pf1, pf2) |> should.be_false
+
+  // End-to-end component props_equal: NaN prop triggers re-render; -0.0/0.0 skips re-render
+  let renders = ffi.new_ref(0)
+  let child_comp =
+    component.new(
+      name: "FloatChild",
+      init: fn(_p: Layer1FloatProp) { step.stay(Nil) },
+      update: fn(m, _msg: Nil, _p) { step.stay(m) },
+      view: fn(_ctx, _m, _p) {
+        ffi.set_ref(renders, ffi.get_ref(renders) + 1)
+        html.span([html.text("ok")])
+      },
+    )
+  let parent_comp =
+    component.new(
+      name: "FloatParent",
+      init: fn(_: Nil) { step.stay(Layer1FloatProp(0.0)) },
+      update: fn(_m, next: Layer1FloatProp, _) { step.stay(next) },
+      view: fn(_ctx, m, _) { component.child_plain(child_comp, "c", m) },
+    )
+  let p = play.mount(parent_comp, Nil)
+  ffi.get_ref(renders) |> should.equal(1)
+  // +0.0 -> -0.0 skips re-render
+  play.send(p, Layer1FloatProp(neg_zero_float()))
+  ffi.get_ref(renders) |> should.equal(1)
+  // -0.0 -> NaN renders (2), then fresh NaN -> NaN MUST also render (3)
+  play.send(p, Layer1FloatProp(nan_float()))
+  ffi.get_ref(renders) |> should.equal(2)
+  play.send(p, Layer1FloatProp(nan_float()))
+  ffi.get_ref(renders) |> should.equal(3)
+  play.dispose(p)
+}
+
+@target(javascript)
+pub fn layer1_escaped_path_incremental_parity_test() {
+  let recorded = ffi.new_ref([])
+  let push = fn(pair) { ffi.set_ref(recorded, [pair, ..ffi.get_ref(recorded)]) }
+  let hl =
+    component.new_headless(
+      name: "Hl[a]/b\\c",
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(m, _msg: Nil, _) { step.stay(m) },
+      parts: fn(p, _m, _) {
+        let p_path = component.part_path(p)
+        push(#(component.part_id(p, "panel"), view.id_of(p_path, "panel", None)))
+        push(#(
+          component.part_id_keyed(p, "item", "k[0]/🎵"),
+          view.id_of(p_path, "item", Some("k[0]/🎵")),
+        ))
+        Nil
+      },
+    )
+  let child =
+    component.new(
+      name: "Child",
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(m, _msg: Nil, _) { step.stay(m) },
+      view: fn(ctx, _m, _) {
+        let c_path = view.path(ctx)
+        push(#(view.id(ctx, "btn"), view.id_of(c_path, "btn", None)))
+        push(#(
+          view.id_keyed(ctx, "row", "r/1"),
+          view.id_of(c_path, "row", Some("r/1")),
+        ))
+        html.div([
+          component.headless_child_plain(hl, "k[1]/🎵", Nil, fn(_) {
+            html.span([])
+          }),
+          component.headless_child_plain(hl, "plain0", Nil, fn(_) {
+            html.span([])
+          }),
+        ])
+      },
+    )
+  let root =
+    component.new(
+      name: "Root",
+      init: fn(_: Nil) { step.stay(Nil) },
+      update: fn(m, _msg: Nil, _) { step.stay(m) },
+      view: fn(_ctx, _m, _) {
+        html.div([
+          component.child_plain(child, "c0", Nil),
+          component.child_plain(child, "c[special]/\\🎵", Nil),
+        ])
+      },
+    )
+  let p = play.mount(root, Nil)
+  let pairs = ffi.get_ref(recorded)
+  list.length(pairs) |> should.equal(12)
+  list.each(pairs, fn(pair) { pair.0 |> should.equal(pair.1) })
+  play.dispose(p)
+}
+
+@target(javascript)
+pub fn layer1_single_pass_mount_hydrate_and_patch_reuse_test() {
+  let app =
+    component.new(
+      name: "CoalesceApp",
+      init: fn(_: Nil) { step.stay(0) },
+      update: fn(_m, next: Int, _) { step.stay(next) },
+      view: fn(_ctx, stage, _) {
+        case stage {
+          0 ->
+            html.div([
+              html.span([html.text("a")])
+                |> html.attr("aria-hidden", "true"),
+              html.text("x"),
+              view.empty(),
+              html.text("y"),
+              view.fragment([html.text("z"), html.span([html.text("b")])]),
+              html.p([html.text("single")]),
+              html.input()
+                |> html.attr("id", "dirty-in")
+                |> html.attr("value", "ssr"),
+            ])
+            |> html.class("box")
+          1 ->
+            html.div([
+              html.span([html.text("a")])
+                |> html.attr("aria-hidden", "true"),
+              html.text("x"),
+              view.empty(),
+              html.text("y"),
+              view.fragment([html.text("z"), html.span([html.text("b")])]),
+              html.p([html.text("single")]),
+              html.input()
+                |> html.attr("id", "dirty-in")
+                |> html.attr("value", "ssr"),
+            ])
+            |> html.class("box")
+          _ ->
+            html.div([
+              html.span([html.text("a2")])
+                |> html.attr("aria-hidden", "false"),
+              html.p([html.text("updated")]),
+            ])
+            |> html.class("box2")
+        }
+      },
+    )
+
+  // 1. Fresh browser mount (exercises mount_direct_children + patch_mounted_element reuse)
+  let container1 = install_document("", "", "", "")
+  let root1 = browser_host.mount(app, Nil, container1)
+  inner_html(container1)
+  |> should.equal(
+    "<div class=\"box\"><span aria-hidden=\"true\">a</span>xyz<span>b</span><p>single</p><input id=\"dirty-in\" value=\"ssr\"></div>",
+  )
+  // Identical re-render (reuses MountedElement)
+  send(root1, 1)
+  inner_html(container1)
+  |> should.equal(
+    "<div class=\"box\"><span aria-hidden=\"true\">a</span>xyz<span>b</span><p>single</p><input id=\"dirty-in\" value=\"ssr\"></div>",
+  )
+  // Mutate single attr + single text child + shrink children
+  send(root1, 2)
+  inner_html(container1)
+  |> should.equal(
+    "<div class=\"box2\"><span aria-hidden=\"false\">a2</span><p>updated</p></div>",
+  )
+  renderer.dispose(root1)
+
+  // 2. Hydration with leading comment, stale attr, mismatched single text, and dirty input value
+  let ssr_html =
+    "<!--lead--><div class=\"box\" data-stale=\"1\"><span aria-hidden=\"true\">a</span>xyz<span>b</span><p>stale-text</p><input id=\"dirty-in\" value=\"ssr\"></div>"
+  let container2 = install_document("", "", "", ssr_html)
+  let inp = by_id("dirty-in")
+  let _ = input(inp, "user-typed")
+  let root2 = hydrate.hydrate(app, Nil, container2, "{}")
+  // Stale attr removed, comment stripped, single text reconciled, dirty input preserved!
+  has_attr(container2, "data-stale") |> should.be_false
+  inner_html(container2)
+  |> should.equal(
+    "<div class=\"box\"><span aria-hidden=\"true\">a</span>xyz<span>b</span><p>single</p><input id=\"dirty-in\" value=\"ssr\"></div>",
+  )
+  input_value(by_id("dirty-in")) |> should.equal("user-typed")
+  send(root2, 2)
+  inner_html(container2)
+  |> should.equal(
+    "<div class=\"box2\"><span aria-hidden=\"false\">a2</span><p>updated</p></div>",
+  )
+  renderer.dispose(root2)
+}
+
 @internal
 pub type JsOnlyTarget

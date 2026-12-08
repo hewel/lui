@@ -72,12 +72,20 @@ pub fn ctx_instance_depth(instance: ContextInstance) -> Int
 pub fn ctx_instance_path(instance: ContextInstance) -> String
 
 @target(javascript)
+@external(javascript, "../../lui_ffi.mjs", "ctx_instance_escaped_path")
+pub fn ctx_instance_escaped_path(instance: ContextInstance) -> String
+
+@target(javascript)
 @external(javascript, "../../lui_ffi.mjs", "identical")
 pub fn identical(a: a, b: a) -> Bool
 
 @target(javascript)
+@external(javascript, "../../lui_ffi.mjs", "shallow_record_equal")
+pub fn shallow_record_equal(a: a, b: a) -> Bool
+
+@target(javascript)
 pub fn fast_equal(a: a, b: a) -> Bool {
-  identical(a, b) || a == b
+  identical(a, b) || shallow_record_equal(a, b) || a == b
 }
 
 @external(erlang, "lui_ffi", "next_uid")
@@ -409,6 +417,24 @@ pub fn try_call2(f: fn(a, b) -> c, x: a, y: b) -> Result(c, String) {
 @target(javascript)
 @external(javascript, "../../lui_ffi.mjs", "try_call3")
 pub fn try_call3(f: fn(a, b, c) -> d, x: a, y: b, z: c) -> Result(d, String)
+
+@target(javascript)
+@external(javascript, "../../lui_ffi.mjs", "try_call1_phase")
+pub fn try_call1_phase(
+  f: fn(a) -> b,
+  x: a,
+  phase: String,
+) -> Result(b, #(String, String))
+
+@target(javascript)
+@external(javascript, "../../lui_ffi.mjs", "try_call3_phase")
+pub fn try_call3_phase(
+  f: fn(a, b, c) -> d,
+  x: a,
+  y: b,
+  z: c,
+  phase: String,
+) -> Result(d, #(String, String))
 
 @target(erlang)
 pub fn try_call3(f: fn(a, b, c) -> d, x: a, y: b, z: c) -> Result(d, String) {

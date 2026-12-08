@@ -17,6 +17,7 @@ import {
 } from "./lui/view.mjs";
 import { Namespace$isSvg } from "./lui/internal/attribute.mjs";
 import {
+  valid_tag_name_js,
   valid_attribute_name_js,
   valid_style_name_js,
   url_attribute_js,
@@ -195,6 +196,10 @@ function recordPrehydrateDirty(node, propName, value) {
 
 export function host_capture_dirty_control(_state, node, tag) {
   if (!node || node.nodeType !== 1) return undefined;
+  const len = tag.length;
+  if (len !== 5 && len !== 6 && len !== 8) return undefined;
+  const c0 = tag.charCodeAt(0) | 32;
+  if (c0 !== 105 && c0 !== 116 && c0 !== 111 && c0 !== 115) return undefined;
   const lowerTag = tag.toLowerCase();
 
   if (lowerTag === "input") {
@@ -475,15 +480,40 @@ function isSimpleAdoptedStyle(style, name, value) {
   return simpleValue && globalThis.CSS?.supports(name, value) === true;
 }
 
-export function host_try_apply_adopted(node, ns, className, attrs, styles) {
-  const isSvg = Namespace$isSvg(ns);
-  if (
-    !node ||
-    node.nodeType !== 1 ||
-    node.namespaceURI !== (isSvg ? SVG_NS : HTML_NS) ||
-    (!isSvg && node.tagName.includes("-"))
-  ) {
-    return false;
+function asciiEqIgnoreCase(a, b) {
+  const len = a.length;
+  if (len !== b.length) return false;
+  for (let i = 0; i < len; i++) {
+    let ca = a.charCodeAt(i);
+    let cb = b.charCodeAt(i);
+    if (ca === cb) continue;
+    if (ca >= 65 && ca <= 90) ca |= 32;
+    if (cb >= 65 && cb <= 90) cb |= 32;
+    if (ca !== cb) return false;
+  }
+  return true;
+}
+
+function tryApplyAdoptedChecked(node, isSvg, className, attrs, styles) {
+  const hasAttrs = List$isNonEmpty(attrs);
+  const hasStyles = List$isNonEmpty(styles);
+  const domAttrs = node.attributes;
+
+  // Fast path: no VNode attrs/styles (most ordinary HTML elements: tr/td/a/div/li).
+  if (!hasAttrs && !hasStyles) {
+    const domLen = domAttrs.length;
+    if (className === "") {
+      if (domLen === 0) return true;
+    } else if (domLen === 1) {
+      const a0 = domAttrs[0];
+      if (a0.namespaceURI == null && a0.name === "class") {
+        if (a0.value !== className) set_class(node, className);
+        return true;
+      }
+    } else if (domLen === 0) {
+      set_class(node, className);
+      return true;
+    }
   }
 
   let attrNames = null;
@@ -519,8 +549,6 @@ export function host_try_apply_adopted(node, ns, className, attrs, styles) {
     attrCount++;
   }
 
-  const hasStyles = List$isNonEmpty(styles);
-  const domAttrs = node.attributes;
   let firstStaleAttr = domAttrs.length;
   let hasInlineStyle = false;
   for (let i = 0; i < domAttrs.length; i++) {
@@ -638,6 +666,68 @@ export function host_try_apply_adopted(node, ns, className, attrs, styles) {
   return true;
 }
 
+export function host_try_apply_adopted(node, ns, className, attrs, styles) {
+  const isSvg = Namespace$isSvg(ns);
+  if (
+    !node ||
+    node.nodeType !== 1 ||
+    node.namespaceURI !== (isSvg ? SVG_NS : HTML_NS) ||
+    (!isSvg && node.tagName.includes("-"))
+  ) {
+    return false;
+  }
+  return tryApplyAdoptedChecked(node, isSvg, className, attrs, styles);
+}
+
+// Coalesced single-FFI adoption fast path for standard non-foreign HTML/SVG elements:
+// validates tag, skips & removes leading comment nodes, matches element, captures dirty
+// form control state, applies attrs/class/styles in one pass, and advances `cursorRef`.
+// Returns the adopted DOM node on success, or `cursorParent` sentinel on any miss/decline
+// (with zero writes to the element and `cursorRef` still pointing at it).
+export function host_adopt_next_element(
+  state,
+  cursorRef,
+  cursorParent,
+  elNs,
+  tag,
+  className,
+  attrs,
+  styles,
+) {
+  const isSvg = Namespace$isSvg(elNs);
+  if ((!isSvg && tag.includes("-")) || !valid_tag_name_js(isSvg, tag)) {
+    return cursorParent;
+  }
+  let cur = cursorRef.value;
+  while (cur !== cursorParent && cur && cur.nodeType === 8) {
+    const next = cur.nextSibling ?? cursorParent;
+    cursorRef.value = next;
+    if (cur.parentNode === cursorParent) cursorParent.removeChild(cur);
+    cur = next;
+  }
+  if (cur === cursorParent || !cur || cur.nodeType !== 1) return cursorParent;
+  if (cur.namespaceURI !== (isSvg ? SVG_NS : HTML_NS)) return cursorParent;
+  const domTag = cur.tagName || "";
+  if (isSvg ? domTag !== tag : !asciiEqIgnoreCase(domTag, tag)) {
+    return cursorParent;
+  }
+  host_capture_dirty_control(state, cur, tag);
+  if (!tryApplyAdoptedChecked(cur, isSvg, className, attrs, styles)) {
+    return cursorParent;
+  }
+  cursorRef.value = cur.nextSibling ?? cursorParent;
+  return cur;
+}
+
+export function host_adopt_single_text(parentDom, content) {
+  const first = parentDom.firstChild;
+  if (first !== null && first.nodeType === 3 && first.nextSibling === null) {
+    if (first.nodeValue !== content) first.nodeValue = content;
+    return first;
+  }
+  return parentDom;
+}
+
 export function host_is_svg_element(node) {
   return node != null && node.namespaceURI === SVG_NS;
 }
@@ -649,7 +739,7 @@ export function host_matches_element(existing, elNs, tag, expectedId) {
   const domTag = existing.tagName || "";
   if (wantSvg) {
     if (domTag !== tag) return false;
-  } else if (domTag !== tag && ascii_lower(domTag) !== ascii_lower(tag)) {
+  } else if (domTag !== tag && !asciiEqIgnoreCase(domTag, tag)) {
     return false;
   }
   if (Option$isSome(expectedId)) {

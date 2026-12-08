@@ -481,12 +481,21 @@ fn patch_lazy_child_impl(
 
 @target(javascript)
 fn refresh_callbacks(inst: Instance(h), spec: ChildSpec(Erased)) -> Nil {
-  instance.update_callbacks(
-    inst,
-    view.child_on_emit(spec),
-    view.child_fallback(spec),
-    view.child_on_failure(spec),
-  )
+  case view.child_on_emit(spec) {
+    view.NoCallback ->
+      instance.update_callbacks_no_emit(
+        inst,
+        view.child_fallback(spec),
+        view.child_on_failure(spec),
+      )
+    view.WithCallback(on_emit) ->
+      instance.update_callbacks_with_emit(
+        inst,
+        on_emit,
+        view.child_fallback(spec),
+        view.child_on_failure(spec),
+      )
+  }
 }
 
 @target(javascript)

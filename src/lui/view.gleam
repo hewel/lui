@@ -164,6 +164,14 @@ pub opaque type ChildKind {
   ProvidedLazyFeature(token: Int, handle: Erased)
 }
 
+/// Labelled internal optional callback avoiding V8's 76B `Some[0]` elements backing array
+/// on hot `ChildSpec` / `HeadlessSpec` allocations.
+@internal
+pub type OptCallback(a) {
+  NoCallback
+  WithCallback(call: a)
+}
+
 /// Opaque specification for a mounted child component (`Normal`, `Lazy`, or `Feature`).
 pub opaque type ChildSpec(msg) {
   ChildSpec(
@@ -171,7 +179,7 @@ pub opaque type ChildSpec(msg) {
     component_name: String,
     key: String,
     props: Erased,
-    on_emit: Option(fn(Erased) -> Option(msg)),
+    on_emit: OptCallback(fn(Erased) -> Option(msg)),
     slots: List(#(String, Node(msg))),
     loading_fallback: Option(fn() -> Node(msg)),
     fallback: Option(fn(String) -> Node(msg)),
@@ -187,7 +195,7 @@ pub opaque type HeadlessSpec(msg) {
     component_name: String,
     key: String,
     props: Erased,
-    on_emit: Option(fn(Erased) -> Option(msg)),
+    on_emit: OptCallback(fn(Erased) -> Option(msg)),
     render: fn(Erased) -> Node(msg),
     fallback: Option(fn(String) -> Node(msg)),
     on_failure: Option(fn(String) -> Option(msg)),
@@ -206,6 +214,22 @@ pub opaque type KeepAlivePolicy {
   )
 }
 
+/// Labelled internal element key avoiding V8's 76B `Some[0]` elements backing array
+/// while preserving `Keyed("") != NoKey`.
+@internal
+pub type ElementKey {
+  NoKey
+  Keyed(value: String)
+}
+
+@internal
+pub fn element_key_to_option(key: ElementKey) -> Option(String) {
+  case key {
+    NoKey -> None
+    Keyed(value) -> Some(value)
+  }
+}
+
 /// Opaque host-agnostic VDOM AST.
 ///
 /// `Element` keeps a flat, compact layout with dedicated `class_name: String` to avoid
@@ -213,7 +237,7 @@ pub opaque type KeepAlivePolicy {
 pub opaque type Node(msg) {
   Element(
     tag: String,
-    key: Option(String),
+    key: ElementKey,
     class_name: String,
     attrs: List(Attr),
     styles: List(#(String, String)),
@@ -333,12 +357,38 @@ pub fn make_live_context(instance: ffi.ContextInstance) -> ViewContext(msg) {
   LiveViewContext(instance: instance)
 }
 
+@target(javascript)
 /// Deterministic scoped DOM ID derived from the component instance path (`path-name`).
+pub fn id(ctx: ViewContext(msg), name: String) -> String {
+  case ctx {
+    LiveViewContext(instance) ->
+      ffi.ctx_instance_escaped_path(instance)
+      <> "-"
+      <> ffi.escape_id_segment(name)
+    ViewContext(get_path: get_path, ..) -> id_of(get_path(), name, None)
+  }
+}
+
+@target(erlang)
 pub fn id(ctx: ViewContext(msg), name: String) -> String {
   id_of(path(ctx), name, None)
 }
 
+@target(javascript)
 /// Deterministic keyed scoped DOM ID derived from the component instance path (`path-name-key`).
+pub fn id_keyed(ctx: ViewContext(msg), name: String, key: String) -> String {
+  case ctx {
+    LiveViewContext(instance) ->
+      ffi.ctx_instance_escaped_path(instance)
+      <> "-"
+      <> ffi.escape_id_segment(name)
+      <> "-"
+      <> ffi.escape_id_segment(key)
+    ViewContext(get_path: get_path, ..) -> id_of(get_path(), name, Some(key))
+  }
+}
+
+@target(erlang)
 pub fn id_keyed(ctx: ViewContext(msg), name: String, key: String) -> String {
   id_of(path(ctx), name, Some(key))
 }
@@ -647,7 +697,7 @@ fn has_class_attr(attrs: List(Attr)) -> Bool {
 pub fn element(tag: String, children: List(Node(msg))) -> Node(msg) {
   Element(
     tag: tag,
-    key: None,
+    key: NoKey,
     class_name: "",
     attrs: [],
     styles: [],
@@ -785,7 +835,16 @@ pub fn keep_alive_when(
 pub fn with_key(node: Node(msg), key: String) -> Node(msg) {
   case node {
     Element(tag, _old_key, cls, attrs, styles, events, mounts, children) ->
-      Element(tag, Some(key), cls, attrs, styles, events, mounts, children)
+      Element(
+        tag,
+        Keyed(value: key),
+        cls,
+        attrs,
+        styles,
+        events,
+        mounts,
+        children,
+      )
     other -> other
   }
 }
@@ -1153,7 +1212,7 @@ pub fn with_element0(
   node: Node(msg),
   on_element: fn(
     String,
-    Option(String),
+    ElementKey,
     String,
     List(Attr),
     List(#(String, String)),
@@ -1181,7 +1240,7 @@ pub fn with_element3(
     b,
     c,
     String,
-    Option(String),
+    ElementKey,
     String,
     List(Attr),
     List(#(String, String)),
@@ -1223,7 +1282,7 @@ pub fn with_element4(
     c,
     d,
     String,
-    Option(String),
+    ElementKey,
     String,
     List(Attr),
     List(#(String, String)),
@@ -1270,7 +1329,7 @@ pub fn with_element6(
     e,
     f,
     String,
-    Option(String),
+    ElementKey,
     String,
     List(Attr),
     List(#(String, String)),
@@ -1311,10 +1370,10 @@ pub fn element_tag(node: Node(msg)) -> String {
 }
 
 @internal
-pub fn element_key(node: Node(msg)) -> Option(String) {
+pub fn element_key(node: Node(msg)) -> ElementKey {
   case node {
     Element(key:, ..) -> key
-    _ -> None
+    _ -> NoKey
   }
 }
 
@@ -1633,7 +1692,7 @@ pub fn child_props(spec: ChildSpec(msg)) -> Erased {
 @internal
 pub fn child_on_emit(
   spec: ChildSpec(msg),
-) -> Option(fn(Erased) -> Option(msg)) {
+) -> OptCallback(fn(Erased) -> Option(msg)) {
   spec.on_emit
 }
 
@@ -1689,7 +1748,7 @@ pub fn headless_props(spec: HeadlessSpec(msg)) -> Erased {
 @internal
 pub fn headless_on_emit(
   spec: HeadlessSpec(msg),
-) -> Option(fn(Erased) -> Option(msg)) {
+) -> OptCallback(fn(Erased) -> Option(msg)) {
   spec.on_emit
 }
 
@@ -1719,7 +1778,7 @@ fn make_child_node(
   name: String,
   key: String,
   props: Erased,
-  on_emit: Option(fn(Erased) -> Option(msg)),
+  on_emit: OptCallback(fn(Erased) -> Option(msg)),
   slots: List(#(String, Node(msg))),
   loading_fallback: Option(fn() -> Node(msg)),
   fallback: Option(fn(String) -> Node(msg)),
@@ -1745,7 +1804,7 @@ pub fn normal_child_node(
   name: String,
   key: String,
   props: Erased,
-  on_emit: Option(fn(Erased) -> Option(msg)),
+  on_emit: OptCallback(fn(Erased) -> Option(msg)),
   slots: List(#(String, Node(msg))),
   fallback: Option(fn(String) -> Node(msg)),
   on_failure: Option(fn(String) -> Option(msg)),
@@ -1770,7 +1829,7 @@ pub fn lazy_child_node(
   name: String,
   key: String,
   props: Erased,
-  on_emit: Option(fn(Erased) -> Option(msg)),
+  on_emit: OptCallback(fn(Erased) -> Option(msg)),
   slots: List(#(String, Node(msg))),
   loading_fallback: Option(fn() -> Node(msg)),
   fallback: Option(fn(String) -> Node(msg)),
@@ -1796,7 +1855,7 @@ pub fn feature_child_node(
   name: String,
   key: String,
   props: Erased,
-  on_emit: Option(fn(Erased) -> Option(msg)),
+  on_emit: OptCallback(fn(Erased) -> Option(msg)),
   slots: List(#(String, Node(msg))),
   loading_fallback: Option(fn() -> Node(msg)),
   fallback: Option(fn(String) -> Node(msg)),
@@ -1822,7 +1881,7 @@ pub fn provided_sync_child_node(
   name: String,
   key: String,
   props: Erased,
-  on_emit: Option(fn(Erased) -> Option(msg)),
+  on_emit: OptCallback(fn(Erased) -> Option(msg)),
   slots: List(#(String, Node(msg))),
   loading_fallback: Option(fn() -> Node(msg)),
   fallback: Option(fn(String) -> Node(msg)),
@@ -1848,7 +1907,7 @@ pub fn provided_lazy_child_node(
   name: String,
   key: String,
   props: Erased,
-  on_emit: Option(fn(Erased) -> Option(msg)),
+  on_emit: OptCallback(fn(Erased) -> Option(msg)),
   slots: List(#(String, Node(msg))),
   loading_fallback: Option(fn() -> Node(msg)),
   fallback: Option(fn(String) -> Node(msg)),
@@ -1874,7 +1933,7 @@ pub fn headless_node(
   name: String,
   key: String,
   props: Erased,
-  on_emit: Option(fn(Erased) -> Option(msg)),
+  on_emit: OptCallback(fn(Erased) -> Option(msg)),
   render: fn(Erased) -> Node(msg),
   fallback: Option(fn(String) -> Node(msg)),
   on_failure: Option(fn(String) -> Option(msg)),

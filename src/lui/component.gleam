@@ -659,12 +659,43 @@ pub fn make_live_part_context(
   LivePartContext(instance: instance)
 }
 
+@target(javascript)
 /// Deterministic scoped ID within a headless component (`path-name`).
+pub fn part_id(ctx: PartContext(msg), name: String) -> String {
+  case ctx {
+    LivePartContext(instance) ->
+      ffi.ctx_instance_escaped_path(instance)
+      <> "-"
+      <> ffi.escape_id_segment(name)
+    PartContext(get_path: get_path, ..) -> view.id_of(get_path(), name, None)
+  }
+}
+
+@target(erlang)
 pub fn part_id(ctx: PartContext(msg), name: String) -> String {
   view.id_of(part_path(ctx), name, None)
 }
 
+@target(javascript)
 /// Deterministic keyed scoped ID within a headless component (`path-name-key`).
+pub fn part_id_keyed(
+  ctx: PartContext(msg),
+  name: String,
+  key: String,
+) -> String {
+  case ctx {
+    LivePartContext(instance) ->
+      ffi.ctx_instance_escaped_path(instance)
+      <> "-"
+      <> ffi.escape_id_segment(name)
+      <> "-"
+      <> ffi.escape_id_segment(key)
+    PartContext(get_path: get_path, ..) ->
+      view.id_of(get_path(), name, Some(key))
+  }
+}
+
+@target(erlang)
 pub fn part_id_keyed(
   ctx: PartContext(msg),
   name: String,
@@ -967,7 +998,7 @@ pub fn child(
     comp.logic.data.name,
     key,
     ffi.unsafe_coerce(props),
-    Some(ffi.unsafe_coerce(on_emit)),
+    view.WithCallback(call: ffi.unsafe_coerce(on_emit)),
     [],
     None,
     None,
@@ -987,7 +1018,7 @@ pub fn child(
     comp.logic.data.name,
     key,
     ffi.unsafe_coerce(props),
-    Some(ffi.unsafe_coerce(on_emit)),
+    view.WithCallback(call: ffi.unsafe_coerce(on_emit)),
     [],
     None,
     None,
@@ -1008,7 +1039,7 @@ pub fn child_plain(
     comp.logic.data.name,
     key,
     ffi.unsafe_coerce(props),
-    None,
+    view.NoCallback,
     [],
     None,
     None,
@@ -1027,7 +1058,7 @@ pub fn child_plain(
     comp.logic.data.name,
     key,
     ffi.unsafe_coerce(props),
-    None,
+    view.NoCallback,
     [],
     None,
     None,
@@ -1043,8 +1074,8 @@ pub fn child_with(
 ) -> Node(parent_msg) {
   child_engine.register_normal()
   let erased_emit = case opts.on_emit {
-    None -> None
-    Some(f) -> Some(ffi.unsafe_coerce(f))
+    None -> view.NoCallback
+    Some(f) -> view.WithCallback(call: ffi.unsafe_coerce(f))
   }
   view.normal_child_node(
     ffi.unsafe_coerce(comp),
@@ -1066,8 +1097,8 @@ pub fn child_with(
   opts: ChildOptions(parent_msg, event),
 ) -> Node(parent_msg) {
   let erased_emit = case opts.on_emit {
-    None -> None
-    Some(f) -> Some(ffi.unsafe_coerce(f))
+    None -> view.NoCallback
+    Some(f) -> view.WithCallback(call: ffi.unsafe_coerce(f))
   }
   view.normal_child_node(
     ffi.unsafe_coerce(comp),
@@ -1098,7 +1129,7 @@ pub fn headless_child(
     comp.logic.data.name,
     key,
     ffi.unsafe_coerce(props),
-    Some(ffi.unsafe_coerce(on_emit)),
+    view.WithCallback(call: ffi.unsafe_coerce(on_emit)),
     ffi.unsafe_coerce(render),
     None,
     None,
@@ -1119,7 +1150,7 @@ pub fn headless_child(
     comp.logic.data.name,
     key,
     ffi.unsafe_coerce(props),
-    Some(ffi.unsafe_coerce(on_emit)),
+    view.WithCallback(call: ffi.unsafe_coerce(on_emit)),
     ffi.unsafe_coerce(render),
     None,
     None,
@@ -1141,7 +1172,7 @@ pub fn headless_child_plain(
     comp.logic.data.name,
     key,
     ffi.unsafe_coerce(props),
-    None,
+    view.NoCallback,
     ffi.unsafe_coerce(render),
     None,
     None,
@@ -1161,7 +1192,7 @@ pub fn headless_child_plain(
     comp.logic.data.name,
     key,
     ffi.unsafe_coerce(props),
-    None,
+    view.NoCallback,
     ffi.unsafe_coerce(render),
     None,
     None,
@@ -1178,8 +1209,8 @@ pub fn headless_child_with(
 ) -> Node(parent_msg) {
   register_headless_engine()
   let erased_emit = case opts.on_emit {
-    None -> None
-    Some(f) -> Some(ffi.unsafe_coerce(f))
+    None -> view.NoCallback
+    Some(f) -> view.WithCallback(call: ffi.unsafe_coerce(f))
   }
   view.headless_node(
     ffi.unsafe_coerce(comp),
@@ -1202,8 +1233,8 @@ pub fn headless_child_with(
   render: fn(parts) -> Node(parent_msg),
 ) -> Node(parent_msg) {
   let erased_emit = case opts.on_emit {
-    None -> None
-    Some(f) -> Some(ffi.unsafe_coerce(f))
+    None -> view.NoCallback
+    Some(f) -> view.WithCallback(call: ffi.unsafe_coerce(f))
   }
   view.headless_node(
     ffi.unsafe_coerce(comp),
@@ -1483,7 +1514,7 @@ pub fn lazy_child(
     lazy_comp.name,
     key,
     ffi.unsafe_coerce(props),
-    Some(fn(raw) { on_emit(ffi.unsafe_coerce(raw)) }),
+    view.WithCallback(call: fn(raw) { on_emit(ffi.unsafe_coerce(raw)) }),
     [],
     Some(loading),
     Some(fallback),
@@ -1506,7 +1537,7 @@ pub fn lazy_child(
     lazy_comp.name,
     key,
     ffi.unsafe_coerce(props),
-    Some(fn(raw) { on_emit(ffi.unsafe_coerce(raw)) }),
+    view.WithCallback(call: fn(raw) { on_emit(ffi.unsafe_coerce(raw)) }),
     [],
     Some(loading),
     Some(fallback),
@@ -1530,7 +1561,7 @@ pub fn lazy_child_plain(
     lazy_comp.name,
     key,
     ffi.unsafe_coerce(props),
-    None,
+    view.NoCallback,
     [],
     Some(loading),
     Some(fallback),
@@ -1552,7 +1583,7 @@ pub fn lazy_child_plain(
     lazy_comp.name,
     key,
     ffi.unsafe_coerce(props),
-    None,
+    view.NoCallback,
     [],
     Some(loading),
     Some(fallback),
@@ -1569,8 +1600,8 @@ pub fn lazy_child_with(
 ) -> Node(parent_msg) {
   register_lazy_child_engine()
   let erased_emit = case opts.on_emit {
-    None -> None
-    Some(f) -> Some(fn(raw) { f(ffi.unsafe_coerce(raw)) })
+    None -> view.NoCallback
+    Some(f) -> view.WithCallback(call: fn(raw) { f(ffi.unsafe_coerce(raw)) })
   }
   view.lazy_child_node(
     ffi.unsafe_coerce(lazy_comp),
@@ -1593,8 +1624,8 @@ pub fn lazy_child_with(
   opts: ChildOptions(parent_msg, event),
 ) -> Node(parent_msg) {
   let erased_emit = case opts.on_emit {
-    None -> None
-    Some(f) -> Some(fn(raw) { f(ffi.unsafe_coerce(raw)) })
+    None -> view.NoCallback
+    Some(f) -> view.WithCallback(call: fn(raw) { f(ffi.unsafe_coerce(raw)) })
   }
   view.lazy_child_node(
     ffi.unsafe_coerce(lazy_comp),
@@ -1625,8 +1656,8 @@ pub fn provided_child(
 ) -> Node(parent_msg) {
   child_engine.register_normal()
   let erased_emit = case opts.on_emit {
-    None -> None
-    Some(f) -> Some(ffi.unsafe_coerce(f))
+    None -> view.NoCallback
+    Some(f) -> view.WithCallback(call: ffi.unsafe_coerce(f))
   }
   view.provided_sync_child_node(
     token,
@@ -1652,8 +1683,8 @@ pub fn provided_child(
   opts: ChildOptions(parent_msg, event),
 ) -> Node(parent_msg) {
   let erased_emit = case opts.on_emit {
-    None -> None
-    Some(f) -> Some(ffi.unsafe_coerce(f))
+    None -> view.NoCallback
+    Some(f) -> view.WithCallback(call: ffi.unsafe_coerce(f))
   }
   view.provided_sync_child_node(
     token,
@@ -1680,8 +1711,8 @@ pub fn provided_lazy_child(
 ) -> Node(parent_msg) {
   register_lazy_child_engine()
   let erased_emit = case opts.on_emit {
-    None -> None
-    Some(f) -> Some(ffi.unsafe_coerce(f))
+    None -> view.NoCallback
+    Some(f) -> view.WithCallback(call: ffi.unsafe_coerce(f))
   }
   view.provided_lazy_child_node(
     token,
@@ -1707,8 +1738,8 @@ pub fn provided_lazy_child(
   opts: ChildOptions(parent_msg, event),
 ) -> Node(parent_msg) {
   let erased_emit = case opts.on_emit {
-    None -> None
-    Some(f) -> Some(ffi.unsafe_coerce(f))
+    None -> view.NoCallback
+    Some(f) -> view.WithCallback(call: ffi.unsafe_coerce(f))
   }
   view.provided_lazy_child_node(
     token,
@@ -1735,8 +1766,8 @@ pub fn feature_child(
 ) -> Node(parent_msg) {
   child_engine.register_feature()
   let erased_emit = case opts.on_emit {
-    None -> None
-    Some(f) -> Some(ffi.unsafe_coerce(f))
+    None -> view.NoCallback
+    Some(f) -> view.WithCallback(call: ffi.unsafe_coerce(f))
   }
   view.feature_child_node(
     feature_id,
@@ -1762,8 +1793,8 @@ pub fn feature_child(
   opts: ChildOptions(parent_msg, event),
 ) -> Node(parent_msg) {
   let erased_emit = case opts.on_emit {
-    None -> None
-    Some(f) -> Some(ffi.unsafe_coerce(f))
+    None -> view.NoCallback
+    Some(f) -> view.WithCallback(call: ffi.unsafe_coerce(f))
   }
   view.feature_child_node(
     feature_id,

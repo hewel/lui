@@ -928,7 +928,12 @@ fn project_into(
             Svg -> True
             Html -> False
           }
-          let element = new_node(TestElement(tag, is_svg), key, "")
+          let element =
+            new_node(
+              TestElement(tag, is_svg),
+              view.element_key_to_option(key),
+              "",
+            )
           ffi.set_ref(element.class_name, initial_class)
           list.each(attrs, fn(attr) {
             case attr {

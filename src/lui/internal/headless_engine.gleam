@@ -75,16 +75,12 @@ fn render_headless_initial_vnode(
 ) -> Result(Node(Erased), #(String, String)) {
   let pctx = ffi.call_headless_make_part_ctx(ffi.instance_context(inst))
   let parts_fn = ffi.call_headless_parts_fn(instance.comp_def(inst))
-  case ffi.try_call3(parts_fn, pctx, initial_model, props) {
-    Error(err) -> Error(#("parts", err))
+  case ffi.try_call3_phase(parts_fn, pctx, initial_model, props, "parts") {
+    Error(e) -> Error(e)
     Ok(parts) -> {
       instance.set_last_parts(inst, parts)
       case instance.headless_render(inst) {
-        Some(render) ->
-          case ffi.try_call1(render, parts) {
-            Ok(vnode) -> Ok(vnode)
-            Error(err) -> Error(#("headless_render", err))
-          }
+        Some(render) -> ffi.try_call1_phase(render, parts, "headless_render")
         None -> Ok(view.empty())
       }
     }
@@ -142,12 +138,21 @@ fn patch_headless_spec_impl(
     }
     True -> {
       instance.set_comp_def(inst, comp)
-      instance.update_callbacks(
-        inst,
-        view.headless_on_emit(spec),
-        view.headless_fallback(spec),
-        view.headless_on_failure(spec),
-      )
+      case view.headless_on_emit(spec) {
+        view.NoCallback ->
+          instance.update_callbacks_no_emit(
+            inst,
+            view.headless_fallback(spec),
+            view.headless_on_failure(spec),
+          )
+        view.WithCallback(on_emit) ->
+          instance.update_callbacks_with_emit(
+            inst,
+            on_emit,
+            view.headless_fallback(spec),
+            view.headless_on_failure(spec),
+          )
+      }
       case instance.is_failed(inst) {
         True -> old_mounted
         False -> {

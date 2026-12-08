@@ -151,6 +151,50 @@ export function identical(a, b) {
   return Object.is(a, b);
 }
 
+// Conservative single-level shallow equality pre-check for plain records (Option A).
+// Isolation layer over Gleam's `prelude.mjs:isEqual` allocation overhead:
+// ONLY returns `true` when guaranteed equal to Gleam `a == b`; returns `false`
+// for every non-plain, custom-equals, 0-key, nested-unequal, or NaN case so the
+// Gleam caller unconditionally falls back to native `a == b`.
+export function shallow_record_equal(a, b) {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
+    return false;
+  }
+  const ctor = a.constructor;
+  if (ctor !== b.constructor) return false;
+  if (
+    Array.isArray(a) ||
+    a instanceof Date ||
+    a instanceof RegExp ||
+    a instanceof Map ||
+    a instanceof Set ||
+    a instanceof globalThis.Error ||
+    a instanceof Promise ||
+    a instanceof WeakMap ||
+    a instanceof WeakSet ||
+    (a.buffer instanceof ArrayBuffer && a.BYTES_PER_ELEMENT)
+  ) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(a);
+  if (proto !== null && typeof proto.equals === "function") return false;
+  let countA = 0;
+  for (const k in a) {
+    if (!HAS_OWN.call(a, k) || !HAS_OWN.call(b, k) || a[k] !== b[k]) {
+      return false;
+    }
+    countA++;
+  }
+  if (countA === 0) return false;
+  let countB = 0;
+  for (const k in b) {
+    if (!HAS_OWN.call(b, k)) return false;
+    countB++;
+  }
+  return countA === countB;
+}
+
 export function next_uid() {
   uidCounter += 1;
   return uidCounter;
@@ -502,6 +546,22 @@ export function try_call3(fn, a, b, c) {
     return Result$Ok(fn(a, b, c));
   } catch (err) {
     return Result$Error(formatError(err));
+  }
+}
+
+export function try_call1_phase(fn, a, phase) {
+  try {
+    return Result$Ok(fn(a));
+  } catch (err) {
+    return Result$Error([phase, formatError(err)]);
+  }
+}
+
+export function try_call3_phase(fn, a, b, c, phase) {
+  try {
+    return Result$Ok(fn(a, b, c));
+  } catch (err) {
+    return Result$Error([phase, formatError(err)]);
   }
 }
 
@@ -1405,6 +1465,7 @@ const F_HAS_LAST_PARTS = 1 << 14;
 class LuiExtra {
   constructor() {
     this.path = ABSENT;
+    this.escapedPath = ABSENT;
     this.pathPrefix = ABSENT;
     this.fallback = ABSENT;
     this.onFailure = ABSENT;
@@ -1614,6 +1675,34 @@ export function ctx_instance_depth(inst) {
 export function ctx_instance_path(inst) {
   return inst_path(inst);
 }
+export function ctx_instance_escaped_path(inst) {
+  const e = inst.extra;
+  if (e !== undefined && e.escapedPath !== ABSENT) {
+    return e.escapedPath;
+  }
+  if (e !== undefined && e.path !== ABSENT) {
+    const esc = escape_id_segment(e.path);
+    e.escapedPath = esc;
+    return esc;
+  }
+  if (
+    (e === undefined || e.pathPrefix === ABSENT) &&
+    !PATH_SPECIAL_RE.test(inst.name) &&
+    !PATH_SPECIAL_RE.test(inst.key)
+  ) {
+    const seg =
+      escape_id_segment(inst.name) + "_2j_" + escape_id_segment(inst.key) + "_2l_";
+    const full =
+      inst.parent !== undefined
+        ? ctx_instance_escaped_path(inst.parent) + "_1b_" + seg
+        : seg;
+    getExtra(inst).escapedPath = full;
+    return full;
+  }
+  const esc = escape_id_segment(inst_path(inst));
+  getExtra(inst).escapedPath = esc;
+  return esc;
+}
 
 // Dedicated fast flag & LuiExtra accessors (zero `Some` boxing on hot paths)
 export function inst_is_headless(inst) { return (inst.flags & F_IS_HEADLESS) !== 0; }
@@ -1757,6 +1846,10 @@ export function inst_set_model(inst, v) {
 export function inst_on_emit(inst) {
   return inst.onEmit === undefined ? Option$None() : Option$Some(inst.onEmit);
 }
+export function inst_set_on_emit(inst, fn) {
+  inst.onEmit = fn;
+  return undefined;
+}
 export function inst_mounted(inst) {
   return inst.mounted;
 }
@@ -1804,6 +1897,17 @@ export function inst_bind_vec(inst, vecOpt, upOpt) {
 }
 export function inst_update_callbacks(inst, onEmitOpt, fallbackOpt, onFailureOpt) {
   inst.onEmit = Option$isSome(onEmitOpt) ? Option$Some$0(onEmitOpt) : undefined;
+  return inst_update_error_callbacks(inst, fallbackOpt, onFailureOpt);
+}
+export function inst_update_callbacks_with_emit(inst, onEmit, fallbackOpt, onFailureOpt) {
+  inst.onEmit = onEmit;
+  return inst_update_error_callbacks(inst, fallbackOpt, onFailureOpt);
+}
+export function inst_update_callbacks_no_emit(inst, fallbackOpt, onFailureOpt) {
+  inst.onEmit = undefined;
+  return inst_update_error_callbacks(inst, fallbackOpt, onFailureOpt);
+}
+function inst_update_error_callbacks(inst, fallbackOpt, onFailureOpt) {
   const hasFb = Option$isSome(fallbackOpt);
   const hasFail = Option$isSome(onFailureOpt);
   if (hasFb || hasFail) {

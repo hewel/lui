@@ -94,8 +94,6 @@ import {
   Namespace$isSvg,
 } from "./lui/internal/attribute.mjs";
 import {
-  ElementCreation$Created,
-  ElementCreation$InvalidTag,
   live_event_names,
   live_event_options,
   live_event_needs_payload,
@@ -429,10 +427,10 @@ export function create_svg_element(tag) {
   return createDomElement(true, tag);
 }
 
-export function host_create_checked(ns, tag) {
+export function host_create_checked_or(ns, tag, invalidSentinel) {
   const isSvg = Namespace$isSvg(ns);
-  if (!valid_tag_name_js(isSvg, tag)) return ElementCreation$InvalidTag();
-  return ElementCreation$Created(createDomElement(isSvg, tag));
+  if (!valid_tag_name_js(isSvg, tag)) return invalidSentinel;
+  return createDomElement(isSvg, tag);
 }
 
 export function create_text(text) {
@@ -678,17 +676,17 @@ function clearReflectedUrlAttr(node, name) {
   }
 }
 
-export function insert_before(parent, node, refOpt) {
-  const ref = Option$isSome(refOpt) ? Option$Some$0(refOpt) : null;
+export function host_insert_before_raw(parent, node, ref, endSentinel) {
+  const targetRef = ref === endSentinel ? null : ref;
   // Move path (node already has a parent): preserve focus / use moveBefore when available
   if (node.parentNode !== null) {
     if (
-      node.isConnected &&
       node.parentNode === parent &&
-      typeof parent.moveBefore === "function"
+      typeof parent.moveBefore === "function" &&
+      parent.isConnected
     ) {
       try {
-        parent.moveBefore(node, ref);
+        parent.moveBefore(node, targetRef);
         return undefined;
       } catch (_) {
         // Fallback to standard insertBefore
@@ -704,7 +702,7 @@ export function insert_before(parent, node, refOpt) {
       active !== doc.documentElement &&
       typeof node.contains === "function" &&
       node.contains(active);
-    parent.insertBefore(node, ref);
+    parent.insertBefore(node, targetRef);
     if (
       shouldRestoreFocus &&
       doc.activeElement !== active &&
@@ -718,8 +716,13 @@ export function insert_before(parent, node, refOpt) {
     }
     return undefined;
   }
-  parent.insertBefore(node, ref);
+  parent.insertBefore(node, targetRef);
   return undefined;
+}
+
+export function insert_before(parent, node, refOpt) {
+  const ref = Option$isSome(refOpt) ? Option$Some$0(refOpt) : null;
+  return host_insert_before_raw(parent, node, ref, null);
 }
 
 export function append_child(parent, node) {

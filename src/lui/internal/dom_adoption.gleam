@@ -11,7 +11,7 @@ import lui/html/browser_host.{type DomNode, type HostState}
 @target(javascript)
 import lui/internal/attribute.{type Namespace, Html, Svg}
 @target(javascript)
-import lui/internal/ffi
+import lui/internal/ffi.{type Ref}
 @target(javascript)
 import lui/internal/kernel.{type AdoptionAdapter, AdoptionAdapter}
 @target(javascript)
@@ -68,6 +68,23 @@ fn ffi_next_sibling_or_end(node: DomNode, end: DomNode) -> DomNode
 fn ffi_is_svg_element(node: DomNode) -> Bool
 
 @target(javascript)
+@external(javascript, "../../lui_hydrate_ffi.mjs", "host_adopt_next_element")
+fn ffi_adopt_next_element(
+  state: HostState,
+  cursor_ref: Ref(DomNode),
+  cursor_parent: DomNode,
+  el_ns: Namespace,
+  tag: String,
+  class_name: String,
+  attrs: List(Attr),
+  styles: List(#(String, String)),
+) -> DomNode
+
+@target(javascript)
+@external(javascript, "../../lui_hydrate_ffi.mjs", "host_adopt_single_text")
+fn ffi_adopt_single_text(parent: DomNode, content: String) -> DomNode
+
+@target(javascript)
 @external(javascript, "../../lui_hydrate_ffi.mjs", "host_matches_element")
 fn ffi_matches_element(
   existing: DomNode,
@@ -94,6 +111,21 @@ pub fn browser(container: DomNode) -> AdoptionAdapter(DomNode) {
     },
     reconcile_adopted_attrs: ffi_reconcile_adopted_attrs,
     try_apply: ffi_try_apply_adopted,
+    adopt_next_element: Some(
+      fn(cursor_ref, cursor_parent, el_ns, tag, class_name, attrs, styles) {
+        ffi_adopt_next_element(
+          state,
+          cursor_ref,
+          cursor_parent,
+          el_ns,
+          tag,
+          class_name,
+          attrs,
+          styles,
+        )
+      },
+    ),
+    adopt_single_text: Some(ffi_adopt_single_text),
     first_or_end: ffi_first_child_or_end,
     next_or_end: ffi_next_sibling_or_end,
   )
@@ -124,6 +156,8 @@ pub fn on_host(h: HydrationHost(h)) -> AdoptionAdapter(h) {
       h.reconcile_adopted_attrs(node, class_name, attrs, styles)
     },
     try_apply: fn(_, _, _, _, _) { False },
+    adopt_next_element: None,
+    adopt_single_text: None,
     first_or_end: fn(parent, end) {
       option.unwrap(host.first_child(parent), end)
     },

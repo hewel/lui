@@ -59,7 +59,10 @@ import lui/renderer.{
 @target(javascript)
 import lui/step.{type OwnerSend, type Step}
 @target(javascript)
-import lui/view.{type ChildSpec, type HeadlessSpec, type Node, ElementKind}
+import lui/view.{
+  type ChildSpec, type HeadlessSpec, type Node, type OptCallback, ElementKind,
+  NoCallback, WithCallback,
+}
 
 @target(javascript)
 const max_start_rounds = 100
@@ -222,7 +225,7 @@ fn mount_root_internal(
                   comp_erased,
                   root_key,
                   props_erased,
-                  None,
+                  NoCallback,
                   [],
                   None,
                   None,
@@ -393,7 +396,7 @@ fn hydrate_root_internal(
                   comp_erased,
                   root_key,
                   props_erased,
-                  None,
+                  NoCallback,
                   [],
                   None,
                   None,
@@ -823,7 +826,7 @@ fn make_base_instance(
   is_headless: Bool,
   comp_def: Erased,
   props: Erased,
-  on_emit: Option(fn(Erased) -> Option(Erased)),
+  on_emit: OptCallback(fn(Erased) -> Option(Erased)),
   slots: List(#(String, Node(Erased))),
   fallback: Option(fn(String) -> Node(Erased)),
   on_failure: Option(fn(String) -> Option(Erased)),
@@ -850,7 +853,7 @@ fn make_base_instance(
       declarer,
       comp_def,
       props,
-      on_emit,
+      None,
       slots,
       fallback,
       on_failure,
@@ -860,6 +863,10 @@ fn make_base_instance(
       state_codec,
       MountedEmpty,
     )
+  case on_emit {
+    NoCallback -> Nil
+    WithCallback(cb) -> instance.set_on_emit(inst, cb)
+  }
   set_inst_namespace(inst, ns)
   case is_headless {
     True -> kernel.ensure_in_id_map(tree, inst)
@@ -924,7 +931,7 @@ fn mount_component_instance(
   ld: LogicData(Erased, Erased, Erased, Erased),
   key: String,
   props: Erased,
-  on_emit: Option(fn(Erased) -> Option(Erased)),
+  on_emit: OptCallback(fn(Erased) -> Option(Erased)),
   slots: List(#(String, Node(Erased))),
   fallback: Option(fn(String) -> Node(Erased)),
   on_failure: Option(fn(String) -> Option(Erased)),
@@ -988,7 +995,7 @@ fn mount_normal_instance(
   comp: ErasedComponent,
   key: String,
   props: Erased,
-  on_emit: Option(fn(Erased) -> Option(Erased)),
+  on_emit: OptCallback(fn(Erased) -> Option(Erased)),
   slots: List(#(String, Node(Erased))),
   fallback: Option(fn(String) -> Node(Erased)),
   on_failure: Option(fn(String) -> Option(Erased)),
@@ -1048,12 +1055,21 @@ fn render_normal_initial_vnode(
 ) -> Result(Node(Erased), #(String, String)) {
   let comp: ErasedComponent = ffi.unsafe_coerce(instance.comp_def(inst))
   let vctx = make_view_context(inst)
-  case
-    ffi.try_call3(component.component_view_fn(comp), vctx, initial_model, props)
-  {
-    Ok(vnode) -> Ok(vnode)
-    Error(err) -> Error(#("view", err))
-  }
+  ffi.try_call3_phase(
+    component.component_view_fn(comp),
+    vctx,
+    initial_model,
+    props,
+    "view",
+  )
+}
+
+@target(javascript)
+type MountOutcome {
+  MountReadyNoObs
+  MountReadyObs(observers: List(ObserverData))
+  MountAborted
+  MountFailed(phase: String, err: String)
 }
 
 @target(javascript)
@@ -1084,135 +1100,246 @@ fn mount_instance_body(
   log_inst_event(tree, inst, LogMounted, ld.name)
 
   // Bind shared-state reads first (errors if a required read has no enclosing owner)
-  let reads_ok = case ld.reads {
-    [] -> Ok(Nil)
-    reads -> bind_reads(inst, reads)
-  }
-  case reads_ok {
-    Error(err) -> fail_and_return(tree, inst, "reads", err, cursor)
-    Ok(Nil) -> {
-      let init_res = case
-        try_restore_state(tree, inst, ld.restore, ld.state_codec)
-      {
-        Some(restored_model) -> Ok(#(restored_model, None))
-        None ->
-          case ffi.try_call1(ld.init, props) {
-            Ok(init_step) -> Ok(#(init_step.model, Some(init_step)))
-            Error(err) -> Error(err)
-          }
+  case ld.reads {
+    [] ->
+      mount_after_reads(
+        tree,
+        inst,
+        ld,
+        props,
+        dispatch_scope,
+        render_vnode,
+        parent_dom,
+        anchor,
+        cursor,
+      )
+    reads ->
+      case bind_reads(inst, reads) {
+        Error(err) -> fail_and_return(tree, inst, "reads", err, cursor)
+        Ok(Nil) ->
+          mount_after_reads(
+            tree,
+            inst,
+            ld,
+            props,
+            dispatch_scope,
+            render_vnode,
+            parent_dom,
+            anchor,
+            cursor,
+          )
       }
-      case init_res {
+  }
+}
+
+@target(javascript)
+fn mount_after_reads(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+  ld: LogicData(Erased, Erased, Erased, Erased),
+  props: Erased,
+  dispatch_scope: Instance(host_node),
+  render_vnode: fn(Instance(host_node), Erased, Erased) ->
+    Result(Node(Erased), #(String, String)),
+  parent_dom: host_node,
+  anchor: Option(host_node),
+  cursor: Option(HydrationCursor(host_node)),
+) -> Instance(host_node) {
+  case try_restore_state(tree, inst, ld.restore, ld.state_codec) {
+    Some(restored_model) ->
+      mount_with_init_model(
+        tree,
+        inst,
+        ld,
+        props,
+        dispatch_scope,
+        render_vnode,
+        parent_dom,
+        anchor,
+        cursor,
+        restored_model,
+        False,
+        ffi.unsafe_coerce(Nil),
+      )
+    None ->
+      case ffi.try_call1(ld.init, props) {
         Error(err) -> fail_and_return(tree, inst, "init", err, cursor)
-        Ok(#(initial_model, opt_step)) -> {
-          instance.set_model(inst, initial_model)
-          let shares_ok = case ld.shares {
-            [] -> Ok(Nil)
-            shares -> init_shares(inst, shares, initial_model, props)
-          }
-          case shares_ok {
-            Error(err) -> fail_and_return(tree, inst, "shares", err, cursor)
-            Ok(Nil) -> {
-              instance.set_rendering(inst, True)
-              let outcome =
-                ffi.try_finally(
-                  fn() {
-                    let obs_res =
-                      eval_observers_if_client(
-                        tree,
-                        ld.observers,
-                        initial_model,
-                        props,
-                      )
-                    case obs_res {
-                      Error(err) -> Error(#("observer", err))
-                      Ok(captured_obs) -> {
-                        case render_vnode(inst, initial_model, props) {
-                          Error(e) -> Error(e)
-                          Ok(vnode) -> {
-                            let scope =
-                              RenderScope(
-                                tree: tree,
-                                dispatch_scope: dispatch_scope,
-                                tree_parent: inst,
-                                path_prefix: None,
-                                namespace: inst_namespace(inst),
-                              )
-                            case cursor {
-                              Some(_) -> instance.set_mount_cursor(inst, cursor)
-                              None -> Nil
-                            }
-                            let mounted =
-                              ffi.try_finally(
-                                fn() {
-                                  mount_or_hydrate(
-                                    tree,
-                                    scope,
-                                    vnode,
-                                    parent_dom,
-                                    anchor,
-                                    cursor,
-                                  )
-                                },
-                                fn() {
-                                  case cursor {
-                                    Some(_) ->
-                                      instance.set_mount_cursor(inst, None)
-                                    None -> Nil
-                                  }
-                                },
-                              )
-                            case instance.is_failed(inst) {
-                              True -> {
-                                kernel.unmount_and_remove(
-                                  tree,
-                                  mounted,
-                                  parent_dom,
-                                  True,
-                                )
-                                Ok(None)
-                              }
-                              False -> {
-                                instance.set_mounted(inst, mounted)
-                                kernel.bind_instance_wrapper_anchor(
-                                  tree,
-                                  inst,
-                                  mounted,
-                                )
-                                Ok(Some(captured_obs))
-                              }
-                            }
-                          }
-                        }
-                      }
+        Ok(init_step) ->
+          mount_with_init_model(
+            tree,
+            inst,
+            ld,
+            props,
+            dispatch_scope,
+            render_vnode,
+            parent_dom,
+            anchor,
+            cursor,
+            init_step.model,
+            True,
+            init_step,
+          )
+      }
+  }
+}
+
+@target(javascript)
+fn mount_with_init_model(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+  ld: LogicData(Erased, Erased, Erased, Erased),
+  props: Erased,
+  dispatch_scope: Instance(host_node),
+  render_vnode: fn(Instance(host_node), Erased, Erased) ->
+    Result(Node(Erased), #(String, String)),
+  parent_dom: host_node,
+  anchor: Option(host_node),
+  cursor: Option(HydrationCursor(host_node)),
+  initial_model: Erased,
+  has_init_step: Bool,
+  init_step: Step(Erased, Erased, Erased),
+) -> Instance(host_node) {
+  instance.set_model(inst, initial_model)
+  case ld.shares {
+    [] ->
+      mount_after_shares(
+        tree,
+        inst,
+        ld,
+        props,
+        dispatch_scope,
+        render_vnode,
+        parent_dom,
+        anchor,
+        cursor,
+        initial_model,
+        has_init_step,
+        init_step,
+      )
+    shares ->
+      case init_shares(inst, shares, initial_model, props) {
+        Error(err) -> fail_and_return(tree, inst, "shares", err, cursor)
+        Ok(Nil) ->
+          mount_after_shares(
+            tree,
+            inst,
+            ld,
+            props,
+            dispatch_scope,
+            render_vnode,
+            parent_dom,
+            anchor,
+            cursor,
+            initial_model,
+            has_init_step,
+            init_step,
+          )
+      }
+  }
+}
+
+@target(javascript)
+fn mount_after_shares(
+  tree: Tree(host_node),
+  inst: Instance(host_node),
+  ld: LogicData(Erased, Erased, Erased, Erased),
+  props: Erased,
+  dispatch_scope: Instance(host_node),
+  render_vnode: fn(Instance(host_node), Erased, Erased) ->
+    Result(Node(Erased), #(String, String)),
+  parent_dom: host_node,
+  anchor: Option(host_node),
+  cursor: Option(HydrationCursor(host_node)),
+  initial_model: Erased,
+  has_init_step: Bool,
+  init_step: Step(Erased, Erased, Erased),
+) -> Instance(host_node) {
+  instance.set_rendering(inst, True)
+  let outcome =
+    ffi.try_finally(
+      fn() {
+        case
+          eval_observers_if_client(tree, ld.observers, initial_model, props)
+        {
+          Error(err) -> MountFailed(phase: "observer", err: err)
+          Ok(captured_obs) ->
+            case render_vnode(inst, initial_model, props) {
+              Error(#(phase, err)) -> MountFailed(phase: phase, err: err)
+              Ok(vnode) -> {
+                let scope =
+                  RenderScope(
+                    tree: tree,
+                    dispatch_scope: dispatch_scope,
+                    tree_parent: inst,
+                    path_prefix: None,
+                    namespace: inst_namespace(inst),
+                  )
+                let mounted = case cursor {
+                  None -> kernel.mount_node(scope, vnode, parent_dom, anchor)
+                  Some(_) -> {
+                    instance.set_mount_cursor(inst, cursor)
+                    ffi.try_finally(
+                      fn() {
+                        mount_or_hydrate(
+                          tree,
+                          scope,
+                          vnode,
+                          parent_dom,
+                          anchor,
+                          cursor,
+                        )
+                      },
+                      fn() { instance.set_mount_cursor(inst, None) },
+                    )
+                  }
+                }
+                case instance.is_failed(inst) {
+                  True -> {
+                    kernel.unmount_and_remove(tree, mounted, parent_dom, True)
+                    MountAborted
+                  }
+                  False -> {
+                    instance.set_mounted(inst, mounted)
+                    kernel.bind_instance_wrapper_anchor(tree, inst, mounted)
+                    case captured_obs {
+                      [] -> MountReadyNoObs
+                      _ -> MountReadyObs(observers: captured_obs)
                     }
-                  },
-                  fn() { instance.set_rendering(inst, False) },
-                )
-              case outcome {
-                Error(#(phase, err)) ->
-                  fail_and_return(tree, inst, phase, err, cursor)
-                Ok(None) -> inst
-                Ok(Some(captured_obs)) -> {
-                  log_inst_event(tree, inst, LogDrawn, ld.name)
-                  case captured_obs {
-                    [] -> Nil
-                    _ -> queue_pending_observers(tree, inst, captured_obs)
                   }
-                  case opt_step {
-                    Some(st) -> apply_step(tree, inst, st)
-                    None -> Nil
-                  }
-                  case option.is_some(ld.subscriptions) {
-                    True -> mark_subs_dirty(tree, inst)
-                    False -> Nil
-                  }
-                  inst
                 }
               }
             }
-          }
         }
+      },
+      fn() { instance.set_rendering(inst, False) },
+    )
+  case outcome {
+    MountFailed(phase, err) -> fail_and_return(tree, inst, phase, err, cursor)
+    MountAborted -> inst
+    MountReadyNoObs -> {
+      log_inst_event(tree, inst, LogDrawn, ld.name)
+      case has_init_step {
+        True -> apply_step(tree, inst, init_step)
+        False -> Nil
       }
+      case option.is_some(ld.subscriptions) {
+        True -> mark_subs_dirty(tree, inst)
+        False -> Nil
+      }
+      inst
+    }
+    MountReadyObs(captured_obs) -> {
+      log_inst_event(tree, inst, LogDrawn, ld.name)
+      queue_pending_observers(tree, inst, captured_obs)
+      case has_init_step {
+        True -> apply_step(tree, inst, init_step)
+        False -> Nil
+      }
+      case option.is_some(ld.subscriptions) {
+        True -> mark_subs_dirty(tree, inst)
+        False -> Nil
+      }
+      inst
     }
   }
 }
@@ -1756,9 +1883,13 @@ fn props_equal(
       case custom {
         Some(eq) -> ffi.try_call2(eq, old_props, new_props)
         None ->
-          case old_props == new_props {
+          case ffi.shallow_record_equal(old_props, new_props) {
             True -> eq_true
-            False -> eq_false
+            False ->
+              case old_props == new_props {
+                True -> eq_true
+                False -> eq_false
+              }
           }
       }
   }

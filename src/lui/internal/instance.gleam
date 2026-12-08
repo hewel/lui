@@ -171,6 +171,13 @@ pub fn set_model(inst: Instance(h), value: Erased) -> Nil
 pub fn on_emit(inst: Instance(h)) -> Option(fn(Erased) -> Option(Erased))
 
 @target(javascript)
+@external(javascript, "../../lui_ffi.mjs", "inst_set_on_emit")
+pub fn set_on_emit(
+  inst: Instance(h),
+  value: fn(Erased) -> Option(Erased),
+) -> Nil
+
+@target(javascript)
 @external(javascript, "../../lui_ffi.mjs", "inst_mounted")
 pub fn mounted(inst: Instance(h)) -> mnode
 
@@ -207,6 +214,23 @@ pub fn bind_vec(
 pub fn update_callbacks(
   inst: Instance(h),
   on_emit: Option(fn(Erased) -> Option(Erased)),
+  fallback: Option(fn(String) -> vnode),
+  on_failure: Option(fn(String) -> Option(Erased)),
+) -> Nil
+
+@target(javascript)
+@external(javascript, "../../lui_ffi.mjs", "inst_update_callbacks_with_emit")
+pub fn update_callbacks_with_emit(
+  inst: Instance(h),
+  on_emit: fn(Erased) -> Option(Erased),
+  fallback: Option(fn(String) -> vnode),
+  on_failure: Option(fn(String) -> Option(Erased)),
+) -> Nil
+
+@target(javascript)
+@external(javascript, "../../lui_ffi.mjs", "inst_update_callbacks_no_emit")
+pub fn update_callbacks_no_emit(
+  inst: Instance(h),
   fallback: Option(fn(String) -> vnode),
   on_failure: Option(fn(String) -> Option(Erased)),
 ) -> Nil

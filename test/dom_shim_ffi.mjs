@@ -1001,3 +1001,39 @@ export function fake_dom_shaped_host_node() {
 export function unpaired_surrogate() {
   return JSON.parse('"\\uD800"');
 }
+
+export function nan_float() {
+  return Number.NaN;
+}
+
+export function neg_zero_float() {
+  return -0.0;
+}
+
+class CustomEqualsBox {
+  constructor(tag, allowEqual) {
+    this.tag = tag;
+    this.allowEqual = allowEqual;
+  }
+  equals(_other) {
+    return this.allowEqual;
+  }
+}
+
+export function make_custom_equals_box(tag, allowEqual) {
+  return new CustomEqualsBox(tag, allowEqual);
+}
+
+class PrivateFieldBox {
+  #secret;
+  constructor(secret) {
+    this.#secret = secret;
+  }
+  read() {
+    return this.#secret;
+  }
+}
+
+export function make_private_field_box(secret) {
+  return new PrivateFieldBox(secret);
+}

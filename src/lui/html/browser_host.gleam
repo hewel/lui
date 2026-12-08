@@ -34,11 +34,21 @@ pub type DomNode
 pub type HostState
 
 @target(javascript)
-@external(javascript, "../../lui_dom_ffi.mjs", "host_create_checked")
-fn ffi_create_checked(
+@external(javascript, "../../lui_dom_ffi.mjs", "host_create_checked_or")
+fn ffi_create_checked_or(
   ns: Namespace,
   tag: String,
-) -> kernel.ElementCreation(DomNode)
+  invalid_sentinel: DomNode,
+) -> DomNode
+
+@target(javascript)
+@external(javascript, "../../lui_dom_ffi.mjs", "host_insert_before_raw")
+fn ffi_insert_before_raw(
+  parent: DomNode,
+  node: DomNode,
+  ref: DomNode,
+  end_sentinel: DomNode,
+) -> Nil
 
 @target(javascript)
 @external(javascript, "../../lui_dom_ffi.mjs", "host_write_runtime_attr")
@@ -290,7 +300,8 @@ pub fn node_namespace(node: DomNode) -> Namespace {
 @internal
 pub fn build_browser_ops(state: HostState) -> kernel.BrowserOps(DomNode) {
   kernel.BrowserOps(
-    create_checked: ffi_create_checked,
+    create_checked_or: ffi_create_checked_or,
+    insert_before_raw: ffi_insert_before_raw,
     write_attr: ffi_write_runtime_attr,
     bind_events: fn(node, binding, names_changed) {
       ffi_bind_live_events(state, node, binding, names_changed)
