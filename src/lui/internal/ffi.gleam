@@ -1176,24 +1176,6 @@ pub fn is_negative_zero(x: Float) -> Bool {
   }
 }
 
-// --- Dynamic Import & Promise Interop ---
-
-@target(javascript)
-@external(javascript, "../../lui_ffi.mjs", "dynamic_import")
-pub fn dynamic_import(
-  path: String,
-  on_ok: fn(Erased) -> Nil,
-  on_err: fn(String) -> Nil,
-) -> Nil
-
-@target(javascript)
-@external(javascript, "../../lui_ffi.mjs", "await_promise")
-pub fn await_promise(
-  promise: Erased,
-  on_ok: fn(a) -> Nil,
-  on_err: fn(String) -> Nil,
-) -> Nil
-
 // --- Erlang Pure Gleam Helpers ---
 
 @target(erlang)

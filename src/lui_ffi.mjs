@@ -1426,24 +1426,6 @@ export function is_negative_zero(x) {
   return Object.is(x, -0);
 }
 
-// --- Dynamic Import & Promise Bridge ---
-
-export function dynamic_import(path, onOk, onErr) {
-  import(path).then(
-    (mod) => onOk(mod),
-    (err) => onErr(formatError(err)),
-  );
-  return undefined;
-}
-
-export function await_promise(promise, onOk, onErr) {
-  Promise.resolve(promise).then(
-    (val) => onOk(val),
-    (err) => onErr(formatError(err)),
-  );
-  return undefined;
-}
-
 // --- Lean Mutable Component Instance (Single Monomorphic Heap Object, Lazy Collections) ---
 
 const F_IS_HEADLESS = 1 << 0;

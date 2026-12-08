@@ -9,7 +9,7 @@ This document freezes the module map, public and opaque Gleam types, function si
 
 1. **Elm-Architecture Isolation**: Components encapsulate private `model` and `msg`. Parents interact only via `props`, `on_emit`, `slots`, `fallback`, `on_failure`, and `shares`/`reads`.
 2. **No Rank-2 Types Needed for Headless `parts`**: Because Gleam records cannot hold rank-2 polymorphic functions, headless `parts` return plain records containing opaque `Part` tokens (`view.Part` / `component.Part`). Consumers attach them with polymorphic `component.apply_part(node, part)` (or `view.apply_part`). Events inside a `Part` are pre-bound (`BoundEvent`) to the headless owner instance ID and depth.
-3. **Minimal JS FFI Surface**: Only primitives Gleam lacks natively (`Ref`, `Vec`, `Int32Vec`, `MutMap`, `MutSet`, `identical`, `schedule_microtask`, timers/rAF, `try_call`/`throw_error`, JSON/URI/URL sanitization, `dynamic_import`, `unsafe_coerce`) live in `src/lui_ffi.mjs` + `lui/internal/ffi`. `unsafe_coerce` and `Erased` are strictly internal and **never** exposed in public user-facing APIs.
+3. **Minimal JS FFI Surface**: Only primitives Gleam lacks natively (`Ref`, `Vec`, `Int32Vec`, `MutMap`, `MutSet`, `identical`, `schedule_microtask`, timers/rAF, `try_call`/`throw_error`, JSON/URI/URL sanitization, `unsafe_coerce`) live in `src/lui_ffi.mjs` + `lui/internal/ffi`. `unsafe_coerce` and `Erased` are strictly internal and **never** exposed in public user-facing APIs.
 4. **First-Microtask Scheduling (`hops === 0`)**: Synchronous `send()` calls mark instances dirty and coalesce into a single flush scheduled via `queueMicrotask`. A subsequent `await Promise.resolve()` observes settled DOM with zero macrotask hops.
 5. **Performance-First Flat VDOM & Keyed Reconciler**:
    - `Element` carries a dedicated `class_name: String` field (avoiding `Attr("class", ...)` allocations on hot rows) and flat lists.
@@ -172,10 +172,6 @@ pub fn encode_uri_component(s: String) -> String
 pub fn decode_uri_component(s: String) -> Result(String, String)
 pub fn is_blocked_url(value: String) -> Bool
 pub fn is_negative_zero(x: Float) -> Bool
-
-// Dynamic import & promise interop
-pub fn dynamic_import(path: String, on_ok: fn(Erased) -> Nil, on_err: fn(String) -> Nil) -> Nil
-pub fn await_promise(promise: Erased, on_ok: fn(a) -> Nil, on_err: fn(String) -> Nil) -> Nil
 ```
 
 ---
