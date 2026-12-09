@@ -42,15 +42,20 @@ export type LusxCssVars = {
   readonly all?: never;
 };
 
-export interface LusxProps {
+/**
+ * Closed object type aliases so `LusxProps` and `LusxAttrs` are directly
+ * assignable to index-signature attribute maps (e.g. `@effect/ui`
+ * `Html.Attributes`, `Record<string, string | undefined>`, React/Preact props).
+ */
+export type LusxProps = {
   readonly className?: string;
   readonly style?: LusxCssVars;
-}
+};
 
-export interface LusxAttrs {
+export type LusxAttrs = {
   readonly class?: string;
   readonly style?: string;
-}
+};
 
 export interface ResolvedStyle {
   readonly className: string;

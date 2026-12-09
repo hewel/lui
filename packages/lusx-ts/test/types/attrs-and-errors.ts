@@ -40,11 +40,14 @@ export const validStyle = style([
 const a: LusxAttrs = attrs(validStyle, false, null, undefined, [empty]);
 const ia: LusxAttrs = inlineAttrs([s.flex, s.p(4), s.wVar(widthTok)] as const);
 
-// Verify `attrs` / `inlineAttrs` expose `class?: string` and `style?: string`.
+// Verify `attrs` / `inlineAttrs` expose `class?: string` and `style?: string`
+// and remain assignable to index-signature attribute maps (`@effect/ui`, etc.).
 export const attrClass: string | undefined = a.class;
 export const attrStyle: string | undefined = a.style;
 export const inlineAttrClass: string | undefined = ia.class;
 export const inlineAttrStyle: string | undefined = ia.style;
+export const attrRecord: Readonly<Record<string, string | undefined>> = a;
+export const inlineAttrRecord: Readonly<Record<string, string | undefined>> = ia;
 
 export const resolved: ResolvedStyle = resolve(validStyle);
 export const classString: string = toClassString(validStyle);
