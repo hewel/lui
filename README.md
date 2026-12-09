@@ -418,7 +418,7 @@ pub fn counter_three_tiers_test() {
 
 - **Pure Gleam atomic core & extraction planner** (`packages/lusx/src/lusx/internal/*`) paired with a thin Rolldown adapter (`packages/lusx/plugin/rolldown.mjs` using built-in `rolldown/utils` `parseSync`) that folds static `lusx.style` / `lusx.inline` / `lusx.part_inline`, lowers dynamic expressions to scoped `var(--x-*)` atoms, and tree-shakes `lusx/s` and `lusx/internal/*` to `0` rendered bytes.
 - **Offline single-source Gleam generators** (`dev/lusx_gen.gleam`, `dev/lusx_sync_tw4.gleam`) keeping `lusx/c`, `lusx/s`, and compiler metadata synced with pinned Tailwind v4 `@theme` tokens.
-- **Docs & example:** [`packages/lusx/README.md`](packages/lusx/README.md), [`docs/lusx-v1-contract.md`](docs/lusx-v1-contract.md), [`docs/lusx-v4-migration.md`](docs/lusx-v4-migration.md), and interactive browser example [`examples/lusx/`](examples/lusx/).
+- **Docs & examples:** [`packages/lusx/README.md`](packages/lusx/README.md), [`packages/lusx-ts/README.md`](packages/lusx-ts/README.md), [`docs/lusx-v1-contract.md`](docs/lusx-v1-contract.md), [`docs/lusx-v4-migration.md`](docs/lusx-v4-migration.md), Gleam `lui` example [`examples/lusx/`](examples/lusx/), React example [`examples/lusx-react/`](examples/lusx-react/), `@effect/ui` example [`examples/lusx-effect-ui/`](examples/lusx-effect-ui/), and vanilla TS example [`examples/lusx-vite-ts/`](examples/lusx-vite-ts/).
 
 ```sh
 pnpm --filter lusx run test       # 38 Gleam tests + 25 Rolldown E2E tests

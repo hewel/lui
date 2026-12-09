@@ -1,0 +1,20 @@
+{
+  "name": "lusx-effect-ui-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@effect/ui": "file:../../../ui/packages/ui",
+    "effect": "^4.1.6",
+    "lusx-ts": "file:../../packages/lusx-ts"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}

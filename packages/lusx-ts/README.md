@@ -60,14 +60,18 @@ export function Card({ dense, width }: { dense?: boolean; width: number }) {
   );
 }
 
-// Vue / Solid / Svelte / HTML: { class?, style?: string }
+// @effect/ui / Vue / Solid / Svelte / HTML: { class?, style?: string }
 export const htmlAttrs = attrs(merge(card, compact));
 
 // Vanilla DOM / CSSOM / custom renderers: { className, vars }
 export const resolved = resolve(card);
 ```
 
-See the runnable TypeScript + Vite 8 example in [`examples/lusx-vite-ts/`](../../examples/lusx-vite-ts/).
+### Runnable Examples
+
+- [`examples/lusx-react/`](../../examples/lusx-react/) — React + Vite 8 interactive showcase (`props()` / `inlineProps()`, theme tokens, overrides, `unsetP`, dynamic `var(--x-*)`, `aria-expanded` / `data-state`).
+- [`examples/lusx-effect-ui/`](../../examples/lusx-effect-ui/) — `@effect/ui` + Effect v4 + Vite 8 interactive showcase (`Element.attrs(attrs(...))`, `inlineAttrs()`, headless `Disclosure` parts).
+- [`examples/lusx-vite-ts/`](../../examples/lusx-vite-ts/) — Minimal vanilla TypeScript + Vite 8 + lazy chunk splitting fixture.
 
 ---
 
